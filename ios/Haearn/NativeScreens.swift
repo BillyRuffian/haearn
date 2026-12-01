@@ -486,6 +486,10 @@ final class HaearnModel: ObservableObject {
     }
 
     @discardableResult
+    func registrationAvailable() async -> Bool {
+        (try? await api.accountCapabilities())?.registrationEnabled ?? false
+    }
+
     func performPlanning<Result>(_ operation: (MobileAPI) async throws -> Result) async -> Result? {
         var result: Result?
         await run { result = try await operation(api) }
@@ -588,11 +592,7 @@ struct AuthenticationScreen: View {
             }
             .navigationTitle("Haearn")
             .disabled(model.busy)
-            .task {
-                if let info = await model.performPlanning({ try await $0.accountCapabilities() }) {
-                    registrationEnabled = info.registrationEnabled
-                }
-            }
+            .task { registrationEnabled = await model.registrationAvailable() }
             .sheet(item: $action) { item in MobileAccountForm(model: model, action: item) }
         }
     }

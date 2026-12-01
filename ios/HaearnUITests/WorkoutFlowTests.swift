@@ -433,7 +433,11 @@ final class WorkoutFlowTests: XCTestCase {
     @MainActor
     private func submitPassword(_ app: XCUIApplication, email address: String) {
         let email = app.textFields["email"]
-        XCTAssertTrue(email.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
+            object: email
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
         email.tap()
         email.typeText(address)
         let password = app.secureTextFields["password"]
