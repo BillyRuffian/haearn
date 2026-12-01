@@ -360,24 +360,31 @@ final class WorkoutFlowTests: XCTestCase {
 
     @MainActor
     private func checkSetSwipes(_ app: XCUIApplication) {
-        let sets = app.buttons.matching(identifier: "logged-set")
+        let sets = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "logged-set-"))
         let originalCount = sets.count
         XCTAssertGreaterThanOrEqual(originalCount, 2)
         let source = sets.element(boundBy: originalCount - 1)
+        let sourceID = source.identifier
         source.swipeRight()
         let duplicate = app.buttons["Duplicate"]
         if duplicate.exists { duplicate.tap() }
-        let copy = sets.element(boundBy: originalCount)
-        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+
+        let last = sets.element(boundBy: originalCount)
+        XCTAssertTrue(last.waitForExistence(timeout: 8))
+        let copyID = last.identifier
+        XCTAssertNotEqual(copyID, sourceID)
+        let copy = app.buttons[copyID]
         copy.swipeLeft()
         let delete = app.buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 8))
         delete.tap()
-        let confirm = app.buttons["Delete set"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
-        confirm.tap()
-        XCTAssertTrue(copy.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(source.exists)
+        let confirmation = app.alerts["Delete this set?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
+        confirmation.buttons["Delete set"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(app.buttons[sourceID].exists)
+        XCTAssertEqual(sets.count, originalCount)
     }
 
     @MainActor

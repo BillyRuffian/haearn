@@ -343,7 +343,7 @@ final class HaearnModel: ObservableObject {
     }
 
     func deleteSet(workoutId: Int, exerciseId: Int, setId: Int) async -> Bool {
-        await run {
+        await run(waitForIdle: true) {
             try await flushPendingWorkoutChanges()
             let detail = try await api.deleteSet(workoutId, exerciseId: exerciseId, setId: setId)
             workout = detail

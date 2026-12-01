@@ -28,10 +28,20 @@ struct WorkoutExerciseScreen: View {
     @State private var selection: SetSelection?
     @State private var editingNotes = false
     @State private var showingWarmups = false
-    @State private var discarding: UUID?
-    @State private var confirmDiscard = false
-    @State private var setToDelete: WorkoutDetail.LoggedSet?
+    @State private var removal: SetRemoval?
     @State private var duplicateIds: [Int: UUID] = [:]
+
+    private enum SetRemoval {
+        case logged(Int)
+        case pending(UUID)
+
+        var title: String {
+            switch self {
+            case .logged: "Delete this set?"
+            case .pending: "Discard this pending set?"
+            }
+        }
+    }
 
     private struct SetSelection: Identifiable {
         let set: WorkoutDetail.LoggedSet?
@@ -92,24 +102,25 @@ struct WorkoutExerciseScreen: View {
                 ContentUnavailableView("Exercise unavailable", systemImage: "dumbbell")
             }
         }
-        .confirmationDialog("Delete this set?", isPresented: Binding(
-            get: { setToDelete != nil },
-            set: { if !$0 { setToDelete = nil } }
-        ), titleVisibility: .visible, presenting: setToDelete) { set in
-            Button("Delete set", role: .destructive) {
-                Task {
-                    if await model.deleteSet(workoutId: workoutId, exerciseId: exerciseId, setId: set.id) {
-                        await refreshContext()
+        .task { await refreshContext() }
+        .alert(removal?.title ?? "", isPresented: Binding(
+            get: { removal != nil },
+            set: { if !$0 { removal = nil } }
+        ), presenting: removal) { action in
+            Button("Cancel", role: .cancel) {}
+            switch action {
+            case .logged(let id):
+                Button("Delete set", role: .destructive) {
+                    Task {
+                        if await model.deleteSet(workoutId: workoutId, exerciseId: exerciseId, setId: id) {
+                            await refreshContext()
+                        }
                     }
                 }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .task { await refreshContext() }
-        .alert("Discard this pending set?", isPresented: $confirmDiscard) {
-            Button("Cancel", role: .cancel) {}
-            Button("Discard", role: .destructive) {
-                if let discarding { Task { await model.requestDiscard(discarding) } }
+            case .pending(let id):
+                Button("Discard", role: .destructive) {
+                    Task { await model.requestDiscard(id) }
+                }
             }
         }
     }
@@ -151,13 +162,13 @@ struct WorkoutExerciseScreen: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.busy)
-                .accessibilityIdentifier("logged-set")
+                .accessibilityIdentifier("logged-set-\(set.id)")
                 .swipeActions(edge: .leading) {
                     Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(set, exercise: exercise) }
                         .tint(.orange)
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("Delete", systemImage: "trash") { setToDelete = set }
+                    Button("Delete", systemImage: "trash") { removal = .logged(set.id) }
                         .tint(.red)
                 }
             }
@@ -170,8 +181,7 @@ struct WorkoutExerciseScreen: View {
                 }
                 .swipeActions {
                     Button("Discard", role: .destructive) {
-                        discarding = set.id
-                        confirmDiscard = true
+                        removal = .pending(set.id)
                     }
                 }
             }
