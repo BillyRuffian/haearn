@@ -52,7 +52,7 @@ struct WorkoutHistoryScreen: View {
 
     private func load(before: Int? = nil) async {
         let queryDay = filterByDate ? ProgramDate.day(date) : nil
-        if let result = await model.performPlanning({ try await $0.workoutHistory(before: before, day: queryDay) }) {
+        if let result = await model.loadScreen({ try await $0.workoutHistory(before: before, day: queryDay) }) {
             if before == nil { workouts = result.workouts }
             else { workouts.append(contentsOf: result.workouts) }
             nextBeforeId = result.nextBeforeId
@@ -236,7 +236,7 @@ struct WorkoutCoachingScreen: View {
 
     private func load() async {
         let selected = selectedId
-        if let result = await model.performPlanning({ api in
+        if let result = await model.loadScreen({ api in
             let feed = try await api.coaching(workoutId)
             let selectedReview: CoachingReview?
             if let selected { selectedReview = try await api.coachingReview(workoutId, reviewId: selected) }

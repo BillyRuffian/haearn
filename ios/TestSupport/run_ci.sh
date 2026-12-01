@@ -37,6 +37,7 @@ device="${HAEARN_SIMULATOR_ID:-$(xcrun simctl list devices available --json | ru
   abort "No available iPhone simulator" unless device
   puts device.fetch("udid")
 ')}"
+xcrun simctl bootstatus "$device" -b
 export TEST_RUNNER_HAEARN_FIXTURE_PORT="$port"
 xcodebuild -project ios/Haearn.xcodeproj -scheme Haearn \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$fixture_root/DerivedData" \

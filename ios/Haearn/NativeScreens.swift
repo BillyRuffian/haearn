@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -128,7 +129,7 @@ final class HaearnModel: ObservableObject {
     }
 
     func loadWorkouts() async {
-        await run {
+        await run(waitForIdle: true) {
             do {
                 let index = try await api.workouts()
                 defer { workouts = offlineState?.index ?? index }
@@ -177,7 +178,7 @@ final class HaearnModel: ObservableObject {
     }
 
     func loadWorkout(_ id: Int) async {
-        await run {
+        await run(waitForIdle: true) {
             do {
                 let detail = try await api.workout(id)
                 workout = detail
@@ -496,6 +497,12 @@ final class HaearnModel: ObservableObject {
         return result
     }
 
+    func loadScreen<Result>(_ operation: (MobileAPI) async throws -> Result) async -> Result? {
+        var result: Result?
+        await run(waitForIdle: true) { result = try await operation(api) }
+        return Task.isCancelled ? nil : result
+    }
+
     func savePreferences(_ input: AccountPreferences) async -> AccountPreferences? {
         var result: AccountPreferences?
         await run {
@@ -509,8 +516,17 @@ final class HaearnModel: ObservableObject {
     }
 
     @discardableResult
-    private func run(_ operation: () async throws -> Void) async -> Bool {
-        guard !busy else { return false }
+    private func run(waitForIdle: Bool = false, _ operation: () async throws -> Void) async -> Bool {
+        if waitForIdle {
+            guard case let .signedIn(account) = screen else { return false }
+            if busy {
+                for await isBusy in $busy.values {
+                    if !isBusy && !busy { break }
+                }
+            }
+            guard case let .signedIn(current) = screen, current.id == account.id else { return false }
+        }
+        guard !busy, !Task.isCancelled else { return false }
         busy = true
         error = nil
         defer {
@@ -521,6 +537,10 @@ final class HaearnModel: ObservableObject {
         do {
             try await operation()
             return true
+        } catch is CancellationError {
+            return false
+        } catch let failure as URLError where failure.code == .cancelled {
+            return false
         } catch let rejected as APIError where rejected.isUnauthorized {
             if case .signedIn = screen {
                 try? await api.forget()

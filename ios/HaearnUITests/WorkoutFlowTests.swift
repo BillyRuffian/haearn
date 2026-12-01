@@ -221,8 +221,9 @@ final class WorkoutFlowTests: XCTestCase {
     @MainActor
     private func checkPreviousWorkout(_ app: XCUIApplication) {
         app.buttons["Workout history and calendar"].tap()
+        XCTAssertTrue(app.navigationBars["Workout history"].waitForExistence(timeout: 15))
         let previous = app.staticTexts["System Gym"].firstMatch
-        XCTAssertTrue(previous.waitForExistence(timeout: 8))
+        XCTAssertTrue(previous.waitForExistence(timeout: 20))
         previous.tap()
         let coaching = app.buttons["Workout coaching"]
         XCTAssertTrue(coaching.waitForExistence(timeout: 8))
