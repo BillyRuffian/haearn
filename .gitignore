@@ -41,3 +41,7 @@
 
 .DS_Store
 .vscode/
+
+# Ignore per-developer Xcode signing and workspace settings.
+/ios/Signing.local.xcconfig
+/ios/**/xcuserdata/

@@ -32,12 +32,19 @@
 		000000000000000000000002 /* root */ = {
 			isa = PBXGroup;
 			children = (
+				00000000000000000000AE01 /* Signing.xcconfig */,
 				000000000000000000000008,
 				000000000000000000000009,
 				00000000000000000000000A,
 				00000000000000000000AC02,
 				000000000000000000000003,
 			);
+			sourceTree = "<group>";
+		};
+		00000000000000000000AE01 /* Signing.xcconfig */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			path = Signing.xcconfig;
 			sourceTree = "<group>";
 		};
 		000000000000000000000003 /* products */ = {
@@ -437,6 +444,7 @@
 		};
 		00000000000000000000002C /* project.Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 00000000000000000000AE01 /* Signing.xcconfig */;
 			buildSettings = {
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				SDKROOT = iphoneos;
@@ -452,6 +460,7 @@
 		};
 		00000000000000000000002D /* project.Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 00000000000000000000AE01 /* Signing.xcconfig */;
 			buildSettings = {
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				SDKROOT = iphoneos;
