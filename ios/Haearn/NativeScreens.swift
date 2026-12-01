@@ -552,7 +552,9 @@ struct AuthenticationScreen: View {
                             .keyboardType(.numberPad)
                             .accessibilityIdentifier("verification-code")
                         Button("Verify and sign in") {
-                            Task { await model.verify(id, code: code) }
+                            let submitted = code
+                            code = ""
+                            Task { await model.verify(id, code: submitted) }
                         }
                         .disabled(code.count != 8)
                         Button("Use a different email") {

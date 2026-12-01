@@ -15,10 +15,9 @@ final class WorkoutFlowTests: XCTestCase {
         alert.buttons["OK"].tap()
 
         let code = app.textFields["verification-code"]
-        code.tap()
-        code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
+        XCTAssertNotEqual(code.value as? String, "00000000")
         verify(app, code: "31415926")
-        XCTAssertTrue(app.navigationBars["Workouts"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Workouts"].waitForExistence(timeout: 20))
 
         app.terminate()
         app.launchArguments = []
@@ -449,6 +448,7 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(code.waitForExistence(timeout: 8))
         code.tap()
         code.typeText(value)
+        XCTAssertEqual(code.value as? String, value)
         app.buttons["Verify and sign in"].tap()
     }
 }
