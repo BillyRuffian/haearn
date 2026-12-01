@@ -31,9 +31,7 @@ class DashboardController < ApplicationController
   end
 
   def fetch_cached_analytics(key)
-    DashboardAnalyticsCache.fetch(user_id: Current.user.id, key:) do
-      dashboard_analytics_calculator.calculate(key)
-    end
+    dashboard_analytics_calculator.cached(key)
   end
 
   def dashboard_analytics_calculator

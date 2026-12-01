@@ -113,20 +113,16 @@ class WorkoutsController < ApplicationController
   # Continue a recently finished workout (within 1 hour)
   # Sets finished_at back to nil, making it the active workout again
   def continue_workout
-    unless @workout.can_continue?
+    case @workout.continue_for_owner!
+    when :too_old
       redirect_to @workout, alert: 'This workout was finished more than 1 hour ago and cannot be continued.'
-      return
+    when :active_workout
+      redirect_to Current.user.active_workout || @workout, alert: 'You already have an active workout. Finish it first.'
+    else
+      redirect_to @workout, notice: 'Workout continued! Keep going 💪'
     end
-
-    if (active_workout = Current.user.active_workout)
-      redirect_to active_workout, alert: 'You already have an active workout. Finish it first.'
-      return
-    end
-
-    @workout.update!(finished_at: nil)
-    @workout.program_session_execution&.update!(status: 'in_progress', completed_at: nil)
-    redirect_to @workout, notice: 'Workout continued! Keep going 💪'
   end
+
   # GET/POST /workouts/:id/add_exercise
   # Multi-step flow: 1) Select exercise, 2) Select machine (optional), 3) Add to workout
   # Supports adding to existing block (for supersets) via to_block param
@@ -189,35 +185,9 @@ class WorkoutsController < ApplicationController
       return
     end
 
-    # Duplicate the workout template without copying the actual logged sets
-    new_workout = Current.user.workouts.build(
-      gym_id: @workout.gym_id,
-      started_at: Time.current,
-      notes: nil # Don't copy notes, those are session-specific
-    )
-
-    if new_workout.save
-      # Copy blocks and exercises (but not sets - those get logged fresh)
-      @workout.workout_blocks.includes(workout_exercises: [ :exercise, :machine ]).each do |block|
-        new_block = new_workout.workout_blocks.create!(
-          position: block.position,
-          rest_seconds: block.rest_seconds
-        )
-
-        block.workout_exercises.each do |we|
-          new_block.workout_exercises.create!(
-            exercise_id: we.exercise_id,
-            machine_id: we.machine_id,
-            position: we.position,
-            persistent_notes: we.persistent_notes # Keep persistent notes
-          )
-        end
-      end
-
-      redirect_to new_workout, notice: 'Workout copied! Ready to go! 💪'
-    else
-      redirect_to @workout, alert: 'Could not copy workout.'
-    end
+    redirect_to @workout.repeat_for_owner!, notice: 'Workout copied! Ready to go! 💪'
+  rescue ActiveRecord::RecordInvalid
+    redirect_to @workout, alert: 'Could not copy workout.'
   end
 
   # PATCH /workouts/:id/reorder_blocks
@@ -225,19 +195,13 @@ class WorkoutsController < ApplicationController
   # Expects block_ids array in desired order
   def reorder_blocks
     block_ids = params[:block_ids]
+    return head :bad_request unless block_ids.is_a?(Array) && block_ids.all? { |id| id.to_s.match?(/\A[1-9]\d*\z/) }
 
-    return head :bad_request unless block_ids.is_a?(Array)
-
-    ActiveRecord::Base.transaction do
-      block_ids.each_with_index do |block_id, index|
-        block = @workout.workout_blocks.find(block_id)
-        block.update!(position: index + 1)
-      end
+    if @workout.reorder_blocks!(block_ids.map(&:to_i)) == :reordered
+      head :ok
+    else
+      head :conflict
     end
-
-    head :ok
-  rescue ActiveRecord::RecordNotFound
-    head :not_found
   rescue ActiveRecord::RecordInvalid
     head :unprocessable_entity
   end
@@ -260,26 +224,8 @@ class WorkoutsController < ApplicationController
     exercise = Exercise.for_user(Current.user).find(params[:exercise_id])
     machine = params[:machine_id].present? ? @workout.gym&.machines&.active&.find(params[:machine_id]) : nil
 
-    # Check if adding to an existing block (for supersets)
-    if params[:to_block].present?
-      block = @workout.workout_blocks.find(params[:to_block])
-      position = block.workout_exercises.count + 1
-    else
-      # Let WorkoutBlock apply the user's default rest and next position.
-      block = @workout.workout_blocks.create!
-      position = 1
-    end
-
-    workout_exercise = block.workout_exercises.create!(
-      exercise: exercise,
-      machine: machine,
-      position: position
-    )
-
-    # Copy persistent notes from previous workout
-    if (prev = workout_exercise.previous_workout_exercise)&.persistent_notes.present?
-      workout_exercise.update(persistent_notes: prev.persistent_notes)
-    end
+    block = @workout.workout_blocks.find(params[:to_block]) if params[:to_block].present?
+    WorkoutExerciseAppender.call(workout: @workout, exercise: exercise, machine: machine, block: block)
 
     redirect_to @workout
   end

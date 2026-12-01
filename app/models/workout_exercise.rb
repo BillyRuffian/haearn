@@ -76,6 +76,14 @@ class WorkoutExercise < ApplicationRecord
   delegate :name, to: :exercise, prefix: true
   delegate :exercise_type, :has_weight, :reps?, :time?, :distance?, to: :exercise
 
+  def remove_from_workout!
+    self.class.transaction do
+      block = workout_block
+      destroy!
+      block.destroy! unless block.workout_exercises.exists?
+    end
+  end
+
   # Whether any variation modifiers are set
   def has_variations?
     grip_width.present? || stance.present? || incline_angle.present? || bar_type.present?

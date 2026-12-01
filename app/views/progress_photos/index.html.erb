@@ -42,7 +42,7 @@
               <div class="card progress-photo-card h-100">
                 <div class="position-relative">
                   <% if photo.photo.attached? %>
-                    <%= image_tag photo.photo.variant(resize_to_fill: [400, 500]),
+                    <%= image_tag image_progress_photo_path(photo, size: :thumbnail),
                         class: "card-img-top progress-photo-thumb",
                         loading: "lazy" %>
                   <% end %>

@@ -43,6 +43,11 @@ class WorkoutTemplateInstantiator
       )
 
       template_block.template_exercises.order(:id).each do |template_exercise|
+        unless template_exercise.references_available_to?(@user)
+          @workout_template.errors.add(:base, 'A template exercise or machine is unavailable to this account')
+          raise ActiveRecord::RecordInvalid.new(@workout_template)
+        end
+
         workout_block.workout_exercises.create!(
           exercise: template_exercise.exercise,
           machine: template_exercise.machine,

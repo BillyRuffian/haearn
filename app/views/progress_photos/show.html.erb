@@ -14,7 +14,7 @@
       <div class="card">
         <div class="position-relative" data-controller="photo-overlay">
           <% if @progress_photo.photo.attached? %>
-            <%= image_tag @progress_photo.photo.variant(resize_to_limit: [1200, 1600]),
+            <%= image_tag image_progress_photo_path(@progress_photo),
                 class: "card-img-top",
                 data: { photo_overlay_target: "image" } %>
           <% end %>

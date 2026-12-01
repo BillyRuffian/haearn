@@ -1,0 +1,4 @@
+DerivedData/
+*.xcresult
+xcuserdata/
+*.xcuserstate

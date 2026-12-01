@@ -132,32 +132,7 @@ class WorkoutTemplatesController < ApplicationController
       .includes(workout_blocks: { workout_exercises: [ :exercise, :machine, :exercise_sets ] })
       .find(params[:workout_id])
 
-    template = WorkoutTemplate.new(
-      user: Current.user,
-      name: params[:name] || "#{source_workout.gym&.name || 'Workout'} - #{source_workout.started_at.strftime('%b %d')}",
-      description: params[:description]
-    )
-
-    # Copy workout structure to template
-    source_workout.workout_blocks.ordered.each do |block|
-      template_block = template.template_blocks.build(
-        position: block.position,
-        rest_seconds: block.rest_seconds
-      )
-
-      block.workout_exercises.each do |we|
-        set_targets = template_set_targets(we)
-
-        template_block.template_exercises.build(
-          exercise: we.exercise,
-          machine: we.machine,
-          persistent_notes: we.persistent_notes,
-          target_sets: set_targets[:target_sets],
-          target_reps: set_targets[:target_reps],
-          target_weight_kg: set_targets[:target_weight_kg]
-        )
-      end
-    end
+    template = WorkoutTemplateFromSession.build(source_workout, name: params[:name], description: params[:description])
 
     if template.save
       redirect_to template, notice: "Template \"#{template.name}\" created successfully."
@@ -174,22 +149,5 @@ class WorkoutTemplatesController < ApplicationController
 
   def template_params
     params.require(:workout_template).permit(:name, :description)
-  end
-
-  def template_set_targets(workout_exercise)
-    working_sets = workout_exercise.exercise_sets.select { |set| set.is_warmup == false }
-    {
-      target_sets: working_sets.size,
-      target_reps: averaged_value(working_sets.filter_map(&:reps), scale: 0)&.to_i,
-      target_weight_kg: averaged_value(working_sets.filter_map(&:weight_kg), scale: 2)
-    }
-  end
-
-  def averaged_value(values, scale:)
-    return nil if values.empty?
-
-    total = values.reduce(BigDecimal('0')) { |sum, value| sum + BigDecimal(value.to_s) }
-    average = total / BigDecimal(values.size.to_s)
-    average.round(scale)
   end
 end

@@ -142,13 +142,7 @@ module ApplicationHelper
   end
 
   def previous_session_sets_for(workout_exercise)
-    current_workout_source = current_workout_history_source_for(workout_exercise)
-    return ordered_session_sets(current_workout_source.exercise_sets) if current_workout_source
-
-    previous_session_sources = latest_finished_session_sources_for(workout_exercise)
-    return ExerciseSet.none unless previous_session_sources.exists?
-
-    ordered_session_sets(ExerciseSet.where(workout_exercise_id: previous_session_sources.select(:id)))
+    WorkoutSetHistory.new(workout_exercise).previous_sets
   end
 
   # Best estimated 1RM (kg) for this exercise + machine combo.
@@ -231,133 +225,21 @@ module ApplicationHelper
   # Format: Date, Gym, Duration, then each exercise with sets
   # Used by clipboard controller for sharing workouts
   def generate_workout_text(workout)
-    lines = []
-
-    # Build header with date, location, and duration
-    date_str = workout.started_at.strftime('%A, %B %-d, %Y')
-    lines << "🏋️ #{date_str}"
-    lines << "📍 #{workout.gym.name}" if workout.gym
-    lines << "⏱️ #{workout.duration_minutes} min" if workout.finished_at
-    lines << ''
-
-    # Exercises grouped by block
-    workout.workout_blocks.includes(workout_exercises: [ :exercise, :machine, :exercise_sets ]).order(:position).each do |block|
-      block.workout_exercises.order(:position).each do |we|
-        exercise_name = we.exercise&.name || 'Unknown Exercise'
-        machine_suffix = we.machine ? " (#{we.machine.name})" : ''
-        lines << "#{exercise_name}#{machine_suffix}"
-        lines << "Session notes: #{we.session_notes}" if we.session_notes.present?
-
-        we.exercise_sets.order(:position).each_with_index do |set, idx|
-          set_line = format_set_text(set, idx + 1, workout.user.preferred_unit)
-          lines << set_line
-        end
-        lines << ''
-      end
-    end
-
-    # Notes
-    if workout.notes.present?
-      lines << "📝 Notes: #{workout.notes}"
-      lines << ''
-    end
-
-    lines.join("\n").strip
-  end
-
-  # Formats a single set as human-readable text
-  # Handles reps, time, and distance-based exercises
-  # Converts weights to user's preferred unit
-  def format_set_text(set, set_num, unit)
-    details = []
-    details << 'warmup' if set.is_warmup
-    unless set.rpe.to_f.zero? && set.rir.to_i.zero?
-      details << "RPE #{set.rpe.to_f}" if set.rpe.present?
-      details << "RIR #{set.rir}" if set.rir.present?
-    end
-    details_tag = details.any? ? " (#{details.join(', ')})" : ''
-
-    if set.weight_kg.present? && set.reps.present?
-      weight = unit == 'lbs' ? (set.weight_kg * 2.20462).round(1) : set.weight_kg.round(1)
-      "Set #{set_num}: #{set.reps} × #{weight}#{unit}#{details_tag}"
-    elsif set.reps.present?
-      "Set #{set_num}: #{set.reps} reps#{details_tag}"
-    elsif set.duration_seconds.present?
-      mins = set.duration_seconds / 60
-      secs = set.duration_seconds % 60
-      duration_str = mins > 0 ? "#{mins}m #{secs}s" : "#{secs}s"
-      "Set #{set_num}: #{duration_str}#{details_tag}"
-    elsif set.distance_meters.present?
-      "Set #{set_num}: #{set.distance_meters}m#{details_tag}"
-    else
-      "Set #{set_num}: completed#{details_tag}"
-    end
+    WorkoutShareText.call(workout)
   end
 
   private
 
   def source_set_for_new_form(workout_exercise)
-    current_sets = ordered_session_sets(workout_exercise.exercise_sets)
-    return current_sets.load.last if current_sets.exists?
-
-    current_workout_source = current_workout_history_source_for(workout_exercise)
-    if current_workout_source
-      return ordered_session_sets(current_workout_source.exercise_sets).load.last
-    end
-
-    previous_session_sources = latest_finished_session_sources_for(workout_exercise)
-    return nil unless previous_session_sources.exists?
-
-    ordered_session_sets(ExerciseSet.where(workout_exercise_id: previous_session_sources.select(:id))).first
+    WorkoutSetHistory.new(workout_exercise).seed_set
   end
 
   def set_prefill_fields_changed?(set)
     (set.changes_to_save.keys & SET_PREFILL_ATTRIBUTE_KEYS).any?
   end
 
-  def ordered_session_sets(exercise_sets)
-    exercise_sets.reorder(:position, Arel.sql('COALESCE(completed_at, created_at) ASC'), :created_at)
-  end
-
   def most_recent_logged_set(exercise_sets)
     exercise_sets.reorder(Arel.sql('COALESCE(completed_at, created_at) DESC'), position: :desc, created_at: :desc).first
-  end
-
-  def current_workout_history_source_for(workout_exercise)
-    workout_exercise.workout.workout_exercises
-      .with_recorded_sets
-      .joins(:workout_block)
-      .where(exercise_id: workout_exercise.exercise_id, machine_id: workout_exercise.machine_id)
-      .where.not(id: workout_exercise.id)
-      .where(
-        'workout_blocks.position < :block_position OR (workout_blocks.position = :block_position AND workout_exercises.position < :exercise_position)',
-        block_position: workout_exercise.workout_block.position,
-        exercise_position: workout_exercise.position
-      )
-      .order(Arel.sql('workout_blocks.position DESC, workout_exercises.position DESC'))
-      .first
-  end
-
-  def latest_finished_session_sources_for(workout_exercise)
-    matching_history = Current.user.workout_exercises
-      .with_recorded_sets
-      .joins(workout_block: :workout)
-      .where(exercise_id: workout_exercise.exercise_id, machine_id: workout_exercise.machine_id)
-      .where.not(workouts: { id: workout_exercise.workout.id })
-      .where.not(workouts: { finished_at: nil })
-
-    latest_workout_id = matching_history
-      .reorder(Arel.sql('workouts.started_at DESC, workouts.finished_at DESC, workout_blocks.position DESC, workout_exercises.position DESC'))
-      .limit(1)
-      .pick('workouts.id')
-
-    return WorkoutExercise.none unless latest_workout_id
-
-    Current.user.workout_exercises
-      .joins(:workout_block)
-      .where(exercise_id: workout_exercise.exercise_id, machine_id: workout_exercise.machine_id)
-      .where(workout_blocks: { workout_id: latest_workout_id })
-      .order(Arel.sql('workout_blocks.position ASC, workout_exercises.position ASC'))
   end
 
   def format_input_number(value)

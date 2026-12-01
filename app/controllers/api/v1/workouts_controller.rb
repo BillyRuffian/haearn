@@ -1,0 +1,419 @@
+module Api
+  module V1
+    class WorkoutsController < BaseController
+      TRACKING_NUMBERS = %i[rpe rir tempo_eccentric tempo_pause_bottom tempo_concentric tempo_pause_top
+        partial_reps band_tension_kg chain_weight_kg].freeze
+      TRACKING_FLAGS = %i[is_amrap belt knee_sleeves wrist_wraps straps is_failed spotter_assisted pain_flag is_bfr].freeze
+      TRACKING_FIELDS = [ :set_type, :pain_note, *TRACKING_NUMBERS, *TRACKING_FLAGS ].freeze
+
+      before_action :find_workout, only: %i[
+        show finish repeat continue update_notes change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise equipment exercise_context generate_warmups update_exercise_notes create_set update_set duplicate_set delete_set
+      ]
+
+      def index
+        records = mobile_user.workouts.preload(:gym).recent.limit(50)
+        render json: { active_id: mobile_user.active_workout&.id, workouts: records.map { |record| summary(record) } }
+      end
+
+      def history
+        workouts = mobile_user.workouts.completed.preload(:gym).order(started_at: :desc, id: :desc)
+        if params[:day].present?
+          day = parse_history_day(params[:day])
+          zone = Time.find_zone(params[:zone].to_s.presence || 'UTC')
+          return render_error(:bad_request, 'invalid_request') unless day && zone
+
+          range = zone.local(day.year, day.month, day.day).all_day
+          workouts = workouts.where(started_at: range)
+        end
+        if params[:before_id].present?
+          before = workouts.find(params[:before_id])
+          workouts = workouts.where('started_at < :time OR (started_at = :time AND id < :id)', time: before.started_at, id: before.id)
+        end
+        page = workouts.limit(51).to_a
+        render json: { workouts: page.first(50).map { |record| summary(record) }, next_before_id: page.size > 50 ? page[49].id : nil }
+      end
+
+      def save_template
+        input = params.expect(template: %i[name description])
+        template = WorkoutTemplateFromSession.build(@workout, name: input[:name], description: input[:description])
+        template.save!
+        render json: { id: template.id, name: template.name }, status: :created
+      end
+
+      def show
+        render json: detail
+      end
+
+      def create
+        mobile_user.with_lock do
+          @workout = mobile_user.active_workout
+          next if @workout
+
+          gym = mobile_user.gyms.find(params[:gym_id])
+          @workout = mobile_user.workouts.create!(gym: gym, started_at: Time.current)
+        end
+        render json: detail
+      rescue ActiveRecord::RecordNotUnique
+        @workout = mobile_user.active_workout
+        raise unless @workout
+
+        render json: detail
+      end
+
+      def finish
+        @workout.finish!
+        render json: detail
+      end
+
+      def repeat
+        @workout = @workout.repeat_for_owner!
+        render json: detail
+      rescue ActiveRecord::RecordNotUnique
+        @workout = mobile_user.active_workout
+        raise unless @workout
+
+        render json: detail
+      end
+
+      def continue
+        case @workout.continue_for_owner!
+        when :too_old then render_error(:conflict, 'workout_cannot_continue')
+        when :active_workout then render_error(:conflict, 'active_workout_exists')
+        else render json: detail
+        end
+      end
+
+      def update_notes
+        notes = params[:notes]
+        return render_error(:bad_request, 'invalid_request') unless notes.is_a?(String) && notes.length <= 10_000
+
+        @workout.update!(notes: notes.presence)
+        render json: detail
+      end
+
+      def change_gym
+        gym = mobile_user.gyms.find(params[:gym_id])
+        @workout.with_lock { @workout.update!(gym: gym) }
+        render json: detail
+      end
+
+      def reorder_blocks
+        ids = params[:block_ids]
+        return render_error(:bad_request, 'invalid_request') unless ids.is_a?(Array) && ids.all? { |id| id.is_a?(Integer) }
+
+        result = @workout.reorder_blocks!(ids)
+        return render_error(:conflict, result.to_s) unless result == :reordered
+
+        render json: detail
+      end
+
+      def destroy
+        @workout.with_lock { @workout.destroy! }
+        head :no_content
+      end
+
+      def share_text
+        render json: { text: WorkoutShareText.call(@workout) }
+      end
+
+      def equipment
+        render json: @workout.gym.machines.active.ordered.map { |machine| { id: machine.id, name: machine.name } }
+      end
+
+      def add_exercise
+        exercise = Exercise.for_user(mobile_user).find(params[:exercise_id])
+        machine = @workout.gym.machines.active.find(params[:machine_id]) if params[:machine_id].present?
+        block = @workout.workout_blocks.find(params[:block_id]) if params[:block_id].present?
+
+        added = @workout.with_lock do
+          next unless @workout.in_progress?
+
+          WorkoutExerciseAppender.call(workout: @workout, exercise: exercise, machine: machine, block: block)
+        end
+        return render_error(:conflict, 'workout_finished') unless added
+        render json: detail, status: :created
+      end
+
+      def remove_exercise
+        removed = @workout.with_lock do
+          next unless @workout.in_progress?
+
+          find_exercise.remove_from_workout!
+          true
+        end
+        return render_error(:conflict, 'workout_finished') unless removed
+
+        render json: detail
+      end
+
+      def exercise_context
+        entry = find_exercise
+        history = WorkoutSetHistory.new(entry)
+        previous = history.previous_sets.limit(100).to_a
+        volume = WorkoutExerciseVolumeComparison.for(entry)
+        previous_max = WeightConverter.from_kg(volume.fetch(:previous_max_volume_kg), mobile_user.preferred_unit)
+        current = WeightConverter.from_kg(volume.fetch(:current_volume_kg), mobile_user.preferred_unit)
+        estimated = estimated_max(entry)
+        render json: {
+          previous_sets: previous.map { |set| set_payload(set, entry) },
+          previous_date: previous.first&.workout&.started_at&.iso8601,
+          earlier_in_workout: history.earlier_in_workout?,
+          current_volume: current, previous_max_volume: previous_max, volume_unit: mobile_user.preferred_unit,
+          estimated_max: estimated && input_weight(estimated, entry),
+          record_ids: entry.exercise_sets.select(&:weight_pr?).map(&:id)
+        }
+      end
+
+      def generate_warmups
+        entry = find_exercise
+        weight = Float(params[:working_weight], exception: false)
+        request_id = params[:client_request_id]
+        unless valid_request_id?(request_id) && weight&.finite? && weight.positive?
+          return render_error(:bad_request, 'invalid_request')
+        end
+
+        candidate_ids = WarmupGenerator::DEFAULT_PROGRESSION.each_index.map { |index| warmup_request_id(request_id, index) }
+        outcome = @workout.with_lock do
+          if entry.exercise_sets.exists?(client_request_id: candidate_ids)
+            next :saved
+          end
+          next :workout_finished unless @workout.in_progress?
+          if params.key?(:logging_context) && logging_context(entry) != logging_context_input
+            next :logging_context_changed
+          end
+          next :invalid_warmup unless entry.exercise.exercise_type == 'reps'
+
+          kg = ExerciseSetInput.normalize({ weight_value: weight }, workout_exercise: entry,
+            unit: mobile_user.preferred_unit).fetch(:weight_kg)
+          warmups = WarmupGenerator.new(working_weight_kg: kg, user: mobile_user, machine: entry.machine,
+            exercise: entry.exercise).generate
+          next :invalid_warmup if warmups.empty?
+
+          warmups.each_with_index do |warmup, index|
+            entry.exercise_sets.create!(warmup.slice(:weight_kg, :reps, :is_warmup).merge(
+              client_request_id: warmup_request_id(request_id, index), completed_at: Time.current))
+          end
+          :saved
+        end
+        return render_error(:unprocessable_entity, outcome.to_s) if outcome == :invalid_warmup
+        return render_error(:conflict, outcome.to_s) unless outcome == :saved
+
+        render json: detail
+      rescue ActiveRecord::RecordNotUnique
+        render_error(:conflict, 'mutation_conflict')
+      end
+
+      def create_set
+        exercise = find_exercise
+        request_id = params[:client_request_id]
+        unless valid_request_id?(request_id)
+          return render_error(:bad_request, 'invalid_request')
+        end
+
+        saved = @workout.with_lock do
+          existing = exercise.exercise_sets.find_by(client_request_id: request_id)
+          next :saved if existing
+          next :workout_finished unless @workout.in_progress?
+          if params.key?(:logging_context) && logging_context(exercise) != logging_context_input
+            next :logging_context_changed
+          end
+
+          exercise.exercise_sets.create!(set_input(exercise).merge(client_request_id: request_id, completed_at: Time.current))
+          :saved
+        end
+        return render_error(:conflict, saved.to_s) unless saved == :saved
+
+        render json: detail
+      rescue ActiveRecord::RecordNotUnique
+        return render_error(:conflict, 'mutation_conflict') unless exercise.exercise_sets.exists?(client_request_id: request_id)
+
+        render json: detail
+      end
+
+      def update_exercise_notes
+        input = params.expect(workout_exercise: %i[session_notes persistent_notes])
+        unless input.values.all? { |value| value.nil? || (value.is_a?(String) && value.bytesize <= 32.kilobytes) }
+          return render_error(:bad_request, 'invalid_request')
+        end
+
+        find_exercise.update!(input)
+        render json: detail
+      end
+
+      def update_set
+        exercise = find_exercise
+        updated = @workout.with_lock do
+          next false if params.key?(:logging_context) && logging_context(exercise) != logging_context_input
+
+          exercise.exercise_sets.find(params[:set_id]).update!(set_input(exercise))
+        end
+        return render_error(:conflict, 'logging_context_changed') unless updated
+
+        render json: detail
+      end
+
+      def duplicate_set
+        exercise = find_exercise
+        original = exercise.exercise_sets.find(params[:set_id])
+        request_id = params[:client_request_id]
+        return render_error(:bad_request, 'invalid_request') unless valid_request_id?(request_id)
+
+        @workout.with_lock do
+          next if exercise.exercise_sets.exists?(client_request_id: request_id)
+
+          set = original.dup
+          set.assign_attributes(client_request_id: request_id, position: nil, completed_at: Time.current)
+          set.save!
+        end
+        render json: detail
+      end
+
+      def delete_set
+        find_exercise.exercise_sets.find(params[:set_id]).destroy!
+        render json: detail
+      end
+
+      private
+
+      def parse_history_day(value)
+        Date.iso8601(value) if value.is_a?(String) && /\A\d{4}-\d{2}-\d{2}\z/.match?(value)
+      rescue Date::Error
+        nil
+      end
+
+      def find_workout
+        @workout = mobile_user.workouts.find(params[:id])
+      end
+
+      def find_exercise
+        @workout.workout_exercises.find(params[:workout_exercise_id])
+      end
+
+      def valid_request_id?(value)
+        value.is_a?(String) && /\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i.match?(value)
+      end
+
+      def set_input(exercise)
+        input = params.expect(exercise_set: [ :weight_value, :reps, :duration_seconds, :distance_meters, :is_warmup,
+          { details: TRACKING_FIELDS } ])
+        if input.key?(:details)
+          input.merge!(tracking_input(input.delete(:details)))
+        end
+        if input[:weight_value].present?
+          value = Float(input[:weight_value], exception: false)
+          unless value&.finite? && value >= 0
+            raise ActionController::ParameterMissing, :weight_value
+          end
+          input[:weight_value] = value
+        elsif input.key?(:weight_value)
+          input[:weight_kg] = nil
+        end
+        input.delete(:weight_value) if input[:weight_value].nil?
+        ExerciseSetInput.normalize(input, workout_exercise: exercise, unit: mobile_user.preferred_unit)
+      end
+
+      def tracking_input(input)
+        valid_numbers = TRACKING_NUMBERS.all? { |key| input[key].nil? || (input[key].is_a?(Numeric) && input[key].finite?) }
+        valid_flags = TRACKING_FLAGS.all? { |key| !input.key?(key) || [ true, false ].include?(input[key]) }
+        pain_note = input[:pain_note]
+        unless valid_numbers && valid_flags && (pain_note.nil? || (pain_note.is_a?(String) && pain_note.length <= 255))
+          raise ActionController::ParameterMissing, :details
+        end
+
+        TRACKING_NUMBERS.index_with { |key| input[key] }.merge(
+          TRACKING_FLAGS.index_with { |key| input.fetch(key, false) },
+          set_type: input.fetch(:set_type, 'normal'), pain_note: pain_note.presence
+        )
+      end
+
+      def warmup_request_id(request_id, index)
+        "warmup:#{request_id.downcase}:#{index}"
+      end
+
+      def estimated_max(entry)
+        sets = mobile_user.exercise_sets
+          .joins(workout_exercise: { workout_block: :workout })
+          .where(workout_exercises: { exercise_id: entry.exercise_id, machine_id: entry.machine_id })
+          .where.not(workouts: { finished_at: nil })
+          .where(is_warmup: false)
+          .where.not(weight_kg: nil).where('exercise_sets.reps > 0')
+        OneRmCalculator.best_estimated_1rm(sets)&.dig(:estimated_1rm)
+      end
+
+      def logging_context_input
+        params.expect(logging_context: %i[exercise_id machine_id unit weight_ratio]).to_h.symbolize_keys
+      end
+
+      def logging_context(entry)
+        { exercise_id: entry.exercise_id, machine_id: entry.machine_id,
+          unit: entry.machine&.display_unit.presence || mobile_user.preferred_unit,
+          weight_ratio: entry.machine&.weight_ratio&.to_f || 1.0 }
+      end
+
+      def summary(workout)
+        { id: workout.id, gym: workout.gym&.name || 'Unknown gym', started_at: workout.started_at.iso8601, finished_at: workout.finished_at&.iso8601 }
+      end
+
+      def detail
+        blocks = @workout.workout_blocks.includes(workout_exercises: %i[exercise machine exercise_sets template_exercise])
+        summary(@workout).merge(notes: @workout.notes, can_continue: @workout.can_continue?,
+          program_session: program_session_payload, blocks: blocks.map do |block|
+            { id: block.id, rest_seconds: block.rest_seconds,
+              exercises: block.workout_exercises.sort_by(&:position).map { |exercise| exercise_payload(exercise) } }
+          end)
+      end
+
+      def program_session_payload
+        execution = @workout.program_session_execution
+        return unless execution
+
+        { name: execution.display_name, program: execution.program_cycle.training_program.name,
+          scheduled_on: execution.scheduled_on.iso8601, adherence_score: execution.adherence_score }
+      end
+
+      def exercise_payload(entry)
+        machine = entry.machine
+        unit = machine&.display_unit.presence || mobile_user.preferred_unit
+        {
+          id: entry.id, name: entry.exercise.name, exercise_type: entry.exercise.exercise_type,
+          has_weight: entry.exercise.has_weight?, machine: machine&.name, unit: unit,
+          session_notes: entry.session_notes, persistent_notes: entry.persistent_notes, logging_context: logging_context(entry),
+          equipment_setup: machine&.setup_memory_summary.presence,
+          plate_loaded: machine&.plate_loaded? || false,
+          prescription: prescription_payload(entry),
+          sets: entry.exercise_sets.sort_by { |set| [ set.position, set.id ] }.map { |set| set_payload(set, entry) }
+        }
+      end
+
+      def prescription_payload(entry)
+        execution = @workout.program_session_execution
+        prescription = execution&.prescription_for(entry)
+        return unless prescription
+
+        weight = prescription['target_weight_kg'].to_f
+        { sets: prescription['target_sets'], reps: prescription['target_reps'],
+          weight: weight.positive? ? input_weight(weight, entry) : nil }
+      end
+
+      def input_weight(kg, entry)
+        if entry.machine
+          WeightConverter.kg_to_machine(kg, entry.machine, fallback_unit: mobile_user.preferred_unit)
+        else
+          WeightConverter.from_kg(kg, mobile_user.preferred_unit)
+        end
+      end
+
+      def set_payload(set, entry)
+        details = TRACKING_FIELDS.index_with do |field|
+          value = set.public_send(field)
+          value.is_a?(BigDecimal) ? value.to_f : value
+        end
+        details[:is_amrap] = set.amrap?
+        details[:rpe] = nil if details[:rpe] == 0
+        details[:set_type] = 'normal' unless ExerciseSet::SET_TYPES.include?(details[:set_type])
+        { id: set.id, weight: input_weight(set.weight_kg, entry), reps: set.reps, seconds: set.duration_seconds,
+          meters: set.distance_meters&.to_f, is_warmup: set.warmup?, details: details }
+      end
+    end
+  end
+end

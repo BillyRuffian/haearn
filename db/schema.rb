@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_19_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -159,6 +159,58 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_19_120000) do
     t.decimal "weight_ratio"
     t.index ["gym_id"], name: "index_machines_on_gym_id"
     t.index ["retired_at"], name: "index_machines_on_retired_at"
+  end
+
+  create_table "mobile_account_challenges", force: :cascade do |t|
+    t.integer "user_id"
+    t.string "public_id", null: false
+    t.string "purpose", null: false
+    t.string "email_address", null: false
+    t.integer "attempts", default: 0, null: false
+    t.datetime "expires_at", null: false
+    t.datetime "consumed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["expires_at"], name: "index_mobile_account_challenges_on_expires_at"
+    t.index ["public_id"], name: "index_mobile_account_challenges_on_public_id", unique: true
+    t.index ["purpose", "email_address", "created_at"], name: "mobile_account_challenges_delivery"
+    t.index ["user_id"], name: "index_mobile_account_challenges_on_user_id"
+  end
+
+  create_table "mobile_credentials", force: :cascade do |t|
+    t.integer "mobile_session_id", null: false
+    t.string "access_digest", null: false
+    t.string "refresh_digest", null: false
+    t.datetime "access_expires_at", null: false
+    t.datetime "rotated_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["access_digest"], name: "index_mobile_credentials_on_access_digest", unique: true
+    t.index ["mobile_session_id"], name: "index_mobile_credentials_on_mobile_session_id"
+    t.index ["refresh_digest"], name: "index_mobile_credentials_on_refresh_digest", unique: true
+  end
+
+  create_table "mobile_sessions", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "revoked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["expires_at"], name: "index_mobile_sessions_on_expires_at"
+    t.index ["user_id"], name: "index_mobile_sessions_on_user_id"
+  end
+
+  create_table "mobile_sign_in_challenges", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "public_id", null: false
+    t.integer "attempts", default: 0, null: false
+    t.datetime "expires_at", null: false
+    t.datetime "consumed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["expires_at"], name: "index_mobile_sign_in_challenges_on_expires_at"
+    t.index ["public_id"], name: "index_mobile_sign_in_challenges_on_public_id", unique: true
+    t.index ["user_id"], name: "index_mobile_sign_in_challenges_on_user_id"
   end
 
   create_table "notifications", force: :cascade do |t|
@@ -476,6 +528,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_19_120000) do
   add_foreign_key "exercises", "users"
   add_foreign_key "gyms", "users"
   add_foreign_key "machines", "gyms"
+  add_foreign_key "mobile_account_challenges", "users", on_delete: :cascade
+  add_foreign_key "mobile_credentials", "mobile_sessions"
+  add_foreign_key "mobile_sessions", "users"
+  add_foreign_key "mobile_sign_in_challenges", "users"
   add_foreign_key "notifications", "users"
   add_foreign_key "notifications", "workout_analyses"
   add_foreign_key "program_cycles", "training_programs"

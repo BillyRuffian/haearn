@@ -1,0 +1,104 @@
+import XCTest
+@testable import Haearn
+
+final class MobileAPITests: XCTestCase {
+    @MainActor
+    func testRestTimerUsesAnAbsoluteDeadline() {
+        let timer = RestTimer()
+        let now = Date(timeIntervalSince1970: 1000)
+        timer.start(seconds: 90, now: now)
+        XCTAssertEqual(timer.remaining(at: now.addingTimeInterval(40)), 50)
+        XCTAssertEqual(timer.countdown?.fractionRemaining(at: now.addingTimeInterval(45)), 0.5)
+        timer.adjust(seconds: 15, now: now.addingTimeInterval(40))
+        XCTAssertEqual(timer.remaining(at: now.addingTimeInterval(40)), 65)
+        XCTAssertEqual(timer.countdown?.startedAt, now)
+        XCTAssertEqual(timer.countdown?.fractionRemaining(at: now.addingTimeInterval(106)), 0)
+        XCTAssertEqual(timer.remaining(at: now.addingTimeInterval(106)), 0)
+        timer.adjust(seconds: -100, now: now.addingTimeInterval(70))
+        XCTAssertEqual(timer.deadline, now.addingTimeInterval(70))
+        XCTAssertEqual(timer.remaining(at: now.addingTimeInterval(70)), 0)
+        timer.start(seconds: 30, now: now.addingTimeInterval(71))
+        XCTAssertEqual(timer.countdown?.fractionRemaining(at: now.addingTimeInterval(71)), 1)
+        timer.clear()
+        XCTAssertNil(timer.deadline)
+    }
+
+    @MainActor
+    func testWorkoutActivitySummarizesWorkingSetsAndRest() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let logged = WorkoutDetail.LoggedSet(id: 1, weight: 75, reps: 10, seconds: nil, meters: nil, isWarmup: false)
+        let warmup = WorkoutDetail.LoggedSet(id: 2, weight: 25, reps: 10, seconds: nil, meters: nil, isWarmup: true)
+        let exercise = WorkoutDetail.Exercise(id: 1, name: "Private exercise", exerciseType: "reps", hasWeight: true,
+            machine: nil, unit: "kg", sessionNotes: nil, persistentNotes: nil, loggingContext: nil, sets: [logged, warmup])
+        let workout = WorkoutDetail(id: 7, gym: "Private gym", startedAt: now, finishedAt: nil,
+            blocks: [.init(id: 1, restSeconds: 90, exercises: [exercise])])
+        let pending = [PendingWorkoutSet(id: UUID(), workoutId: 7, exerciseId: 1, input: SetInput(reps: 11)),
+                       PendingWorkoutSet(id: UUID(), workoutId: 8, exerciseId: 1, input: SetInput(reps: 9))]
+        let deadline = now.addingTimeInterval(90)
+        let rest = RestTimer.Countdown(startedAt: now, deadline: deadline)
+        let active = WorkoutLiveActivity.Snapshot(workout: workout, pendingSets: pending, rest: rest, now: now)
+
+        XCTAssertEqual(active.content.workingSets, 1)
+        XCTAssertEqual(active.content.queuedSets, 1)
+        XCTAssertEqual(active.content.restInterval, now...deadline)
+        let expired = WorkoutLiveActivity.Snapshot(workout: workout, pendingSets: [], rest: rest, now: deadline)
+        XCTAssertNil(expired.content.restInterval)
+        XCTAssertEqual(expired.content.workingSets, 1)
+    }
+
+    @MainActor
+    func testOfflineStoreRequiresMatchingCredentialsAndCanDiscardQueuedData() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        let store = OfflineWorkouts(directory: directory)
+        let now = Date(timeIntervalSince1970: 10_000)
+        let binding = Data([1, 2, 3])
+        let profile = MobileProfile(id: 42, name: "Fixture", preferredUnit: "kg", defaultRestSeconds: 90, restAlerts: true)
+        var details = SetTrackingDetails()
+        details.rpe = 8.5
+        details.tempoEccentric = 3
+        details.straps = true
+        let mutation = PendingWorkoutSet(id: UUID(), workoutId: 18, exerciseId: 4, input: SetInput(reps: 9, details: details))
+        let state = OfflineWorkoutState(profile: profile, credentialBinding: binding, verifiedAt: now, pending: [mutation])
+        try await store.write(state)
+        let stored = try await store.read()
+        let saved = try XCTUnwrap(stored)
+        XCTAssertEqual(saved.pending.first?.id, mutation.id)
+        XCTAssertEqual(saved.pending.first?.input.details?.rpe, 8.5)
+        XCTAssertEqual(saved.pending.first?.input.details?.tempoEccentric, 3)
+        XCTAssertEqual(saved.pending.first?.input.details?.straps, true)
+        XCTAssertTrue(saved.canRestore(binding: binding, at: now.addingTimeInterval(5)))
+        XCTAssertFalse(saved.canRestore(binding: Data([9]), at: now))
+        XCTAssertFalse(saved.canRestore(binding: binding, at: now.addingTimeInterval(OfflineWorkoutState.accessWindow + 1)))
+        try await store.clear()
+        let cleared = try await store.read()
+        XCTAssertNil(cleared)
+        try FileManager.default.removeItem(at: directory)
+    }
+
+    func testProductionRequestsUseTheVersionedHTTPSAPI() throws {
+        let url = try MobileEndpoint.production.url(["workouts", "42", "finish"])
+        XCTAssertEqual(url.absoluteString, "https://www.haearn.com/api/v1/workouts/42/finish")
+    }
+
+    func testPathCannotEscapeTheVersionedAPI() {
+        for segment in ["..", "a/b", "//other.example", "%2F", "x?other=1", ""] {
+            XCTAssertThrowsError(try MobileEndpoint.production.url([segment]), segment)
+        }
+    }
+
+    func testSearchUsesAQueryValue() throws {
+        let value = "Cable press & raise / 1"
+        let url = try MobileEndpoint.production.url(["exercises"], query: [URLQueryItem(name: "q", value: value)])
+        XCTAssertEqual(url.path, "/api/v1/exercises")
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "q", value: value)])
+    }
+
+    func testExplicitEmptyWeightCanClearASet() throws {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let data = try encoder.encode(SetInput(reps: 8))
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertTrue(fields["weight_value"] is NSNull)
+        XCTAssertEqual(fields["reps"] as? Int, 8)
+    }
+}

@@ -38,7 +38,7 @@ class TrainingProgram < ApplicationRecord
       raise ActiveRecord::RecordInvalid.new(self)
     end
 
-    ProgramCycle.transaction do
+    user.with_lock do
       ProgramCycle.active
         .joins(:training_program)
         .where(training_programs: { user_id: user_id })
@@ -49,7 +49,7 @@ class TrainingProgram < ApplicationRecord
   end
 
   def archive!
-    transaction do
+    user.with_lock do
       program_cycles.active.find_each(&:cancel!)
       update!(archived_at: Time.current)
     end

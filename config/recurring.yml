@@ -32,3 +32,8 @@ production:
     class: PurgeOldAuditLogsJob
     queue: default
     schedule: every day at 6am
+
+  purge_expired_mobile_authentication:
+    class: PurgeExpiredMobileAuthenticationJob
+    queue: default
+    schedule: every day at 5am

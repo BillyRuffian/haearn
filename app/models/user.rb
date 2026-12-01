@@ -43,6 +43,8 @@
 class User < ApplicationRecord
   has_secure_password
   has_many :sessions, dependent: :destroy
+  has_many :mobile_sessions, dependent: :destroy
+  has_many :mobile_sign_in_challenges, dependent: :delete_all
   has_many :gyms, dependent: :destroy
   has_many :exercises, dependent: :destroy  # custom exercises only
   has_many :workouts, dependent: :destroy
@@ -61,6 +63,9 @@ class User < ApplicationRecord
   has_many :weekly_training_reviews, dependent: :destroy
 
   normalizes :email_address, with: ->(e) { e.strip.downcase }
+
+  after_update_commit :invalidate_analytics_preferences, if: -> { saved_change_to_preferred_unit? || saved_change_to_strength_scoring_sex? }
+  after_update :revoke_mobile_authentication, if: -> { saved_change_to_password_digest? || saved_change_to_deactivated_at? || saved_change_to_email_address? }
 
   # Validations
   validates :email_address, presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
@@ -137,6 +142,18 @@ class User < ApplicationRecord
 
   def active?
     !deactivated?
+  end
+
+  private def invalidate_analytics_preferences
+    keys = saved_change_to_preferred_unit? ? DashboardAnalyticsCache::ANALYTICS_KEYS : BodyMetric::ANALYTICS_KEYS
+    DashboardAnalyticsCache.invalidate_for_user!(id, keys: keys)
+  end
+
+  private def revoke_mobile_authentication
+    now = Time.current
+    MobileAccountChallenge.where(user_id: id, consumed_at: nil).update_all(consumed_at: now)
+    mobile_sessions.where(revoked_at: nil).update_all(revoked_at: now)
+    mobile_sign_in_challenges.where(consumed_at: nil).update_all(consumed_at: now)
   end
 
   # Get all available exercises for this user (global seeded + user's custom)
