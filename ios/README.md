@@ -17,6 +17,16 @@ bundle exec puma -b tcp://127.0.0.1:38471 ios/TestSupport/rails_fixture.ru
 
 Open `ios/Haearn.xcodeproj` and select the shared **Haearn Fixture** scheme. Run on an iPhone simulator and sign in with the seeded account `system@example.com`, fixture password `password`, and fixture code `31415926`. The fixture uses a separate bundle identifier and its own Keychain items. Its deterministic code exists only in the loopback test server.
 
+## Run on a signed iPhone
+
+Create `ios/Signing.local.xcconfig` and set your Apple Developer team ID there:
+
+```xcconfig
+DEVELOPMENT_TEAM[sdk=iphoneos*] = YOUR_TEAM_ID
+```
+
+The shared project reads this ignored file for Debug and Release device builds. Select the **Haearn** scheme and your iPhone in Xcode.
+
 ## Run the tests
 
 Use a fresh fixture database for each UI test run. The workout test finishes the seeded active workout.
