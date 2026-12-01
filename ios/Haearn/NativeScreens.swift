@@ -748,10 +748,10 @@ struct WorkoutListScreen: View {
             }
         }
     }
+
     private func showWorkout(_ id: Int) {
         path = [id]
     }
-
 }
 
 struct WorkoutScreen: View {
@@ -776,37 +776,53 @@ struct WorkoutScreen: View {
     @State private var confirmingContinue = false
 
     var body: some View {
-        Group {
-            if let workout = model.workout, workout.id == id {
-                List {
-                    overview(workout)
-                    programSection(workout.programSession)
-                    pendingSection(workout: workout)
-                    completedActions(workout)
-                    exerciseSections(workout)
-                    editingActions(workout)
-                }
-                .disabled(model.busy)
-                .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82),
-                           value: workout.blocks.flatMap(\.exercises).map(\.id))
-                .refreshable { await model.loadWorkout(id) }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if workout.finishedAt == nil && model.pendingFinishId != workout.id {
-                        RestTimerDock(timer: model.restTimer, defaultSeconds: model.defaultRestSeconds)
-                    }
-                }
-            } else {
-                ContentUnavailableView {
-                    Label("Workout", systemImage: "dumbbell")
-                } actions: {
-                    Button("Load workout") { Task { await model.loadWorkout(id) } }
-                        .disabled(model.busy)
-                }
+        let navigation = screenContent
+            .navigationTitle("Workout")
+            .toolbar { workoutToolbar }
+            .task(id: id) {
+                if model.workout?.id != id { await model.loadWorkout(id) }
+            }
+        let withDialogs = sessionConfirmations(loggingConfirmations(navigation))
+        return shareAndExerciseSheets(workoutEditingSheets(withDialogs))
+    }
+
+    @ViewBuilder
+    private var screenContent: some View {
+        if let workout = model.workout, workout.id == id {
+            workoutList(workout)
+        } else {
+            ContentUnavailableView {
+                Label("Workout", systemImage: "dumbbell")
+            } actions: {
+                Button("Load workout") { Task { await model.loadWorkout(id) } }
+                    .disabled(model.busy)
             }
         }
-        .navigationTitle("Workout")
-        .toolbar { workoutToolbar }
-        .task(id: id) { if model.workout?.id != id { await model.loadWorkout(id) } }
+    }
+
+    private func workoutList(_ workout: WorkoutDetail) -> some View {
+        let exerciseIDs = workout.blocks.flatMap(\.exercises).map(\.id)
+        let animation = reduceMotion ? nil : Animation.spring(response: 0.34, dampingFraction: 0.82)
+        return List {
+            overview(workout)
+            programSection(workout.programSession)
+            pendingSection(workout: workout)
+            completedActions(workout)
+            exerciseSections(workout)
+            editingActions(workout)
+        }
+        .disabled(model.busy)
+        .animation(animation, value: exerciseIDs)
+        .refreshable { await model.loadWorkout(id) }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if workout.finishedAt == nil && model.pendingFinishId != workout.id {
+                RestTimerDock(timer: model.restTimer, defaultSeconds: model.defaultRestSeconds)
+            }
+        }
+    }
+
+    private func loggingConfirmations(_ content: some View) -> some View {
+        content
         .confirmationDialog("Finish this workout?", isPresented: $confirmingFinish, titleVisibility: .visible) {
             Button("Finish workout", role: .destructive) { Task { await model.finish(id) } }
                 .accessibilityIdentifier("confirm-finish-workout")
@@ -833,6 +849,10 @@ struct WorkoutScreen: View {
                 Task { await model.cancelQueuedFinish() }
             }
         }
+    }
+
+    private func sessionConfirmations(_ content: some View) -> some View {
+        content
         .alert("Delete this workout and all its sets?", isPresented: $confirmingDeletion) {
             Button("Cancel", role: .cancel) {}
             Button("Delete workout", role: .destructive) {
@@ -851,6 +871,10 @@ struct WorkoutScreen: View {
                 Task { _ = await model.changeWorkout { try await $0.continueWorkout(id) } }
             }
         }
+    }
+
+    private func workoutEditingSheets(_ content: some View) -> some View {
+        content
         .sheet(isPresented: $changingGym) {
             NavigationStack {
                 List(model.gyms) { gym in
@@ -875,6 +899,10 @@ struct WorkoutScreen: View {
         .sheet(isPresented: $editingNotes) {
             WorkoutNotesScreen(model: model, workoutId: id, notes: model.workout?.notes ?? "")
         }
+    }
+
+    private func shareAndExerciseSheets(_ content: some View) -> some View {
+        content
         .sheet(isPresented: $choosingExercise) {
             ExercisePicker(model: model, workoutId: id, blockId: targetBlock)
         }
