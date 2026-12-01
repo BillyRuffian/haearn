@@ -66,14 +66,7 @@ class WorkoutExercisesController < ApplicationController
   # DELETE /workouts/:workout_id/workout_exercises/:id
   # Removes exercise from workout and cleans up empty blocks
   def destroy
-    block = @workout_exercise.workout_block
-
-    @workout_exercise.destroy
-
-    # Auto-cleanup: delete the containing block if it becomes empty
-    if block.workout_exercises.empty?
-      block.destroy
-    end
+    @workout.with_lock { @workout_exercise.remove_from_workout! }
 
     redirect_to @workout, notice: 'Exercise removed.'
   end

@@ -1,0 +1,147 @@
+module Api
+  module V1
+    class LibraryController < BaseController
+      def options
+        render json: {
+          exercise_types: Exercise::EXERCISE_TYPES,
+          muscle_groups: Exercise::MUSCLE_GROUPS,
+          lift_keys: Exercise::STRENGTH_LIFT_KEYS,
+          equipment_types: Machine::EQUIPMENT_TYPES
+        }
+      end
+
+      def gyms
+        render json: mobile_user.gyms.ordered.map { |gym| gym_payload(gym) }
+      end
+
+      def show_gym
+        gym = find_gym
+        render json: gym_payload(gym).merge(machines: gym.machines.ordered.map { |record| machine_payload(record) })
+      end
+
+      def create_gym
+        render json: gym_payload(mobile_user.gyms.create!(gym_input)), status: :created
+      end
+
+      def update_gym
+        gym = find_gym
+        gym.update!(gym_input)
+        render json: gym_payload(gym)
+      end
+
+      def delete_gym
+        gym = find_gym
+        return render_error(:conflict, 'gym_in_use') if gym.workouts.exists?
+
+        gym.destroy!
+        head :no_content
+      end
+
+      def default_gym
+        gym = find_gym
+        mobile_user.update!(default_gym: gym)
+        render json: gym_payload(gym)
+      end
+
+      def create_machine
+        gym = find_gym
+        input = machine_input
+        input[:display_unit] = mobile_user.preferred_unit if input[:display_unit].blank?
+        render json: machine_payload(gym.machines.create!(input)), status: :created
+      end
+
+      def update_machine
+        machine = find_machine
+        machine.update!(machine_input)
+        render json: machine_payload(machine)
+      end
+
+      def delete_machine
+        find_machine.destroy!
+        head :no_content
+      end
+
+      def machine_availability
+        return render_error(:bad_request, 'invalid_request') unless [ true, false ].include?(params[:retired])
+
+        machine = find_machine
+        machine.update!(retired_at: params[:retired] ? Time.current : nil)
+        render json: machine_payload(machine)
+      end
+
+      def exercises
+        records = Exercise.for_user(mobile_user).ordered.order(id: :asc)
+        if params[:q].is_a?(String) && params[:q].present?
+          records = records.where('name LIKE ?', "%#{Exercise.sanitize_sql_like(params[:q].truncate(80, omission: ''))}%")
+        end
+        records = records.where(user_id: mobile_user.id) if params[:owned] == 'true'
+        records = records.where(exercise_type: params[:type]) if Exercise::EXERCISE_TYPES.include?(params[:type])
+        render json: records.limit(200).map { |record| exercise_payload(record) }
+      end
+
+      def create_exercise
+        render json: exercise_payload(mobile_user.exercises.create!(exercise_input)), status: :created
+      end
+
+      def update_exercise
+        exercise = mobile_user.exercises.find(params[:id])
+        exercise.update!(exercise_input)
+        render json: exercise_payload(exercise)
+      end
+
+      def delete_exercise
+        exercise = mobile_user.exercises.find(params[:id])
+        removed = exercise.with_lock do
+          next false if exercise.workout_exercises.exists? && params[:force] != 'true'
+
+          exercise.workout_exercises.find_each(&:remove_from_workout!)
+          exercise.destroy!
+          true
+        end
+        return render_error(:conflict, 'exercise_in_use') unless removed
+
+        head :no_content
+      end
+
+      private
+
+      def find_gym
+        mobile_user.gyms.find(params[:gym_id] || params[:id])
+      end
+
+      def find_machine
+        find_gym.machines.find(params[:id])
+      end
+
+      def gym_input
+        params.expect(gym: %i[name location notes])
+      end
+
+      def machine_input
+        params.expect(machine: %i[name equipment_type weight_ratio display_unit notes seat_setting pin_setting handle_setting])
+      end
+
+      def exercise_input
+        input = params.expect(exercise: %i[name exercise_type has_weight description primary_muscle_group form_cues strength_lift_key])
+        input[:strength_lift_key] = nil if input.key?(:strength_lift_key) && input[:strength_lift_key].blank?
+        input
+      end
+
+      def gym_payload(gym)
+        { id: gym.id, name: gym.name, location: gym.location, notes: gym.notes, default: gym.id == mobile_user.default_gym_id }
+      end
+
+      def machine_payload(record)
+        { id: record.id, name: record.name, equipment_type: record.equipment_type, weight_ratio: record.weight_ratio&.to_f,
+          display_unit: record.display_unit, notes: record.notes, seat_setting: record.seat_setting, pin_setting: record.pin_setting,
+          handle_setting: record.handle_setting, retired: record.retired_at.present? }
+      end
+
+      def exercise_payload(exercise)
+        { id: exercise.id, name: exercise.name, exercise_type: exercise.exercise_type, has_weight: exercise.has_weight?,
+          description: exercise.description, primary_muscle_group: exercise.primary_muscle_group, form_cues: exercise.form_cues,
+          strength_lift_key: exercise.strength_lift_key, owned: exercise.user_id == mobile_user.id }
+      end
+    end
+  end
+end

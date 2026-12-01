@@ -1,10 +1,32 @@
 # Haearn Implementation Plan
 
-> Last Updated: October 23, 2026
+> Last Updated: December 1, 2026
 
 ## Overview
 
 This document outlines the phased implementation of Haearn, a hardcore weightlifting tracking application.
+
+---
+
+## iOS Client
+
+- [x] Record the revised native architecture and coverage for review. See [iOS feature parity](ios-feature-parity.md).
+- [x] Establish the authenticated Rails API and verify native SwiftUI sign-in and workout flows on the simulator.
+- [x] Obtain review of the working native client and authorization to continue.
+- [x] Add the native rest timer and notification read state, protected offline workout replay, notes, and native share preview.
+- [x] Add native account preferences, workout templates, program schedules and cycles, and Today’s Session with adjustments and skip or restore.
+- [x] Add the native Progress tab with body metrics and a bodyweight chart.
+- [x] Add native progress photo selection, upload, browsing, comparison and deletion.
+- [x] Pin the iOS rest timer to active workouts with manual start, animated countdown and progress, final-second cues and completion feedback.
+- [x] Show the active workout, working sets and rest countdown on the Lock Screen and Dynamic Island.
+- [x] Add the native training dashboard using the website’s analytics calculations and unit preferences.
+- [x] Separate the iOS workout summary from focused exercise screens and support the full set recording fields.
+- [x] Add paginated workout history and calendar filtering, repeat and resume, workout notes and deletion, gym changes, exercise block reordering, session adherence, and save as template.
+- [x] Add native coach reviews with version history and notification links, account security and data exports, and the gym, equipment and exercise library.
+- [x] Add native training density, muscle load and strength analytics, camera capture, app icon badge reconciliation, and an audited administrator dashboard with account search and key administration actions.
+- [ ] Complete the remaining workflows in the parity inventory, including APNs and broader offline conflict recovery, and verify signed-device behavior.
+- [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
+- [ ] Publish the native changes to a review branch, verify hosted CI and required branch checks, and deploy the matching Rails API.
 
 ---
 

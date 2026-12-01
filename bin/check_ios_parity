@@ -1,0 +1,102 @@
+#!/usr/bin/env ruby
+require 'open3'
+require 'yaml'
+
+class IOSParityCheck
+  HTTP_METHODS = %w[get put post delete options head patch trace].freeze
+  ADDITIVE_MAPS = %w[paths responses properties schemas headers examples securitySchemes].freeze
+  TEXT_KEYS = %w[description summary title externalDocs example].freeze
+
+  def initialize(root, base = nil)
+    @root = root
+    @base = base
+  end
+
+  def review_errors
+    return [] unless @base
+
+    old_manifest = YAML.safe_load(read_git('show', "#{@base}:ios/parity.yml"), aliases: true)
+    current = read_yaml('ios/parity.yml')
+    impacted_features = changed_paths.flat_map { |path| affected_features(path, current.fetch('features')) }.uniq
+    impacted_features.filter_map do |feature|
+      previous = old_manifest.fetch('features').fetch(feature, {})
+      updated = current.fetch('features').fetch(feature)
+      next unless previous.values_at('status', 'evidence', 'review') == updated.values_at('status', 'evidence', 'review')
+
+      "Update status, evidence or review for #{feature} in ios/parity.yml to record the impact of this change."
+    end
+  end
+
+  def compatibility_errors
+    return [] unless @base
+
+    previous = YAML.safe_load(read_git('show', "#{@base}:ios/openapi.yml"), aliases: true)
+    current = read_yaml('ios/openapi.yml')
+    errors = []
+    %w[servers security components paths].each do |key|
+      compare(previous[key], current[key], [ key ], errors)
+    end
+    errors
+  end
+
+  private
+
+  def changed_paths
+    read_git('diff', '--name-only', '--no-renames', '-z', @base, 'HEAD', '--').split("\0")
+  end
+
+  def affected_features(path, features)
+    return [] unless path.start_with?('app/', 'config/', 'db/')
+    return [] if path.start_with?('app/controllers/api/')
+
+    surface = path[%r{\Aapp/controllers/(.*)_controller\.rb\z}, 1] || path[%r{\Aapp/views/(.*)/[^/]+\z}, 1]
+    matches = features.filter_map do |feature, entry|
+      matched_controller = surface && entry.fetch('web_controllers').any? do |pattern|
+        File.fnmatch?(pattern, surface) || surface.start_with?("#{pattern}/")
+      end
+      matched_path = entry.fetch('paths').any? { |pattern| File.fnmatch?(pattern, path, File::FNM_EXTGLOB) }
+      feature if matched_controller || matched_path
+    end
+    matches.empty? ? [ 'shared' ] : matches
+  end
+
+  def compare(previous, current, path, errors)
+    if previous.is_a?(Hash) && current.is_a?(Hash)
+      ignored = ADDITIVE_MAPS.include?(path.last) ? [] : TEXT_KEYS
+      previous.each do |key, value|
+        next if ignored.include?(key)
+
+        if current.key?(key)
+          compare(value, current[key], path + [ key ], errors)
+        else
+          errors << "Removed API contract entry #{(path + [ key ]).join(' → ')}"
+        end
+      end
+      additions = current.keys - previous.keys - ignored
+      additions -= HTTP_METHODS if path.first == 'paths' && path.size == 2
+      unless ADDITIVE_MAPS.include?(path.last)
+        additions.each { |key| errors << "Changed API v1 contract at #{(path + [ key ]).join(' → ')}" }
+      end
+    elsif previous != current
+      errors << "Changed API v1 contract at #{path.join(' → ')}"
+    end
+  end
+
+  def read_yaml(path)
+    YAML.safe_load(File.read(File.join(@root, path)), aliases: true)
+  end
+
+  def read_git(*args)
+    output, status = Open3.capture2e('git', *args, chdir: @root)
+    abort output unless status.success?
+
+    output
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  check = IOSParityCheck.new(File.expand_path('..', __dir__), ARGV.first)
+  errors = check.review_errors + check.compatibility_errors
+  abort errors.join("\n") unless errors.empty?
+  puts 'iOS feature review and API compatibility checks passed.'
+end

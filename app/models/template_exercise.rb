@@ -44,13 +44,28 @@ class TemplateExercise < ApplicationRecord
   validates :target_sets, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :target_reps, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :target_weight_kg, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validate :available_references, if: -> { new_record? || will_save_change_to_exercise_id? || will_save_change_to_machine_id? }
 
   delegate :workout_template, to: :template_block
+
+  def references_available_to?(user)
+    return false unless user && exercise
+
+    (exercise.user_id.nil? || exercise.user_id == user.id) && (!machine || machine.gym.user_id == user.id)
+  end
 
   def restore_to_template!
     template_block.with_lock do
       template_block.update!(removed_at: nil)
       update!(removed_at: nil)
     end
+  end
+
+  private
+
+  def available_references
+    return if references_available_to?(template_block&.workout_template&.user)
+
+    errors.add(:base, 'Exercise and equipment must be available to the template owner')
   end
 end

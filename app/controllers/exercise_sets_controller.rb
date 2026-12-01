@@ -221,26 +221,7 @@ class ExerciseSetsController < ApplicationController
       :partial_reps, :pain_note, :band_tension_kg, :chain_weight_kg
     )
 
-    # Convert weight from user's input unit to kg for normalized storage
-    if permitted[:weight_value].present?
-      # If a machine is selected, use machine's display unit and weight ratio
-      if @workout_exercise.machine.present?
-        permitted[:weight_kg] = WeightConverter.machine_to_kg(
-          permitted[:weight_value].to_f,
-          @workout_exercise.machine,
-          fallback_unit: Current.user.preferred_unit
-        )
-      else
-        # Otherwise use user's preferred unit
-        permitted[:weight_kg] = WeightConverter.to_kg(
-          permitted[:weight_value].to_f,
-          Current.user.preferred_unit
-        )
-      end
-      permitted.delete(:weight_value)
-    end
-
-    permitted
+    ExerciseSetInput.normalize(permitted, workout_exercise: @workout_exercise, unit: Current.user.preferred_unit)
   end
 
   def respond_to_replayed_create

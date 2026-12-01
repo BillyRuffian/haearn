@@ -32,7 +32,7 @@
               <option value="">Select a photo...</option>
               <% @photos.each do |photo| %>
                 <option value="<%= photo.id %>"
-                        data-url="<%= url_for(photo.photo.variant(resize_to_limit: [800, 1000])) %>"
+                        data-url="<%= image_progress_photo_path(photo) %>"
                         data-date="<%= photo.overlay_date %>"
                         data-weight="<%= photo.bodyweight_at_time ? "#{WeightConverter.from_kg(photo.bodyweight_at_time, Current.user.preferred_unit).round(1)} #{Current.user.preferred_unit}" : '' %>"
                         <%= 'selected' if @left_photo&.id == photo.id %>>
@@ -43,7 +43,7 @@
           </div>
           <div class="card-body p-0 position-relative">
             <% if @left_photo&.photo&.attached? %>
-              <%= image_tag @left_photo.photo.variant(resize_to_limit: [800, 1000]),
+              <%= image_tag image_progress_photo_path(@left_photo),
                   class: "img-fluid w-100",
                   data: { photo_compare_target: "leftImage" } %>
               <div class="progress-photo-show-overlay">
@@ -73,7 +73,7 @@
               <option value="">Select a photo...</option>
               <% @photos.each_with_index do |photo, i| %>
                 <option value="<%= photo.id %>"
-                        data-url="<%= url_for(photo.photo.variant(resize_to_limit: [800, 1000])) %>"
+                        data-url="<%= image_progress_photo_path(photo) %>"
                         data-date="<%= photo.overlay_date %>"
                         data-weight="<%= photo.bodyweight_at_time ? "#{WeightConverter.from_kg(photo.bodyweight_at_time, Current.user.preferred_unit).round(1)} #{Current.user.preferred_unit}" : '' %>"
                         <%= 'selected' if @right_photo&.id == photo.id %>>
@@ -84,7 +84,7 @@
           </div>
           <div class="card-body p-0 position-relative">
             <% if @right_photo&.photo&.attached? %>
-              <%= image_tag @right_photo.photo.variant(resize_to_limit: [800, 1000]),
+              <%= image_tag image_progress_photo_path(@right_photo),
                   class: "img-fluid w-100",
                   data: { photo_compare_target: "rightImage" } %>
               <div class="progress-photo-show-overlay">

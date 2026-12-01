@@ -1,0 +1,321 @@
+require 'test_helper'
+
+class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
+  include ActionMailer::TestHelper
+
+  test 'history lists completed workouts on the selected local day and rejects foreign cursors' do
+    user = users(:system)
+    completed = workouts(:previous_logging)
+    completed.update!(started_at: '2026-03-04T00:30:00Z')
+    headers = bearer(user)
+
+    get '/api/v1/workout-history', params: { day: '2026-03-03', zone: 'America/New_York' }, headers: headers
+    assert_response :ok
+    assert_equal [ completed.id ], response.parsed_body.fetch('workouts').pluck('id')
+
+    get '/api/v1/workout-history', params: { day: '2026-03-03', zone: 'Mismatched/Zone' }, headers: headers
+    assert_response :bad_request
+    get '/api/v1/workout-history', params: { before_id: workouts(:one).id }, headers: headers
+    assert_response :not_found
+
+    51.times { user.workouts.create!(gym: completed.gym, started_at: completed.started_at, finished_at: completed.finished_at) }
+    get '/api/v1/workout-history', headers: headers
+    first = response.parsed_body
+    assert_equal 50, first.fetch('workouts').size
+    get '/api/v1/workout-history', params: { before_id: first.fetch('next_before_id') }, headers: headers
+    assert_equal 2, response.parsed_body.fetch('workouts').size
+    assert_nil response.parsed_body.fetch('next_before_id')
+    assert_empty first.fetch('workouts').pluck('id') & response.parsed_body.fetch('workouts').pluck('id')
+  end
+
+  test 'save workout as template copies equipment and set targets through the shared service' do
+    workout = workouts(:previous_logging)
+    path = "/api/v1/workouts/#{workout.id}/save_template"
+    input = { template: { name: 'Repeat session', description: 'Next week' } }
+    post path, params: input, as: :json, headers: bearer(users(:two))
+    assert_response :not_found
+    assert_difference('WorkoutTemplate.count', 1) do
+      post path, params: input, as: :json, headers: bearer(workout.user)
+      assert_response :created
+    end
+    template = workout.user.workout_templates.find(response.parsed_body.fetch('id'))
+    assert_equal 'Repeat session', template.name
+    entry = template.template_exercises.first
+    assert_equal workout.workout_exercises.first.machine, entry.machine
+    assert_equal [ 1, 12 ], [ entry.target_sets, entry.target_reps ]
+  end
+
+  test 'repeat copies structure, resume preserves sets, and notes and deletion are owner scoped' do
+    original = workouts(:previous_logging)
+    original.workout_exercises.first.update!(persistent_notes: 'Pin position 3', session_notes: 'Session only')
+    path = "/api/v1/workouts/#{original.id}"
+    headers = bearer(original.user)
+    set_count = original.exercise_sets.count
+    workouts(:active_logging).finish!
+    original.update!(started_at: 2.hours.ago, finished_at: 30.minutes.ago)
+
+    patch "#{path}/notes", params: { notes: 'Tested today' }, headers: headers, as: :json
+    assert_response :ok
+    assert_equal 'Tested today', response.parsed_body.fetch('notes')
+    assert response.parsed_body.fetch('can_continue')
+
+    post "#{path}/repeat", params: {}, headers: headers, as: :json
+    assert_response :ok
+    copy_id = response.parsed_body.fetch('id')
+    entry = response.parsed_body.fetch('blocks').first.fetch('exercises').first
+    assert_equal [ 'Pin position 3', nil, [] ], entry.values_at('persistent_notes', 'session_notes', 'sets')
+    assert_nil response.parsed_body.fetch('notes')
+
+    patch "#{path}/continue", params: {}, headers: headers, as: :json
+    assert_response :conflict
+    delete "/api/v1/workouts/#{copy_id}", headers: bearer(users(:one))
+    assert_response :not_found
+    delete "/api/v1/workouts/#{copy_id}", headers: headers
+    assert_response :no_content
+    patch "#{path}/continue", params: {}, headers: headers, as: :json
+    assert_response :ok
+    assert_nil original.reload.finished_at
+    assert_equal set_count, original.exercise_sets.count
+  end
+
+  test 'workout reordering preserves supersets and rejects stale lists and foreign gyms' do
+    workout = workouts(:active_logging)
+    first = workout.workout_blocks.first
+    second = workout.workout_blocks.create!(position: 2, rest_seconds: 45)
+    second.workout_exercises.create!(exercise: exercises(:bench_press), position: 1)
+    second.workout_exercises.create!(exercise: exercises(:system_press), position: 2)
+    base = "/api/v1/workouts/#{workout.id}"
+    headers = bearer(workout.user)
+
+    patch "#{base}/reorder_blocks", params: { block_ids: [ second.id, second.id ] }, as: :json, headers: headers
+    assert_response :conflict
+    assert_equal [ first.id, second.id ], workout.workout_blocks.pluck(:id)
+
+    patch "#{base}/reorder_blocks", params: { block_ids: [ second.id, first.id ] }, as: :json, headers: headers
+    assert_response :ok
+    assert_equal [ second.id, first.id ], response.parsed_body.fetch('blocks').pluck('id')
+    assert_equal 2, response.parsed_body.fetch('blocks').first.fetch('exercises').size
+
+    patch "#{base}/gym", params: { gym_id: gyms(:one).id }, as: :json, headers: headers
+    assert_response :not_found
+    own = workout.user.gyms.create!(name: 'Second gym')
+    patch "#{base}/gym", params: { gym_id: own.id }, as: :json, headers: headers
+    assert_response :ok
+    assert_equal own.id, workout.reload.gym_id
+    workout.finish!
+    patch "#{base}/reorder_blocks", params: { block_ids: [ first.id, second.id ] }, as: :json, headers: headers
+    assert_response :conflict
+  end
+
+  test 'review history returns the published version without private prompt context and reads only that version' do
+    workout = workouts(:previous_logging)
+    record = workout.workout_analyses.create!(request_key: 'native-review', model: 'test', prompt_version: 'test',
+      workout_finished_at: workout.finished_at, status: 'completed', summary: 'Good progress',
+      input_data: { private: 'never expose', exercises: [] }, token_usage: { input_tokens: 12 },
+      response_data: { overall: { rating: 'productive', confidence: 'high' }, workout_observations: [ 'Solid reps' ] })
+    notification = workout.user.notifications.create!(workout_analysis: record, kind: 'workout_analysis',
+      title: 'Coaching ready', message: 'See the review', dedupe_key: 'native-coaching')
+    base = "/api/v1/workouts/#{workout.id}/coaching"
+    headers = bearer(workout.user)
+    get base, headers: headers
+    assert_response :ok
+    review = response.parsed_body.fetch('review')
+    assert_equal [ record.id, 'Good progress' ], review.values_at('id', 'summary')
+    schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('MobileCoachingReview')
+    assert schema.valid?(review), schema.validate(review).first.inspect
+    assert_no_match(/private|token|prompt/, response.body)
+    assert_nil notification.reload.read_at
+
+    get '/api/v1/notifications', headers: headers
+    assert_equal [ workout.id, record.id ], response.parsed_body.fetch('notifications').first.values_at('workout_id', 'analysis_id')
+    get "#{base}/#{record.id}", headers: bearer(users(:two))
+    assert_response :not_found
+    patch "#{base}/#{record.id}/read", params: {}, headers: headers, as: :json
+    assert_response :no_content
+    assert notification.reload.read_at
+  end
+
+  test 'registration respects site policy and requires a single-use email address challenge' do
+    email = 'new-native@example.com'
+    SiteSetting.current.update!(registrations_enabled: false)
+    get '/api/v1/account/capabilities'
+    assert_equal false, response.parsed_body.fetch('registration_enabled')
+    assert_no_enqueued_emails do
+      post '/api/v1/account/registration/challenge', params: { email_address: email }, as: :json
+    end
+    assert_response :forbidden
+    SiteSetting.current.update!(registrations_enabled: true)
+    assert_emails 1 do
+      post '/api/v1/account/registration/challenge', params: { email_address: email }, as: :json
+    end
+    assert_response :accepted
+    id = response.parsed_body.fetch('challenge_id')
+    input = { challenge_id: id, verification_code: MobileAccountChallenge.code_for(id), password: 'long-new-password', name: 'New athlete' }
+    post '/api/v1/account/registration/verify', params: input, as: :json
+    assert_response :no_content
+    assert User.find_by!(email_address: email).authenticate('long-new-password')
+    post '/api/v1/account/registration/verify', params: input, as: :json
+    assert_response :unauthorized
+  end
+
+  test 'recovery conceals account existence and revokes web and mobile sessions after password reset' do
+    user = users(:system)
+    headers = bearer(user)
+    web = user.sessions.create!
+    assert_no_enqueued_emails do
+      post '/api/v1/account/recovery/challenge', params: { email_address: 'missing@example.com' }, as: :json
+    end
+    assert_response :accepted
+    assert_match(/\A[0-9a-f-]{36}\z/, response.parsed_body.fetch('challenge_id'))
+
+    post '/api/v1/account/recovery/challenge', params: { email_address: user.email_address }, as: :json
+    assert_response :accepted
+    id = response.parsed_body.fetch('challenge_id')
+    post '/api/v1/account/recovery/verify', params: { challenge_id: id, verification_code: 'invalid', password: 'long-new-password' }, as: :json
+    assert_response :unauthorized
+    post '/api/v1/account/recovery/verify', params: { challenge_id: id, verification_code: MobileAccountChallenge.code_for(id), password: 'long-new-password' }, as: :json
+    assert_response :no_content
+    assert user.reload.authenticate('long-new-password')
+    assert_not Session.exists?(web.id)
+    get '/api/v1/session', headers: headers
+    assert_response :unauthorized
+  end
+
+  test 'email change requires the password and new address code and revokes devices' do
+    user = users(:system)
+    headers = bearer(user)
+    target = 'native-changed@example.com'
+    path = '/api/v1/account/email'
+    post "#{path}/challenge", params: { current_password: 'wrong', email_address: target }, as: :json, headers: headers
+    assert_response :unprocessable_entity
+    assert_emails 1 do
+      post "#{path}/challenge", params: { current_password: 'password', email_address: target }, as: :json, headers: headers
+    end
+    assert_response :accepted
+    id = response.parsed_body.fetch('challenge_id')
+    input = { current_password: 'password', challenge_id: id, verification_code: MobileAccountChallenge.code_for(id) }
+    patch path, params: input, as: :json, headers: bearer(users(:two))
+    assert_response :unprocessable_entity
+    patch path, params: input, as: :json, headers: headers
+    assert_response :no_content
+    assert_equal target, user.reload.email_address
+    get '/api/v1/session', headers: headers
+    assert_response :unauthorized
+  end
+
+  test 'devices and exports are private and workout CSV neutralizes formula prefixes' do
+    first = users(:system)
+    headers = bearer(first)
+    other = first.mobile_sessions.create!(expires_at: 1.day.from_now)
+    other_token = other.issue.fetch(:access_token)
+    foreign = users(:one).mobile_sessions.create!(expires_at: 1.day.from_now)
+    get '/api/v1/account/devices', headers: headers
+    assert_response :ok
+    devices = response.parsed_body
+    assert_equal 2, devices.size
+    assert_not_includes devices.pluck('id'), foreign.id
+    delete "/api/v1/account/devices/#{devices.find { |item| item.fetch('current') }.fetch('id')}", headers: headers
+    assert_response :conflict
+    delete "/api/v1/account/devices/#{foreign.id}", headers: headers
+    assert_response :not_found
+    delete "/api/v1/account/devices/#{other.id}", headers: headers
+    assert_response :no_content
+    get '/api/v1/session', headers: { 'Authorization' => "Bearer #{other_token}" }
+    assert_response :unauthorized
+
+    workouts(:previous_logging).gym.update!(name: '=SUM(1+1)')
+    get '/api/v1/account/export/workouts', headers: headers
+    assert_response :ok
+    assert_equal 'no-store', response.headers['Cache-Control']
+    assert_includes response.parsed_body.fetch('content'), "'=SUM(1+1)"
+    get '/api/v1/account/export/json'
+    assert_response :unauthorized
+  end
+
+  test 'library edits gyms and equipment with owner scoping and preserves gyms in workout history' do
+    headers = bearer(users(:system))
+    base = '/api/v1/library'
+    get "#{base}/gyms/#{gyms(:one).id}", headers: headers
+    assert_response :not_found
+    delete "#{base}/gyms/#{gyms(:system).id}", headers: headers
+    assert_response :conflict
+    post "#{base}/gyms", headers: headers, params: { gym: { name: 'Native training' } }, as: :json
+    assert_response :created
+    gym = response.parsed_body.fetch('id')
+    patch "#{base}/gyms/#{gym}/default", headers: headers, params: {}, as: :json
+    assert_response :ok
+    assert_equal gym, users(:system).reload.default_gym_id
+    post "#{base}/gyms/#{gym}/machines", headers: headers, params: { machine: {
+      name: 'Native cable', equipment_type: 'cables', weight_ratio: 0.5, display_unit: 'kg', seat_setting: '3'
+    } }, as: :json
+    assert_response :created
+    machine = response.parsed_body.fetch('id')
+    patch "#{base}/gyms/#{gym}/machines/#{machine}/availability", headers: headers, params: { retired: true }, as: :json
+    assert_response :ok
+    assert_equal [ true, 0.5, '3' ], response.parsed_body.values_at('retired', 'weight_ratio', 'seat_setting')
+
+    get "#{base}/exercises", headers: headers
+    assert_includes response.parsed_body.pluck('id'), exercises(:bench_press).id
+    assert_not_includes response.parsed_body.pluck('id'), exercises(:one).id
+    patch "#{base}/exercises/#{exercises(:bench_press).id}", headers: headers, params: { exercise: { name: 'Changed' } }, as: :json
+    assert_response :not_found
+    post "#{base}/exercises", headers: headers, params: { exercise: {
+      name: 'Native press', exercise_type: 'reps', has_weight: true, primary_muscle_group: 'chest', strength_lift_key: ''
+    } }, as: :json
+    assert_response :created
+    assert response.parsed_body.fetch('owned')
+  end
+
+  test 'mobile administrator mutations require the role and password and audit committed changes once' do
+    admin = users(:admin)
+    subject = users(:two)
+    base = '/api/v1/administration'
+    subject_headers = bearer(subject)
+    admin_headers = bearer(admin)
+    get base, headers: subject_headers
+    assert_response :forbidden
+    get base, headers: admin_headers
+    assert_response :ok
+    assert_equal User.count, response.parsed_body.fetch('users')
+
+    get "#{base}/users", headers: admin_headers, params: { q: subject.email_address }
+    assert_response :ok
+    assert_equal [ subject.id ], response.parsed_body.pluck('id')
+    operation = { operation: 'deactivate', current_password: 'password' }
+    patch "#{base}/users/#{admin.id}", params: operation, as: :json, headers: admin_headers
+    assert_response :forbidden
+    patch "#{base}/users/#{subject.id}", params: operation.merge(current_password: 'incorrect'), as: :json, headers: admin_headers
+    assert_response :unprocessable_entity
+    assert subject.reload.active?
+
+    assert_difference('AdminAuditLog.count', 1) do
+      2.times do
+        patch "#{base}/users/#{subject.id}", params: operation, as: :json, headers: admin_headers
+        assert_response :ok
+      end
+    end
+    assert subject.reload.deactivated?
+    get '/api/v1/session', headers: subject_headers
+    assert_response :unauthorized
+
+    get "#{base}/audit", headers: admin_headers
+    assert_response :ok
+    entry = response.parsed_body.find { |log| log['action'] == 'deactivate_user' }
+    assert_equal [ admin.name, subject.name ], entry.values_at('actor', 'target')
+    assert_not entry.key?('ip_address')
+
+    enabled = !SiteSetting.current.registrations_enabled?
+    assert_difference('AdminAuditLog.count', 1) do
+      patch "#{base}/registration", params: { enabled: enabled, current_password: 'password' }, as: :json, headers: admin_headers
+      assert_response :ok
+    end
+    assert_equal enabled, SiteSetting.current.registrations_enabled?
+  end
+
+  private
+
+  def bearer(user)
+    tokens = user.mobile_sessions.create!(expires_at: 1.day.from_now).issue
+    { 'Authorization' => "Bearer #{tokens.fetch(:access_token)}" }
+  end
+end

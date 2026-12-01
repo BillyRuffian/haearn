@@ -1,13 +1,16 @@
 class ProgramPrescription
   def initialize(program_session:, volume_percent: nil, intensity_percent: nil)
     @program_session = program_session
+    @owner = program_session.training_program&.user || program_session.workout_template.user
     @volume_percent = volume_percent || program_session.volume_percent
     @intensity_percent = intensity_percent || program_session.intensity_percent
   end
 
   def rows
     @rows ||= template_blocks.flat_map do |block|
-      template_exercises(block).map do |template_exercise|
+      template_exercises(block).filter_map do |template_exercise|
+        next unless template_exercise.references_available_to?(@owner)
+
         build_row(template_exercise, block.position)
       end
     end

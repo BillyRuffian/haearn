@@ -1,0 +1,865 @@
+import Foundation
+import UIKit
+import Security
+import CryptoKit
+
+struct MobileEndpoint: Sendable {
+    static let production = MobileEndpoint(base: URL(string: "https://www.haearn.com/api/v1/")!)
+
+    #if IOS_FIXTURE && targetEnvironment(simulator)
+    static let current: MobileEndpoint = {
+        let port = UInt16(ProcessInfo.processInfo.environment["HAEARN_FIXTURE_PORT"] ?? "") ?? 38471
+        return MobileEndpoint(base: URL(string: "http://127.0.0.1:\(port)/api/v1/")!)
+    }()
+    #else
+    static let current = production
+    #endif
+
+    let base: URL
+
+    func url(_ segments: [String], query: [URLQueryItem] = []) throws -> URL {
+        guard !segments.isEmpty, segments.allSatisfy({
+            !$0.isEmpty && $0.utf8.allSatisfy(Self.isSegmentByte)
+        }) else { throw APIError.invalidResponse }
+
+        let path = segments.reduce(base) { $0.appending(component: $1) }
+        guard var components = URLComponents(url: path, resolvingAgainstBaseURL: false) else {
+            throw APIError.invalidResponse
+        }
+        components.queryItems = query.isEmpty ? nil : query
+        guard let url = components.url else { throw APIError.invalidResponse }
+        return url
+    }
+
+    private static func isSegmentByte(_ byte: UInt8) -> Bool {
+        (48...57).contains(byte) || (65...90).contains(byte) ||
+            (97...122).contains(byte) || byte == 45 || byte == 95
+    }
+}
+
+enum APIError: LocalizedError, Equatable {
+    case rejected(status: Int, code: String?)
+    case invalidResponse
+    case credentialStorage
+
+    var errorDescription: String? {
+        switch self {
+        case .rejected(_, "invalid_code"):
+            "That sign-in code is incorrect or expired."
+        case .rejected(_, "incorrect_password"):
+            "The current password is incorrect."
+        case .rejected(_, "registration_closed"):
+            "Registration is closed."
+        case .rejected(_, "gym_in_use"):
+            "This gym is used in workout history."
+        case .rejected(401, _):
+            "Your session expired. Please sign in again."
+        case .rejected(429, _):
+            "Too many attempts. Please try again shortly."
+        case .rejected(_, "workout_finished"):
+            "This workout has already finished."
+        case .rejected(_, "workout_cannot_continue"):
+            "You can resume a workout for up to one hour after finishing it."
+        case .rejected(_, "active_workout_exists"):
+            "Finish the active workout before returning to this one."
+        case .rejected(_, "order_changed"):
+            "The exercise list changed. Reopen the order editor and try again."
+        case .rejected(_, "logging_context_changed"):
+            "The exercise, equipment or weight unit changed. Review the pending set before logging it again."
+        case .rejected(_, "active_workout_conflict"):
+            "Finish the active workout before changing today’s session."
+        case .rejected(422, _):
+            "Haearn couldn’t save those values. Check the form and try again."
+        case .rejected, .invalidResponse:
+            "Haearn couldn’t complete the request. Please try again."
+        case .credentialStorage:
+            "Haearn couldn’t access secure credential storage."
+        }
+    }
+
+    var isUnauthorized: Bool {
+        if case .rejected(401, _) = self { return true }
+        return false
+    }
+
+    var isRejectedMutation: Bool {
+        if case .rejected(let status, _) = self { return [400, 404, 409, 422].contains(status) }
+        return false
+    }
+}
+
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
+    }
+}
+
+struct Credentials: Decodable {
+    let accessToken: String
+    let refreshToken: String
+}
+
+struct MobileProfile: Codable {
+    let id: Int
+    let name: String
+    let preferredUnit: String
+    let defaultRestSeconds: Int?
+    let restAlerts: Bool?
+    var admin: Bool? = nil
+}
+
+struct MobileNotificationFeed: Decodable {
+    let unreadCount: Int
+    let notifications: [MobileNotification]
+}
+
+struct MobileNotification: Decodable, Identifiable {
+    let id: Int
+    let title: String
+    let message: String
+    let read: Bool
+    let createdAt: Date
+    var workoutId: Int? = nil
+    var analysisId: Int? = nil
+}
+
+struct CatalogItem: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+}
+
+struct WorkoutIndex: Codable {
+    let activeId: Int?
+    let workouts: [WorkoutSummary]
+}
+
+struct WorkoutSummary: Codable, Identifiable {
+    let id: Int
+    let gym: String
+    let startedAt: Date
+    let finishedAt: Date?
+}
+
+struct WorkoutDetail: Codable, Identifiable {
+    let id: Int
+    let gym: String
+    let startedAt: Date
+    let finishedAt: Date?
+    let blocks: [Block]
+
+    var notes: String? = nil
+    var canContinue: Bool? = nil
+    var programSession: ProgramSession? = nil
+
+    struct ProgramSession: Codable {
+        let name: String
+        let program: String
+        let scheduledOn: String
+        let adherenceScore: Int?
+    }
+
+    struct Block: Codable, Identifiable {
+        let id: Int
+        let restSeconds: Int?
+        let exercises: [Exercise]
+    }
+
+    struct Exercise: Codable, Identifiable {
+        let id: Int
+        let name: String
+        let exerciseType: String
+        let hasWeight: Bool
+        let machine: String?
+        let unit: String
+        let sessionNotes: String?
+        let persistentNotes: String?
+        let loggingContext: WorkoutLoggingContext?
+        let sets: [LoggedSet]
+        var equipmentSetup: String? = nil
+        var plateLoaded: Bool? = nil
+        var prescription: SetPrescription? = nil
+    }
+
+    struct LoggedSet: Codable, Identifiable {
+        let id: Int
+        let weight: Double?
+        let reps: Int?
+        let seconds: Int?
+        let meters: Double?
+        let isWarmup: Bool
+        var details: SetTrackingDetails? = nil
+
+        var description: String {
+            var values: [String] = []
+            if let reps { values.append("\(reps) reps") }
+            if let seconds { values.append("\(seconds) sec") }
+            if let meters { values.append("\(meters.formatted()) m") }
+            if isWarmup { values.append("Warmup") }
+            return values.joined(separator: " · ")
+        }
+    }
+}
+
+struct WorkoutLoggingContext: Codable {
+    let exerciseId: Int
+    let machineId: Int?
+    let unit: String
+    let weightRatio: Double
+
+    enum CodingKeys: String, CodingKey { case exerciseId, machineId, unit, weightRatio }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(exerciseId, forKey: .exerciseId)
+        try values.encode(machineId, forKey: .machineId)
+        try values.encode(unit, forKey: .unit)
+        try values.encode(weightRatio, forKey: .weightRatio)
+    }
+}
+
+struct SetInput: Codable {
+    var weightValue: Double?
+    var reps: Int?
+    var durationSeconds: Int?
+    var distanceMeters: Double?
+    var isWarmup = false
+    var details: SetTrackingDetails?
+    var preservesWeight = false
+
+    enum CodingKeys: String, CodingKey {
+        case weightValue, reps, durationSeconds, distanceMeters, isWarmup, details
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        if !preservesWeight { try values.encode(weightValue, forKey: .weightValue) }
+        try values.encodeIfPresent(reps, forKey: .reps)
+        try values.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+        try values.encodeIfPresent(distanceMeters, forKey: .distanceMeters)
+        try values.encode(isWarmup, forKey: .isWarmup)
+        try values.encodeIfPresent(details, forKey: .details)
+    }
+}
+
+actor RefreshKeychain {
+    private let key: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: Bundle.main.bundleIdentifier ?? "com.haearn.ios",
+        kSecAttrAccount as String: "mobile-refresh"
+    ]
+
+    func read() throws -> String? {
+        var query = key
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data,
+              let token = String(data: data, encoding: .utf8) else { throw APIError.credentialStorage }
+        return token
+    }
+
+    func write(_ token: String) throws {
+        let data = Data(token.utf8)
+        let status = SecItemUpdate(key as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var attributes = key
+            attributes[kSecValueData as String] = data
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else { throw APIError.credentialStorage }
+        } else if status != errSecSuccess {
+            throw APIError.credentialStorage
+        }
+    }
+
+    func clear() throws {
+        let status = SecItemDelete(key as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw APIError.credentialStorage }
+    }
+}
+
+@MainActor
+final class MobileAPI {
+    private struct Empty: Codable {}
+    private struct Failure: Decodable { let error: String }
+    private struct Challenge: Decodable { let challengeId: String }
+    private struct PasswordInput: Encodable { let emailAddress: String; let password: String }
+    private struct VerifyInput: Encodable { let challengeId: String; let verificationCode: String }
+    private struct RefreshInput: Encodable { let refreshToken: String }
+    private struct StartInput: Encodable { let gymId: Int }
+    private struct WorkoutShare: Decodable { let text: String }
+    private struct ExerciseNotes: Encodable { let sessionNotes: String; let persistentNotes: String }
+    private struct NotesRequest: Encodable { let workoutExercise: ExerciseNotes }
+    private struct ExerciseInput: Encodable { let exerciseId: Int; let machineId: Int?; let blockId: Int? }
+    private struct Mutation: Encodable {
+        let clientRequestId: UUID?
+        let exerciseSet: SetInput?
+        var loggingContext: WorkoutLoggingContext? = nil
+    }
+
+    private let endpoint = MobileEndpoint.current
+    private let keychain = RefreshKeychain()
+    private let session: URLSession
+    private var accessToken: String?
+
+    init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 45
+        session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+    }
+
+    func challenge(email: String, password: String) async throws -> String {
+        let response: Challenge = try await send(["session", "challenge"], method: "POST",
+            body: PasswordInput(emailAddress: email, password: password))
+        return response.challengeId
+    }
+
+    func verify(challengeId: String, code: String) async throws -> MobileProfile {
+        let credentials: Credentials = try await send(["session", "verify"], method: "POST",
+            body: VerifyInput(challengeId: challengeId, verificationCode: code))
+        try await save(credentials)
+        return try await authorized(["session"])
+    }
+
+    func restore() async throws -> MobileProfile? {
+        guard let refresh = try await keychain.read() else { return nil }
+        do {
+            try await renew(refresh)
+            return try await authorized(["session"])
+        } catch let error as APIError where error.isUnauthorized {
+            try await forget()
+            return nil
+        }
+    }
+
+    func signOut() async throws {
+        let _: Empty = try await authorized(["session"], method: "DELETE")
+        try await forget()
+    }
+
+    func forget() async throws {
+        accessToken = nil
+        try await keychain.clear()
+    }
+
+    func offlineBinding() async throws -> Data? {
+        guard let credential = try await keychain.read() else { return nil }
+        return Data(SHA256.hash(data: Data(credential.utf8)))
+    }
+
+    func workouts() async throws -> WorkoutIndex { try await authorized(["workouts"]) }
+    func workout(_ id: Int) async throws -> WorkoutDetail { try await authorized(["workouts", String(id)]) }
+    func shareText(_ id: Int) async throws -> String {
+        let share: WorkoutShare = try await authorized(["workouts", String(id), "share_text"])
+        return share.text
+    }
+
+    func saveNotes(workoutId: Int, exerciseId: Int, session: String, persistent: String) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(workoutId), "exercises", String(exerciseId), "notes"], method: "PATCH",
+            body: NotesRequest(workoutExercise: ExerciseNotes(sessionNotes: session, persistentNotes: persistent)))
+    }
+    func gyms() async throws -> [CatalogItem] { try await authorized(["gyms"]) }
+    func notifications() async throws -> MobileNotificationFeed { try await authorized(["notifications"]) }
+    func markNotificationRead(_ id: Int) async throws -> MobileNotificationFeed {
+        try await authorized(["notifications", String(id), "read"], method: "PATCH", body: Empty())
+    }
+    func markAllNotificationsRead() async throws -> MobileNotificationFeed {
+        try await authorized(["notifications", "mark_all_read"], method: "PATCH", body: Empty())
+    }
+    func exercises(search: String) async throws -> [CatalogItem] {
+        try await authorized(["exercises"], query: search.isEmpty ? [] : [URLQueryItem(name: "q", value: search)])
+    }
+    func equipment(_ workoutId: Int) async throws -> [CatalogItem] {
+        try await authorized(["workouts", String(workoutId), "equipment"])
+    }
+
+    func start(gymId: Int) async throws -> WorkoutDetail {
+        try await authorized(["workouts"], method: "POST", body: StartInput(gymId: gymId))
+    }
+
+    func finish(_ workoutId: Int) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(workoutId), "finish"], method: "PATCH", body: Empty())
+    }
+
+    func repeatWorkout(_ id: Int) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(id), "repeat"], method: "POST", body: Empty())
+    }
+
+    func continueWorkout(_ id: Int) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(id), "continue"], method: "PATCH", body: Empty())
+    }
+
+    func updateWorkoutNotes(_ id: Int, notes: String) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(id), "notes"], method: "PATCH", body: WorkoutNotesInput(notes: notes))
+    }
+
+    func changeWorkoutGym(_ id: Int, gymId: Int) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(id), "gym"], method: "PATCH", body: StartInput(gymId: gymId))
+    }
+
+    func reorderWorkout(_ id: Int, blockIds: [Int]) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(id), "reorder_blocks"], method: "PATCH", body: WorkoutOrderInput(blockIds: blockIds))
+    }
+
+    private struct WorkoutOrderInput: Encodable { let blockIds: [Int] }
+
+    func deleteWorkout(_ id: Int) async throws {
+        let _: Empty = try await authorized(["workouts", String(id)], method: "DELETE")
+    }
+
+    private struct WorkoutNotesInput: Encodable { let notes: String }
+
+    func addExercise(_ workoutId: Int, exerciseId: Int, machineId: Int?, blockId: Int?) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(workoutId), "exercises"], method: "POST",
+            body: ExerciseInput(exerciseId: exerciseId, machineId: machineId, blockId: blockId))
+    }
+
+    func saveSet(_ workoutId: Int, exerciseId: Int, setId: Int?, requestId: UUID, input: SetInput,
+                 loggingContext: WorkoutLoggingContext? = nil) async throws -> WorkoutDetail {
+        var path = setPath(workoutId, exerciseId: exerciseId)
+        if let setId { path.append(String(setId)) }
+        return try await authorized(path, method: setId == nil ? "POST" : "PATCH",
+            body: Mutation(clientRequestId: setId == nil ? requestId : nil, exerciseSet: input, loggingContext: loggingContext))
+    }
+
+    func duplicateSet(_ workoutId: Int, exerciseId: Int, setId: Int, requestId: UUID) async throws -> WorkoutDetail {
+        try await authorized(setPath(workoutId, exerciseId: exerciseId) + [String(setId), "duplicate"], method: "POST",
+            body: Mutation(clientRequestId: requestId, exerciseSet: nil))
+    }
+
+    func deleteSet(_ workoutId: Int, exerciseId: Int, setId: Int) async throws -> WorkoutDetail {
+        try await authorized(setPath(workoutId, exerciseId: exerciseId) + [String(setId)], method: "DELETE")
+    }
+
+    private func setPath(_ workoutId: Int, exerciseId: Int) -> [String] {
+        ["workouts", String(workoutId), "exercises", String(exerciseId), "sets"]
+    }
+
+    private func save(_ credentials: Credentials) async throws {
+        try await keychain.write(credentials.refreshToken)
+        accessToken = credentials.accessToken
+    }
+
+    private func renew(_ refresh: String) async throws {
+        let credentials: Credentials = try await send(["session", "refresh"], method: "POST",
+            body: RefreshInput(refreshToken: refresh))
+        try await save(credentials)
+    }
+
+    private func authorized<T: Decodable>(
+        _ path: [String], method: String = "GET", query: [URLQueryItem] = [], body: (any Encodable)? = nil
+    ) async throws -> T {
+        do {
+            return try await send(path, method: method, query: query, body: body, bearer: accessToken)
+        } catch let error as APIError where error.isUnauthorized {
+            guard let refresh = try await keychain.read() else { throw error }
+            try await renew(refresh)
+            return try await send(path, method: method, query: query, body: body, bearer: accessToken)
+        }
+    }
+
+    private func send<T: Decodable>(
+        _ path: [String], method: String = "GET", query: [URLQueryItem] = [], body: (any Encodable)? = nil,
+        bearer: String? = nil
+    ) async throws -> T {
+        let url = try endpoint.url(path, query: query)
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            let encoder = JSONEncoder()
+            encoder.keyEncodingStrategy = .convertToSnakeCase
+            request.httpBody = try encoder.encode(body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.url == url, data.count <= 5_000_000 else {
+            throw APIError.invalidResponse
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+        guard (200...299).contains(http.statusCode) else {
+            let error = try? decoder.decode(Failure.self, from: data)
+            throw APIError.rejected(status: http.statusCode, code: error?.error)
+        }
+        if http.statusCode == 204, T.self == Empty.self {
+            return try decoder.decode(T.self, from: Data("{}".utf8))
+        }
+        guard http.mimeType == "application/json" else { throw APIError.invalidResponse }
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.invalidResponse
+        }
+    }
+}
+
+
+extension MobileAPI {
+    private struct PlanningRequest<Value: Encodable>: Encodable {
+        enum Field: String, CodingKey { case preferences, template, exercise, program, session, cycle, execution }
+        let field: Field
+        let value: Value
+
+        func encode(to encoder: Encoder) throws {
+            var values = encoder.container(keyedBy: Field.self)
+            try values.encode(value, forKey: field)
+        }
+    }
+
+    private struct StartResult: Decodable { let workoutId: Int }
+    private struct BlockOrder: Encodable { let blockIds: [Int] }
+    private struct CycleStart: Encodable { let startsOn: String }
+
+    func profile() async throws -> MobileProfile { try await authorized(["session"]) }
+
+    func preferences() async throws -> AccountPreferences { try await authorized(["preferences"]) }
+
+    func updatePreferences(_ values: AccountPreferences) async throws -> AccountPreferences {
+        try await authorized(["preferences"], method: "PATCH", body: PlanningRequest(field: .preferences, value: values))
+    }
+
+    func templates() async throws -> [TrainingTemplate] { try await authorized(["templates"]) }
+
+    func template(_ id: Int) async throws -> TrainingTemplate { try await authorized(["templates", String(id)]) }
+
+    func templateEquipment() async throws -> [CatalogItem] { try await authorized(["template_equipment"]) }
+
+    func saveTemplate(id: Int?, draft: TemplateDraft) async throws -> TrainingTemplate {
+        try await authorized(["templates"] + (id.map { [String($0)] } ?? []), method: id == nil ? "POST" : "PATCH",
+            body: PlanningRequest(field: .template, value: draft))
+    }
+
+    func deleteTemplate(_ id: Int) async throws {
+        let _: Empty = try await authorized(["templates", String(id)], method: "DELETE")
+    }
+
+    func startTemplate(_ id: Int, gymId: Int?) async throws -> Int {
+        struct Input: Encodable { let gymId: Int? }
+        let result: StartResult = try await authorized(["templates", String(id), "start"], method: "POST", body: Input(gymId: gymId))
+        return result.workoutId
+    }
+
+    func saveTemplateExercise(templateId: Int, entryId: Int?, draft: TemplateExerciseDraft) async throws -> TrainingTemplate {
+        let path = ["templates", String(templateId), "exercises"] + (entryId.map { [String($0)] } ?? [])
+        return try await authorized(path, method: entryId == nil ? "POST" : "PATCH",
+            body: PlanningRequest(field: .exercise, value: draft))
+    }
+
+    func archiveTemplateExercise(templateId: Int, entryId: Int) async throws -> TrainingTemplate {
+        try await authorized(["templates", String(templateId), "exercises", String(entryId)], method: "DELETE")
+    }
+
+    func restoreTemplateExercise(templateId: Int, entryId: Int) async throws -> TrainingTemplate {
+        try await authorized(["templates", String(templateId), "exercises", String(entryId), "restore"],
+            method: "PATCH", body: Empty())
+    }
+
+    func archiveTemplateBlock(templateId: Int, blockId: Int) async throws -> TrainingTemplate {
+        try await authorized(["templates", String(templateId), "blocks", String(blockId)], method: "DELETE")
+    }
+
+    func reorderTemplateBlocks(templateId: Int, blockIds: [Int]) async throws -> TrainingTemplate {
+        try await authorized(["templates", String(templateId), "reorder"], method: "PATCH", body: BlockOrder(blockIds: blockIds))
+    }
+
+    func programs() async throws -> [TrainingProgram] { try await authorized(["programs"]) }
+
+    func program(_ id: Int) async throws -> TrainingProgram { try await authorized(["programs", String(id)]) }
+
+    func saveProgram(id: Int?, draft: ProgramDraft) async throws -> TrainingProgram {
+        try await authorized(["programs"] + (id.map { [String($0)] } ?? []), method: id == nil ? "POST" : "PATCH",
+            body: PlanningRequest(field: .program, value: draft))
+    }
+
+    func archiveProgram(_ id: Int) async throws {
+        let _: Empty = try await authorized(["programs", String(id)], method: "DELETE")
+    }
+
+    func activateProgram(_ id: Int, startsOn: Date) async throws -> TrainingProgram {
+        try await authorized(["programs", String(id), "activate"], method: "POST",
+            body: PlanningRequest(field: .cycle, value: CycleStart(startsOn: ProgramDate.day(startsOn))))
+    }
+
+    func completeCycle(programId: Int, cycleId: Int) async throws -> TrainingProgram {
+        try await authorized(["programs", String(programId), "cycles", String(cycleId), "complete"], method: "PATCH", body: Empty())
+    }
+
+    func saveProgramSession(programId: Int, sessionId: Int?, draft: ProgramSessionDraft) async throws -> TrainingProgram {
+        let path = ["programs", String(programId), "sessions"] + (sessionId.map { [String($0)] } ?? [])
+        return try await authorized(path, method: sessionId == nil ? "POST" : "PATCH",
+            body: PlanningRequest(field: .session, value: draft))
+    }
+
+    func deleteProgramSession(programId: Int, sessionId: Int) async throws -> TrainingProgram {
+        try await authorized(["programs", String(programId), "sessions", String(sessionId)], method: "DELETE")
+    }
+
+    func today() async throws -> TrainingToday { try await authorized(["today"]) }
+
+    func startToday(_ id: Int, draft: SessionExecutionDraft) async throws -> Int {
+        let result: StartResult = try await authorized(["today", String(id), "start"], method: "POST",
+            body: PlanningRequest(field: .execution, value: draft))
+        return result.workoutId
+    }
+
+    func skipToday(_ id: Int, draft: SessionExecutionDraft) async throws {
+        let _: Empty = try await authorized(["today", String(id), "skip"], method: "POST",
+            body: PlanningRequest(field: .execution, value: draft))
+    }
+
+    func restoreToday(_ id: Int) async throws {
+        let _: Empty = try await authorized(["today", String(id), "restore"], method: "DELETE")
+    }
+}
+
+extension MobileAPI {
+    func bodyMetrics() async throws -> BodyMetricsFeed {
+        try await authorized(["body-metrics"])
+    }
+
+    func saveBodyMetric(id: Int?, edit: BodyMetricEdit) async throws -> BodyMetricEntry {
+        struct Request: Encodable { let bodyMetric: BodyMetricEdit }
+        let path = ["body-metrics"] + (id.map { [String($0)] } ?? [])
+        return try await authorized(path, method: id == nil ? "POST" : "PATCH", body: Request(bodyMetric: edit))
+    }
+
+    func deleteBodyMetric(_ id: Int) async throws {
+        let _: Empty = try await authorized(["body-metrics", String(id)], method: "DELETE")
+    }
+}
+
+extension MobileAPI {
+    private struct ProgressPhotoUploadRequest: Encodable { let progressPhoto: ProgressPhotoDraft }
+    private struct ProgressPhotoImageResponse: Decodable { let imageBase64: Data }
+
+    func progressPhotos(category: String?, before: Int?) async throws -> ProgressPhotoPage {
+        var query: [URLQueryItem] = []
+        if let category { query.append(URLQueryItem(name: "category", value: category)) }
+        if let before { query.append(URLQueryItem(name: "before_id", value: String(before))) }
+        return try await authorized(["progress-photos"], query: query)
+    }
+
+    func uploadProgressPhoto(_ draft: ProgressPhotoDraft) async throws -> ProgressPhotoEntry {
+        try await authorized(["progress-photos"], method: "POST", body: ProgressPhotoUploadRequest(progressPhoto: draft))
+    }
+
+    func progressPhotoImage(_ id: Int) async throws -> UIImage {
+        let response: ProgressPhotoImageResponse = try await authorized(["progress-photos", String(id), "image"])
+        guard let image = UIImage(data: response.imageBase64) else { throw APIError.invalidResponse }
+        return image
+    }
+
+    func deleteProgressPhoto(_ id: Int) async throws {
+        let _: Empty = try await authorized(["progress-photos", String(id)], method: "DELETE")
+    }
+}
+
+extension MobileAPI {
+    func trainingDashboard() async throws -> TrainingDashboard {
+        try await authorized(["dashboard"])
+    }
+}
+
+extension MobileAPI {
+    func removeExercise(workoutId: Int, entryId: Int) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(workoutId), "exercises", String(entryId)], method: "DELETE")
+    }
+
+    func exerciseContext(workoutId: Int, entryId: Int) async throws -> ExerciseSessionContext {
+        try await authorized(["workouts", String(workoutId), "exercises", String(entryId), "context"])
+    }
+
+    func generateWarmups(workoutId: Int, entryId: Int, weight: Double, requestId: UUID,
+                         loggingContext: WorkoutLoggingContext?) async throws -> WorkoutDetail {
+        struct Batch: Encodable {
+            let workingWeight: Double
+            let clientRequestId: UUID
+            let loggingContext: WorkoutLoggingContext?
+        }
+        return try await authorized(["workouts", String(workoutId), "exercises", String(entryId), "warmups"],
+            method: "POST", body: Batch(workingWeight: weight, clientRequestId: requestId, loggingContext: loggingContext))
+    }
+}
+
+extension MobileAPI {
+    func administration() async throws -> AdministrationOverview {
+        try await authorized(["administration"])
+    }
+
+    func adminAccounts(_ query: String) async throws -> [AdminAccount] {
+        try await authorized(["administration", "users"], query: [URLQueryItem(name: "q", value: query)])
+    }
+
+    func adminAudit() async throws -> [AdminAuditEntry] {
+        try await authorized(["administration", "audit"])
+    }
+
+    func setRegistration(enabled: Bool, password: String) async throws -> AdministrationOverview {
+        try await authorized(["administration", "registration"], method: "PATCH",
+            body: AdminRegistrationInput(enabled: enabled, currentPassword: password))
+    }
+
+    func changeAdminAccount(_ id: Int, operation: String, admin: Bool?, password: String) async throws -> AdminAccount {
+        try await authorized(["administration", "users", String(id)], method: "PATCH",
+            body: AdminAccountInput(operation: operation, admin: admin, currentPassword: password))
+    }
+
+    private struct AdminRegistrationInput: Encodable {
+        let enabled: Bool
+        let currentPassword: String
+    }
+
+    private struct AdminAccountInput: Encodable {
+        let operation: String
+        let admin: Bool?
+        let currentPassword: String
+    }
+
+    func workoutHistory(before: Int?, day: String?) async throws -> WorkoutHistoryPage {
+        var query: [URLQueryItem] = []
+        if let before { query.append(URLQueryItem(name: "before_id", value: String(before))) }
+        if let day {
+            query.append(URLQueryItem(name: "day", value: day))
+            query.append(URLQueryItem(name: "zone", value: TimeZone.current.identifier))
+        }
+        return try await authorized(["workout-history"], query: query)
+    }
+
+    func saveWorkoutTemplate(_ id: Int, name: String, description: String) async throws -> CatalogItem {
+        struct Template: Encodable { let name: String; let description: String }
+        struct Request: Encodable { let template: Template }
+        return try await authorized(["workouts", String(id), "save_template"], method: "POST",
+            body: Request(template: Template(name: name, description: description)))
+    }
+
+    func coaching(_ id: Int) async throws -> CoachingFeed {
+        try await authorized(["workouts", String(id), "coaching"])
+    }
+
+    func coachingReview(_ id: Int, reviewId: Int) async throws -> CoachingReview {
+        try await authorized(["workouts", String(id), "coaching", String(reviewId)])
+    }
+
+    func requestCoaching(_ id: Int) async throws -> CoachingReview {
+        try await authorized(["workouts", String(id), "coaching"], method: "POST", body: Empty())
+    }
+
+    func markCoachingRead(_ id: Int, reviewId: Int) async throws {
+        let _: Empty = try await authorized(["workouts", String(id), "coaching", String(reviewId), "read"], method: "PATCH", body: Empty())
+    }
+}
+
+extension MobileAPI {
+    private struct AccountInput: Encodable {
+        var emailAddress: String?
+        var challengeId: String?
+        var verificationCode: String?
+        var name: String?
+        var password: String?
+        var currentPassword: String?
+    }
+
+    func accountCapabilities() async throws -> MobileAccountCapabilities {
+        try await send(["account", "capabilities"])
+    }
+
+    func requestAccountCode(_ action: MobileAccountAction, email: String, currentPassword: String) async throws -> String {
+        let input = AccountInput(emailAddress: email, currentPassword: action == .email ? currentPassword : nil)
+        let path = ["account", action.rawValue, "challenge"]
+        let result: Challenge
+        if action == .email { result = try await authorized(path, method: "POST", body: input) }
+        else { result = try await send(path, method: "POST", body: input) }
+        return result.challengeId
+    }
+
+    func submitAccountChange(_ action: MobileAccountAction, challenge: String?, code: String, name: String,
+                             password: String, currentPassword: String) async throws {
+        switch action {
+        case .registration, .recovery:
+            let _: Empty = try await send(["account", action.rawValue, "verify"], method: "POST",
+                body: AccountInput(challengeId: challenge, verificationCode: code, name: action == .registration ? name : nil, password: password))
+        case .email:
+            let _: Empty = try await authorized(["account", "email"], method: "PATCH",
+                body: AccountInput(challengeId: challenge, verificationCode: code, currentPassword: currentPassword))
+        case .password:
+            let _: Empty = try await authorized(["account", "password"], method: "PATCH",
+                body: AccountInput(password: password, currentPassword: currentPassword))
+        }
+    }
+
+    func devices() async throws -> [MobileDeviceSession] { try await authorized(["account", "devices"]) }
+
+    func revokeDevice(_ id: Int) async throws {
+        let _: Empty = try await authorized(["account", "devices", String(id)], method: "DELETE")
+    }
+}
+
+extension MobileAPI {
+    func accountExport(_ kind: String) async throws -> AccountExport {
+        try await authorized(["account", "export", kind])
+    }
+}
+
+extension MobileAPI {
+    func libraryOptions() async throws -> LibraryOptions { try await authorized(["library", "options"]) }
+    func libraryGyms() async throws -> [GymRecord] { try await authorized(["library", "gyms"]) }
+    func libraryGym(_ id: Int) async throws -> GymRecord { try await authorized(["library", "gyms", String(id)]) }
+    func saveGym(_ id: Int?, draft: GymDraft) async throws -> GymRecord {
+        struct Request: Encodable { let gym: GymDraft }
+        return try await authorized(["library", "gyms"] + (id.map { [String($0)] } ?? []),
+            method: id == nil ? "POST" : "PATCH", body: Request(gym: draft))
+    }
+
+    func makeDefaultGym(_ id: Int) async throws -> GymRecord {
+        try await authorized(["library", "gyms", String(id), "default"], method: "PATCH", body: Empty())
+    }
+
+    func deleteGym(_ id: Int) async throws {
+        let _: Empty = try await authorized(["library", "gyms", String(id)], method: "DELETE")
+    }
+
+    func saveMachine(_ gymId: Int, _ id: Int?, draft: MachineDraft) async throws -> MachineRecord {
+        struct Request: Encodable { let machine: MachineDraft }
+        return try await authorized(["library", "gyms", String(gymId), "machines"] + (id.map { [String($0)] } ?? []),
+            method: id == nil ? "POST" : "PATCH", body: Request(machine: draft))
+    }
+
+    func setMachineAvailability(_ gymId: Int, _ id: Int, retired: Bool) async throws -> MachineRecord {
+        struct Request: Encodable { let retired: Bool }
+        return try await authorized(["library", "gyms", String(gymId), "machines", String(id), "availability"],
+            method: "PATCH", body: Request(retired: retired))
+    }
+
+    func deleteMachine(_ gymId: Int, _ id: Int) async throws {
+        let _: Empty = try await authorized(["library", "gyms", String(gymId), "machines", String(id)], method: "DELETE")
+    }
+
+    func libraryExercises(search: String, owned: Bool) async throws -> [ExerciseRecord] {
+        try await authorized(["library", "exercises"], query: [URLQueryItem(name: "q", value: search),
+                                                               URLQueryItem(name: "owned", value: owned ? "true" : "false")])
+    }
+
+    func saveLibraryExercise(_ id: Int?, draft: ExerciseDraft) async throws -> ExerciseRecord {
+        struct Request: Encodable { let exercise: ExerciseDraft }
+        return try await authorized(["library", "exercises"] + (id.map { [String($0)] } ?? []),
+            method: id == nil ? "POST" : "PATCH", body: Request(exercise: draft))
+    }
+
+    func deleteLibraryExercise(_ id: Int) async throws {
+        let _: Empty = try await authorized(["library", "exercises", String(id)], method: "DELETE",
+            query: [URLQueryItem(name: "force", value: "true")])
+    }
+}

@@ -1,0 +1,2352 @@
+openapi: 3.1.0
+info:
+  title: Haearn mobile API
+  version: "1.0"
+servers:
+  - url: https://www.haearn.com/api/v1
+security:
+  - bearer: []
+paths:
+  /session/challenge:
+    post:
+      operationId: requestSignInCode
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email_address, password]
+              properties:
+                email_address: { type: string, format: email, maxLength: 254 }
+                password: { type: string, format: password, maxLength: 72 }
+      responses:
+        "202":
+          description: Challenge ID with the same shape whether or not delivery was possible
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge_id]
+                properties:
+                  challenge_id: { type: string, format: uuid }
+        "429": { $ref: "#/components/responses/Error" }
+  /session/verify:
+    post:
+      operationId: verifySignInCode
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, verification_code]
+              properties:
+                challenge_id: { type: string, format: uuid }
+                verification_code: { type: string, pattern: "^[0-9]{8}$" }
+      responses:
+        "201": { $ref: "#/components/responses/Credentials" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /session/refresh:
+    post:
+      operationId: rotateMobileCredentials
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Credentials" }
+        "401": { $ref: "#/components/responses/Error" }
+  /session:
+    get:
+      operationId: getMobileProfile
+      responses:
+        "200":
+          description: Signed-in profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, preferred_unit]
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+                  preferred_unit: { type: string, enum: [kg, lbs] }
+                  default_rest_seconds: { type: integer, minimum: 1 }
+                  rest_alerts: { type: boolean }
+                  admin: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: revokeCurrentMobileSession
+      responses:
+        "204": { description: Session revoked }
+        "401": { $ref: "#/components/responses/Error" }
+  /notifications:
+    get:
+      operationId: listMobileNotifications
+      responses:
+        "200": { $ref: "#/components/responses/NotificationFeed" }
+        "401": { $ref: "#/components/responses/Error" }
+  /notifications/mark_all_read:
+    patch:
+      operationId: markMobileNotificationsRead
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, maxProperties: 0 }
+      responses:
+        "200": { $ref: "#/components/responses/NotificationFeed" }
+        "401": { $ref: "#/components/responses/Error" }
+  /notifications/{id}/read:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      operationId: markMobileNotificationRead
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, maxProperties: 0 }
+      responses:
+        "200": { $ref: "#/components/responses/NotificationFeed" }
+        default: { $ref: "#/components/responses/Error" }
+  /gyms:
+    get:
+      operationId: listOwnedGyms
+      responses:
+        "200": { $ref: "#/components/responses/Catalog" }
+        "401": { $ref: "#/components/responses/Error" }
+  /exercises:
+    get:
+      operationId: searchAvailableExercises
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        "200": { $ref: "#/components/responses/Catalog" }
+        "401": { $ref: "#/components/responses/Error" }
+  /workouts:
+    get:
+      operationId: listRecentWorkouts
+      responses:
+        "200":
+          description: Active workout ID and up to 50 recent workouts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active_id, workouts]
+                properties:
+                  active_id: { type: [integer, "null"] }
+                  workouts:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkoutSummary" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: startOrResumeWorkout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gym_id]
+              properties:
+                gym_id: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    get:
+      operationId: getWorkout
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteWorkout
+      responses:
+        "204": { description: Workout deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/repeat:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    post:
+      operationId: repeatWorkout
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/continue:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    patch:
+      operationId: continueWorkout
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/notes:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    patch:
+      operationId: updateWorkoutNotes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notes]
+              properties:
+                notes: { type: string, maxLength: 10000 }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/gym:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    patch:
+      operationId: changeWorkoutGym
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gym_id]
+              properties:
+                gym_id: { type: integer, minimum: 1 }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/reorder_blocks:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    patch:
+      operationId: reorderWorkoutBlocks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [block_ids]
+              properties:
+                block_ids: { type: array, uniqueItems: true, items: { type: integer, minimum: 1 } }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/share_text:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    get:
+      operationId: getWorkoutShareText
+      responses:
+        "200":
+          description: Owner-authorized workout text for sharing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text]
+                properties:
+                  text: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/equipment:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    get:
+      operationId: listWorkoutEquipment
+      responses:
+        "200": { $ref: "#/components/responses/Catalog" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/finish:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    patch:
+      operationId: finishWorkout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, maxProperties: 0 }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    post:
+      operationId: addWorkoutExercise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [exercise_id]
+              properties:
+                exercise_id: { type: integer }
+                machine_id: { type: [integer, "null"] }
+                block_id: { type: [integer, "null"] }
+      responses:
+        "201": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/notes:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    patch:
+      operationId: saveWorkoutExerciseNotes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workout_exercise]
+              properties:
+                workout_exercise:
+                  type: object
+                  properties:
+                    session_notes: { type: [string, "null"] }
+                    persistent_notes: { type: [string, "null"] }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/sets:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    post:
+      operationId: logWorkoutSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_request_id, exercise_set]
+              properties:
+                client_request_id: { type: string, format: uuid }
+                logging_context: { $ref: "#/components/schemas/WorkoutLoggingContext" }
+                exercise_set: { $ref: "#/components/schemas/SetInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/sets/{set_id}:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+      - { $ref: "#/components/parameters/SetId" }
+    patch:
+      operationId: updateWorkoutSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [exercise_set]
+              properties:
+                exercise_set: { $ref: "#/components/schemas/SetInput" }
+                logging_context: { $ref: "#/components/schemas/WorkoutLoggingContext" }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+    delete:
+      operationId: deleteWorkoutSet
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/sets/{set_id}/duplicate:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+      - { $ref: "#/components/parameters/SetId" }
+    post:
+      operationId: duplicateWorkoutSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_request_id]
+              properties:
+                client_request_id: { type: string, format: uuid }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        default: { $ref: "#/components/responses/Error" }
+  "/preferences":
+    get:
+      operationId: "getPreferences"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/AccountPreferences"}
+        default: {"$ref":"#/components/responses/Error"}
+    patch:
+      operationId: "savePreferences"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["preferences"]
+              properties:
+                preferences: {"$ref":"#/components/schemas/AccountPreferences"}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/AccountPreferences"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/template_equipment":
+    get:
+      operationId: "listTemplateEquipment"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  type: "object"
+                  required: ["id","name"]
+                  properties:
+                    id: {"type":"integer","minimum":1}
+                    name: {"type":"string"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/templates":
+    get:
+      operationId: "listTemplates"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/TemplateSummary"}
+        default: {"$ref":"#/components/responses/Error"}
+    post:
+      operationId: "createTemplate"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["template"]
+              properties:
+                template: {"$ref":"#/components/schemas/TemplateInput"}
+      responses:
+        "201":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/templates/{id}":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    get:
+      operationId: "getTemplate"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+    patch:
+      operationId: "updateTemplate"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["template"]
+              properties:
+                template: {"$ref":"#/components/schemas/TemplateInput"}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+    delete:
+      operationId: "deleteTemplate"
+      responses:
+        "204": {"description":"Success"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/templates/{id}/start":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    post:
+      operationId: "startTemplate"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              properties:
+                gym_id:
+                  type: ["integer","null"]
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["workout_id"]
+                properties:
+                  workout_id: {"type":"integer","minimum":1}
+        default: {"$ref":"#/components/responses/Error"}
+  "/templates/{id}/reorder":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    patch:
+      operationId: "reorderTemplateBlocks"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["block_ids"]
+              properties:
+                block_ids:
+                  type: "array"
+                  items: {"type":"integer","minimum":1}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/templates/{id}/exercises":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    post:
+      operationId: "addTemplateExercise"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["exercise"]
+              properties:
+                exercise: {"$ref":"#/components/schemas/TemplateExerciseInput"}
+      responses:
+        "201":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/templates/{id}/exercises/{exercise_id}":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+      -
+        name: "exercise_id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    patch:
+      operationId: "updateTemplateExercise"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["exercise"]
+              properties:
+                exercise: {"$ref":"#/components/schemas/TemplateExerciseInput"}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+    delete:
+      operationId: "archiveTemplateExercise"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/templates/{id}/exercises/{exercise_id}/restore":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+      -
+        name: "exercise_id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    patch:
+      operationId: "restoreTemplateExercise"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"type":"object","maxProperties":0}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/templates/{id}/blocks/{block_id}":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+      -
+        name: "block_id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    delete:
+      operationId: "archiveTemplateBlock"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TemplateDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/programs":
+    get:
+      operationId: "listPrograms"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/TrainingProgram"}
+        default: {"$ref":"#/components/responses/Error"}
+    post:
+      operationId: "createProgram"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["program"]
+              properties:
+                program: {"$ref":"#/components/schemas/ProgramInput"}
+      responses:
+        "201":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/programs/{id}":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    get:
+      operationId: "getProgram"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+    patch:
+      operationId: "updateProgram"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["program"]
+              properties:
+                program: {"$ref":"#/components/schemas/ProgramInput"}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+    delete:
+      operationId: "archiveProgram"
+      responses:
+        "204": {"description":"Success"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/programs/{id}/activate":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    post:
+      operationId: "activateProgram"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["cycle"]
+              properties:
+                cycle:
+                  type: "object"
+                  required: ["starts_on"]
+                  properties:
+                    starts_on: {"type":"string","format":"date"}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/programs/{id}/cycles/{cycle_id}/complete":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+      -
+        name: "cycle_id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    patch:
+      operationId: "completeProgramCycle"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"type":"object","maxProperties":0}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/programs/{id}/sessions":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    post:
+      operationId: "createProgramSession"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["session"]
+              properties:
+                session: {"$ref":"#/components/schemas/ProgramSessionInput"}
+      responses:
+        "201":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/programs/{id}/sessions/{session_id}":
+    parameters:
+      -
+        name: "id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+      -
+        name: "session_id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    patch:
+      operationId: "updateProgramSession"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["session"]
+              properties:
+                session: {"$ref":"#/components/schemas/ProgramSessionInput"}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+    delete:
+      operationId: "deleteProgramSession"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/today":
+    get:
+      operationId: "getTodaysTraining"
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TodaysTraining"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/today/{session_id}/start":
+    parameters:
+      -
+        name: "session_id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    post:
+      operationId: "startTodaysTraining"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["execution"]
+              properties:
+                execution: {"$ref":"#/components/schemas/SessionExecutionInput"}
+      responses:
+        "200":
+          description: "Result"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["workout_id"]
+                properties:
+                  workout_id: {"type":"integer","minimum":1}
+        default: {"$ref":"#/components/responses/Error"}
+  "/today/{session_id}/skip":
+    parameters:
+      -
+        name: "session_id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    post:
+      operationId: "skipTodaysTraining"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["execution"]
+              properties:
+                execution: {"$ref":"#/components/schemas/SessionExecutionInput"}
+      responses:
+        "204": {"description":"Success"}
+        default: {"$ref":"#/components/responses/Error"}
+  "/today/{session_id}/restore":
+    parameters:
+      -
+        name: "session_id"
+        in: "path"
+        required: true
+        schema: {"type":"integer","minimum":1}
+    delete:
+      operationId: "restoreTodaysTraining"
+      responses:
+        "204": {"description":"Success"}
+        default: {"$ref":"#/components/responses/Error"}
+  /body-metrics:
+    get:
+      operationId: listBodyMetrics
+      responses:
+        "200":
+          description: Up to 100 of the signed-in account's latest entries with display weights in the returned unit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BodyMetricsFeed"
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createBodyMetric
+      requestBody: { $ref: "#/components/requestBodies/BodyMetric" }
+      responses:
+        "201":
+          description: Recorded measurement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BodyMetricEntry"
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /body-metrics/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    patch:
+      operationId: updateBodyMetric
+      requestBody: { $ref: "#/components/requestBodies/BodyMetric" }
+      responses:
+        "200":
+          description: Updated measurement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BodyMetricEntry"
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteBodyMetric
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /progress-photos:
+    get:
+      operationId: listProgressPhotos
+      parameters:
+        - { name: category, in: query, schema: { $ref: "#/components/schemas/ProgressPhotoCategory" } }
+        - { name: before_id, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: Latest matching photos, or the next page before the given owned photo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgressPhotoPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: uploadProgressPhoto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [progress_photo]
+              properties:
+                progress_photo:
+                  type: object
+                  required: [taken_at, image_base64]
+                  properties:
+                    taken_at: { type: string, format: date-time }
+                    category: { $ref: "#/components/schemas/ProgressPhotoCategory" }
+                    notes: { type: string, maxLength: 2000 }
+                    image_base64: { type: string, contentEncoding: base64, maxLength: 3333336 }
+      responses:
+        "201":
+          description: Uploaded photo metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgressPhoto" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /progress-photos/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    delete:
+      operationId: deleteProgressPhoto
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /progress-photos/{id}/image:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      operationId: getProgressPhotoImage
+      responses:
+        "200":
+          description: Owner-only JPEG returned without cache storage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgressPhotoImage" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /dashboard:
+    get:
+      operationId: getTrainingDashboard
+      responses:
+        "200":
+          description: Training history and analytics for the signed-in account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrainingDashboard" }
+        "401": { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    delete:
+      operationId: removeWorkoutExercise
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/context:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    get:
+      operationId: getWorkoutExerciseContext
+      responses:
+        "200":
+          description: Prior sets for the exact exercise and equipment, along with exercise-specific metrics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExerciseSessionContext" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/warmups:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    post:
+      operationId: generateWorkoutWarmups
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [working_weight, client_request_id]
+              properties:
+                working_weight: { type: number, exclusiveMinimum: 0 }
+                client_request_id: { type: string, format: uuid }
+                logging_context: { $ref: "#/components/schemas/WorkoutLoggingContext" }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /workout-history:
+    get:
+      operationId: listCompletedWorkoutHistory
+      parameters:
+        - {"in": "query", "name": "day", "schema": {"type": "string", "format": "date"}}
+        - {"in": "query", "name": "zone", "schema": {"type": "string"}}
+        - {"in": "query", "name": "before_id", "schema": {"type": "integer"}}
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"workouts": {"type": "array", "items": {"$ref": "#/components/schemas/WorkoutSummary"}}, "next_before_id": {"type": ["integer", "null"]}}, "required": ["workouts", "next_before_id"]}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+  /workouts/{id}/save_template:
+    parameters:
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    post:
+      operationId: saveWorkoutAsTemplate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"template": {"type": "object", "properties": {"name": {"type": "string"}, "description": {"type": ["string", "null"]}}}}, "required": ["template"]}
+      responses:
+        "201":
+          description: Record created
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}, "required": ["id", "name"]}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+  /workouts/{workout_id}/coaching:
+    parameters:
+      - {"name": "workout_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    get:
+      operationId: listWorkoutCoachingVersions
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"review": {"anyOf": [{"$ref": "#/components/schemas/MobileCoachingReview"}, {"type": "null"}]}, "versions": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string"}, "created_at": {"type": "string", "format": "date-time"}}, "required": ["id", "status", "created_at"]}}}, "required": ["review", "versions"]}
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+    post:
+      operationId: requestWorkoutCoaching
+      responses:
+        "202":
+          description: Request accepted
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileCoachingReview"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+  /workouts/{workout_id}/coaching/{id}:
+    parameters:
+      - {"name": "workout_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    get:
+      operationId: getWorkoutCoachingVersion
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileCoachingReview"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+  /workouts/{workout_id}/coaching/{id}/read:
+    parameters:
+      - {"name": "workout_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    patch:
+      operationId: markWorkoutCoachingRead
+      responses:
+        "204":
+          description: Operation completed
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+  /administration:
+    get:
+      operationId: getMobileAdministrationOverview
+      responses:
+        "200": { $ref: "#/components/responses/MobileAdministrationOverview" }
+        default: { $ref: "#/components/responses/Error" }
+  /administration/users:
+    get:
+      operationId: findMobileAdministrationAccounts
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }
+      responses:
+        "200":
+          description: Matching accounts for an authorized administrator
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/MobileAdminAccount" } }
+        default: { $ref: "#/components/responses/Error" }
+  /administration/audit:
+    get:
+      operationId: listMobileAdministrationAudit
+      responses:
+        "200":
+          description: Recent audit actions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, action, actor, target, created_at]
+                  properties:
+                    id: { type: integer }
+                    action: { type: string }
+                    actor: { type: string }
+                    target: { type: [string, 'null'] }
+                    created_at: { type: string, format: date-time }
+        default: { $ref: "#/components/responses/Error" }
+  /administration/registration:
+    patch:
+      operationId: changeMobileAdministrationRegistration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, current_password]
+              properties:
+                enabled: { type: boolean }
+                current_password: { type: string, format: password, maxLength: 72 }
+      responses:
+        "200": { $ref: "#/components/responses/MobileAdministrationOverview" }
+        default: { $ref: "#/components/responses/Error" }
+  /administration/users/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      operationId: changeMobileAdministrationAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation, current_password]
+              properties:
+                operation: { type: string, enum: [deactivate, reactivate, change_role] }
+                admin: { type: boolean }
+                current_password: { type: string, format: password, maxLength: 72 }
+      responses:
+        "200":
+          description: Updated account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MobileAdminAccount" }
+        default: { $ref: "#/components/responses/Error" }
+  /account/capabilities:
+    get:
+      operationId: getMobileAccountCapabilities
+      security: []
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"registration_enabled": {"type": "boolean"}}, "required": ["registration_enabled"]}
+  /account/registration/challenge:
+    post:
+      operationId: requestMobileRegistrationCode
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"email_address": {"type": "string", "format": "email", "maxLength": 254}}, "required": ["email_address"]}
+      responses:
+        "202":
+          description: Request accepted
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileAccountChallenge"}
+        "403": {"$ref": "#/components/responses/Error"}
+        "429": {"$ref": "#/components/responses/Error"}
+  /account/registration/verify:
+    post:
+      operationId: verifyMobileRegistrationCode
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"challenge_id": {"type": "string", "format": "uuid"}, "verification_code": {"type": "string", "pattern": "^[0-9]{8}$"}, "password": {"type": "string", "format": "password", "minLength": 8, "maxLength": 72}, "name": {"type": "string", "minLength": 1, "maxLength": 100}}, "required": ["challenge_id", "verification_code", "password", "name"]}
+      responses:
+        "204":
+          description: Operation completed
+        "400": {"$ref": "#/components/responses/Error"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "403": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+        "429": {"$ref": "#/components/responses/Error"}
+  /account/recovery/challenge:
+    post:
+      operationId: requestMobileRecoveryCode
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"email_address": {"type": "string", "format": "email", "maxLength": 254}}, "required": ["email_address"]}
+      responses:
+        "202":
+          description: Request accepted
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileAccountChallenge"}
+        "429": {"$ref": "#/components/responses/Error"}
+  /account/recovery/verify:
+    post:
+      operationId: verifyMobileRecoveryCode
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"challenge_id": {"type": "string", "format": "uuid"}, "verification_code": {"type": "string", "pattern": "^[0-9]{8}$"}, "password": {"type": "string", "format": "password", "minLength": 8, "maxLength": 72}}, "required": ["challenge_id", "verification_code", "password"]}
+      responses:
+        "204":
+          description: Operation completed
+        "400": {"$ref": "#/components/responses/Error"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "429": {"$ref": "#/components/responses/Error"}
+  /account/email/challenge:
+    post:
+      operationId: requestMobileEmailChangeCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"email_address": {"type": "string", "format": "email", "maxLength": 254}, "current_password": {"type": "string", "format": "password", "maxLength": 72}}, "required": ["email_address", "current_password"]}
+      responses:
+        "202":
+          description: Request accepted
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileAccountChallenge"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+        "429": {"$ref": "#/components/responses/Error"}
+  /account/email:
+    patch:
+      operationId: changeMobileAccountEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"challenge_id": {"type": "string", "format": "uuid"}, "verification_code": {"type": "string", "pattern": "^[0-9]{8}$"}, "current_password": {"type": "string", "format": "password", "maxLength": 72}}, "required": ["challenge_id", "verification_code", "current_password"]}
+      responses:
+        "204":
+          description: Operation completed
+        "401": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+        "429": {"$ref": "#/components/responses/Error"}
+  /account/password:
+    patch:
+      operationId: changeMobileAccountPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"password": {"type": "string", "format": "password", "minLength": 8, "maxLength": 72}, "current_password": {"type": "string", "format": "password", "maxLength": 72}}, "required": ["password", "current_password"]}
+      responses:
+        "204":
+          description: Operation completed
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+        "429": {"$ref": "#/components/responses/Error"}
+  /account/devices:
+    get:
+      operationId: listMobileAccountDevices
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"type": "array", "items": {"$ref": "#/components/schemas/MobileAccountDevice"}}
+        "401": {"$ref": "#/components/responses/Error"}
+  /account/devices/{id}:
+    parameters:
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    delete:
+      operationId: revokeOtherMobileDevice
+      responses:
+        "204":
+          description: Operation completed
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "409": {"$ref": "#/components/responses/Error"}
+  /account/export/{kind}:
+    parameters:
+      - {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["json", "workouts", "records"]}}
+    get:
+      operationId: exportMobileAccountData
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"filename": {"type": "string"}, "content": {"type": "string"}}, "required": ["filename", "content"]}
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+  /library/options:
+    get:
+      operationId: getMobileTrainingLibraryOptions
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"exercise_types": {"type": "array", "items": {"type": "string"}}, "muscle_groups": {"type": "array", "items": {"type": "string"}}, "lift_keys": {"type": "array", "items": {"type": "string"}}, "equipment_types": {"type": "array", "items": {"type": "string"}}}, "required": ["exercise_types", "muscle_groups", "lift_keys", "equipment_types"]}
+        "401": {"$ref": "#/components/responses/Error"}
+  /library/gyms:
+    get:
+      operationId: listMobileTrainingGyms
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"type": "array", "items": {"$ref": "#/components/schemas/MobileGym"}}
+        "401": {"$ref": "#/components/responses/Error"}
+    post:
+      operationId: createMobileTrainingGym
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"gym": {"type": "object", "properties": {"name": {"type": "string"}, "location": {"type": ["string", "null"]}, "notes": {"type": ["string", "null"]}}}}, "required": ["gym"]}
+      responses:
+        "201":
+          description: Record created
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileGym"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+  /library/gyms/{id}:
+    parameters:
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    get:
+      operationId: getMobileTrainingGym
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"allOf": [{"$ref": "#/components/schemas/MobileGym"}, {"type": "object", "properties": {"machines": {"type": "array", "items": {"$ref": "#/components/schemas/MobileMachine"}}}, "required": ["machines"]}]}
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+    patch:
+      operationId: updateMobileTrainingGym
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"gym": {"type": "object", "properties": {"name": {"type": "string"}, "location": {"type": ["string", "null"]}, "notes": {"type": ["string", "null"]}}}}, "required": ["gym"]}
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileGym"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+    delete:
+      operationId: deleteMobileTrainingGym
+      responses:
+        "204":
+          description: Operation completed
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "409": {"$ref": "#/components/responses/Error"}
+  /library/gyms/{id}/default:
+    parameters:
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    patch:
+      operationId: setMobileDefaultGym
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileGym"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+  /library/gyms/{gym_id}/machines:
+    parameters:
+      - {"name": "gym_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    post:
+      operationId: createMobileTrainingMachine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"machine": {"type": "object", "properties": {"name": {"type": "string"}, "equipment_type": {"type": "string"}, "weight_ratio": {"type": "number"}, "display_unit": {"type": "string"}, "notes": {"type": ["string", "null"]}, "seat_setting": {"type": ["string", "null"]}, "pin_setting": {"type": ["string", "null"]}, "handle_setting": {"type": ["string", "null"]}}}}, "required": ["machine"]}
+      responses:
+        "201":
+          description: Record created
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileMachine"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+  /library/gyms/{gym_id}/machines/{id}:
+    parameters:
+      - {"name": "gym_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    patch:
+      operationId: updateMobileTrainingMachine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"machine": {"type": "object", "properties": {"name": {"type": "string"}, "equipment_type": {"type": "string"}, "weight_ratio": {"type": "number"}, "display_unit": {"type": "string"}, "notes": {"type": ["string", "null"]}, "seat_setting": {"type": ["string", "null"]}, "pin_setting": {"type": ["string", "null"]}, "handle_setting": {"type": ["string", "null"]}}}}, "required": ["machine"]}
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileMachine"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+    delete:
+      operationId: deleteMobileTrainingMachine
+      responses:
+        "204":
+          description: Operation completed
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+  /library/gyms/{gym_id}/machines/{id}/availability:
+    parameters:
+      - {"name": "gym_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    patch:
+      operationId: changeMobileTrainingMachineAvailability
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"retired": {"type": "boolean"}}, "required": ["retired"]}
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileMachine"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+  /library/exercises:
+    get:
+      operationId: listMobileLibraryExercises
+      parameters:
+        - {"in": "query", "name": "q", "schema": {"type": "string"}}
+        - {"in": "query", "name": "type", "schema": {"type": "string"}}
+        - {"in": "query", "name": "owned", "schema": {"type": "boolean"}}
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"type": "array", "items": {"$ref": "#/components/schemas/MobileLibraryExercise"}}
+        "401": {"$ref": "#/components/responses/Error"}
+    post:
+      operationId: createMobileLibraryExercise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"exercise": {"type": "object", "properties": {"name": {"type": "string"}, "exercise_type": {"type": "string"}, "has_weight": {"type": "boolean"}, "description": {"type": ["string", "null"]}, "primary_muscle_group": {"type": ["string", "null"]}, "form_cues": {"type": ["string", "null"]}, "strength_lift_key": {"type": ["string", "null"]}}}}, "required": ["exercise"]}
+      responses:
+        "201":
+          description: Record created
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileLibraryExercise"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+  /library/exercises/{id}:
+    parameters:
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    patch:
+      operationId: updateMobileLibraryExercise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"exercise": {"type": "object", "properties": {"name": {"type": "string"}, "exercise_type": {"type": "string"}, "has_weight": {"type": "boolean"}, "description": {"type": ["string", "null"]}, "primary_muscle_group": {"type": ["string", "null"]}, "form_cues": {"type": ["string", "null"]}, "strength_lift_key": {"type": ["string", "null"]}}}}, "required": ["exercise"]}
+      responses:
+        "200":
+          description: Requested data
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MobileLibraryExercise"}
+        "401": {"$ref": "#/components/responses/Error"}
+        "400": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "422": {"$ref": "#/components/responses/Error"}
+    delete:
+      operationId: deleteMobileLibraryExercise
+      parameters:
+        - {"in": "query", "name": "force", "schema": {"type": "boolean"}}
+      responses:
+        "204":
+          description: Operation completed
+        "401": {"$ref": "#/components/responses/Error"}
+        "404": {"$ref": "#/components/responses/Error"}
+        "409": {"$ref": "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    WorkoutId: { name: id, in: path, required: true, schema: { type: integer } }
+    ExerciseId: { name: workout_exercise_id, in: path, required: true, schema: { type: integer } }
+    SetId: { name: set_id, in: path, required: true, schema: { type: integer } }
+  responses:
+    MobileAdministrationOverview:
+      description: Site totals and registration status
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [registrations_enabled, users, workouts, sets, global_exercises]
+            properties:
+              registrations_enabled: { type: boolean }
+              users: { type: integer }
+              workouts: { type: integer }
+              sets: { type: integer }
+              global_exercises: { type: integer }
+    NotificationFeed:
+      description: Up to 50 notifications and the account’s total unread count
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/NotificationFeed" }
+    Error:
+      description: Request rejected
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
+              details: { type: array, items: { type: string } }
+    Credentials:
+      description: New access and refresh credentials returned with Cache-Control no-store
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [access_token, refresh_token]
+            properties:
+              access_token: { type: string }
+              refresh_token: { type: string }
+    Catalog:
+      description: Available entries
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              required: [id, name]
+              properties:
+                id: { type: integer }
+                name: { type: string }
+    Workout:
+      description: Current workout detail
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/WorkoutDetail" }
+  requestBodies:
+    BodyMetric:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [body_metric]
+            properties:
+              body_metric:
+                $ref: "#/components/schemas/BodyMetricEdit"
+  schemas:
+    MobileAdminAccount:
+      type: object
+      required: [id, name, email_address, admin, active]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email_address: { type: string, format: email }
+        admin: { type: boolean }
+        active: { type: boolean }
+    MobileAccountChallenge:
+      type: object
+      required: ["challenge_id"]
+      properties:
+        challenge_id: {"type": "string", "format": "uuid"}
+    MobileAccountDevice:
+      type: object
+      required: ["id", "current", "created_at", "expires_at"]
+      properties:
+        id: {"type": "integer"}
+        current: {"type": "boolean"}
+        created_at: {"type": "string", "format": "date-time"}
+        expires_at: {"type": "string", "format": "date-time"}
+    MobileGym:
+      type: object
+      required: ["id", "name", "default"]
+      properties:
+        id: {"type": "integer"}
+        name: {"type": "string"}
+        location: {"type": ["string", "null"]}
+        notes: {"type": ["string", "null"]}
+        default: {"type": "boolean"}
+    MobileMachine:
+      type: object
+      required: ["id", "name", "equipment_type", "weight_ratio", "display_unit", "notes", "seat_setting", "pin_setting", "handle_setting", "retired"]
+      properties:
+        id: {"type": "integer"}
+        name: {"type": "string"}
+        equipment_type: {"type": "string"}
+        weight_ratio: {"type": "number"}
+        display_unit: {"type": "string"}
+        notes: {"type": ["string", "null"]}
+        seat_setting: {"type": ["string", "null"]}
+        pin_setting: {"type": ["string", "null"]}
+        handle_setting: {"type": ["string", "null"]}
+        retired: {"type": "boolean"}
+    MobileLibraryExercise:
+      type: object
+      required: ["id", "name", "exercise_type", "has_weight", "owned"]
+      properties:
+        id: {"type": "integer"}
+        name: {"type": "string"}
+        exercise_type: {"type": "string"}
+        has_weight: {"type": "boolean"}
+        description: {"type": ["string", "null"]}
+        primary_muscle_group: {"type": ["string", "null"]}
+        form_cues: {"type": ["string", "null"]}
+        strength_lift_key: {"type": ["string", "null"]}
+        owned: {"type": "boolean"}
+    MobileCoachingReview:
+      type: object
+      required: ["id", "status", "created_at", "observations", "recommendations", "exercises"]
+      properties:
+        id: {"type": "integer"}
+        status: {"type": "string"}
+        created_at: {"type": "string", "format": "date-time"}
+        summary: {"type": ["string", "null"]}
+        rating: {"type": ["string", "null"]}
+        confidence: {"type": ["string", "null"]}
+        observations: {"type": "array", "items": {"type": "string"}}
+        recommendations: {"type": "array", "items": {"type": "string"}}
+        exercises: {"type": "array", "items": {"type": "object", "properties": {"exercise": {"type": "string"}, "machine": {"type": ["string", "null"]}, "status": {"type": ["string", "null"]}, "summary": {"type": ["string", "null"]}, "observations": {"type": "array", "items": {"type": "string"}}, "target_weight": {"type": ["number", "null"]}, "unit": {"type": "string"}, "target_sets": {"type": ["integer", "null"]}, "target_reps": {"type": ["array", "null"], "items": {"type": "integer"}}, "instruction": {"type": ["string", "null"]}}, "required": ["exercise", "observations", "unit"]}}
+    AdvancedTrainingAnalytics:
+      type: object
+      required: [density, muscle_volume, strength_curves, lift_ratios, strength_scores]
+      properties:
+        density:
+          type: array
+          items:
+            type: object
+            required: [date, density, volume, duration, gym]
+            properties:
+              date: { type: string, format: date }
+              density: { type: integer }
+              volume: { type: integer }
+              duration: { type: integer }
+              gym: { type: string }
+        muscle_volume:
+          type: object
+          required: [seven_days, thirty_days, labels]
+          properties:
+            seven_days: { type: object, additionalProperties: { type: integer } }
+            thirty_days: { type: object, additionalProperties: { type: integer } }
+            labels: { type: object, additionalProperties: { type: string } }
+        strength_curves:
+          type: array
+          items:
+            type: object
+            required: [exercise_id, machine_id, name, ranges]
+            properties:
+              exercise_id: { type: integer }
+              machine_id: { type: [integer, 'null'] }
+              name: { type: string }
+              ranges: { type: object, additionalProperties: { type: [number, 'null'] } }
+        lift_ratios:
+          type: object
+          required: [labels, values, reason]
+          properties:
+            labels: { type: array, items: { type: string } }
+            values: { type: array, items: { type: [number, 'null'] } }
+            reason: { type: [string, 'null'] }
+        strength_scores:
+          type: object
+          required: [points, reason]
+          properties:
+            points:
+              type: array
+              items:
+                type: object
+                required: [date, wilks, dots]
+                properties:
+                  date: { type: string, format: date }
+                  wilks: { type: number }
+                  dots: { type: number }
+            reason: { type: [string, 'null'] }
+    TrainingDashboard:
+      type: object
+      required: [unit, current_weight, week_comparison, streak, workout_frequency, load_volume, periods, rep_ranges, records, recent_workouts]
+      properties:
+        unit: { type: string, enum: [kg, lbs] }
+        current_weight: { type: [number, 'null'] }
+        advanced: { $ref: "#/components/schemas/AdvancedTrainingAnalytics" }
+        week_comparison:
+          type: object
+          required: [this_week, last_week]
+          properties:
+            this_week: { $ref: "#/components/schemas/TrainingDashboardWeek" }
+            last_week: { $ref: "#/components/schemas/TrainingDashboardWeek" }
+        streak:
+          type: object
+          required: [current, longest, last_workout_days_ago]
+          properties:
+            current: { type: integer }
+            longest: { type: integer }
+            last_workout_days_ago: { type: [integer, 'null'] }
+        workout_frequency:
+          type: array
+          items: { $ref: "#/components/schemas/TrainingDashboardCount" }
+        load_volume:
+          type: array
+          items:
+            type: object
+            required: [label, volume]
+            properties:
+              label: { type: string }
+              volume: { type: integer }
+        periods:
+          type: array
+          items:
+            type: object
+            required: [label, volume, duration_label, range_label]
+            properties:
+              label: { type: string }
+              volume: { type: integer }
+              duration_label: { type: string }
+              range_label: { type: string }
+        rep_ranges:
+          type: array
+          items: { $ref: "#/components/schemas/TrainingDashboardCount" }
+        records:
+          type: array
+          maxItems: 12
+          items:
+            type: object
+            required: [context, date, type, weight, reps, set_load_volume]
+            properties:
+              context: { type: string }
+              date: { type: string, format: date }
+              type: { enum: [weight, volume] }
+              weight: { type: number }
+              reps: { type: integer }
+              set_load_volume: { type: integer }
+        recent_workouts:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/WorkoutSummary" }
+    TrainingDashboardWeek:
+      type: object
+      required: [volume, workouts, sets, range_label]
+      properties:
+        volume: { type: integer }
+        workouts: { type: integer }
+        sets: { type: integer }
+        range_label: { type: string }
+    TrainingDashboardCount:
+      type: object
+      required: [label, count]
+      properties:
+        label: { type: string }
+        count: { type: integer }
+    ProgressPhotoCategory:
+      type: string
+      enum: [front, back, side_left, side_right, other]
+    ProgressPhoto:
+      type: object
+      required: [id, taken_at, category, notes]
+      properties:
+        id: { type: integer }
+        taken_at: { type: string, format: date-time }
+        category: { type: [string, 'null'] }
+        notes: { type: [string, 'null'] }
+    ProgressPhotoPage:
+      type: object
+      required: [photos, next_before_id]
+      properties:
+        photos:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/ProgressPhoto" }
+        next_before_id: { type: [integer, 'null'] }
+    ProgressPhotoImage:
+      type: object
+      required: [image_base64]
+      properties:
+        image_base64: { type: string, contentEncoding: base64, maxLength: 3333336 }
+    BodyMetricsFeed:
+      type: object
+      required: [unit, entries]
+      properties:
+        unit: { enum: [kg, lbs] }
+        entries:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/BodyMetricEntry" }
+    BodyMetricEntry:
+      type: object
+      required: [id, measured_at, notes, weight, chest_cm, waist_cm, hips_cm, left_arm_cm, right_arm_cm, left_leg_cm, right_leg_cm]
+      properties:
+        id: { type: integer }
+        measured_at: { type: string, format: date-time }
+        notes: { type: [string, 'null'] }
+        weight: { type: [number, 'null'] }
+        chest_cm: { type: [number, 'null'] }
+        waist_cm: { type: [number, 'null'] }
+        hips_cm: { type: [number, 'null'] }
+        left_arm_cm: { type: [number, 'null'] }
+        right_arm_cm: { type: [number, 'null'] }
+        left_leg_cm: { type: [number, 'null'] }
+        right_leg_cm: { type: [number, 'null'] }
+    BodyMetricEdit:
+      type: object
+      required: [measured_at]
+      properties:
+        measured_at: { type: string, format: date-time }
+        notes: { type: [string, 'null'] }
+        weight:
+          type: [number, 'null']
+          description: Send null to clear the weight or omit to preserve it on update
+        weight_unit:
+          enum: [kg, lbs]
+          description: Required when sending a numeric weight
+        chest_cm: { type: [number, 'null'] }
+        waist_cm: { type: [number, 'null'] }
+        hips_cm: { type: [number, 'null'] }
+        left_arm_cm: { type: [number, 'null'] }
+        right_arm_cm: { type: [number, 'null'] }
+        left_leg_cm: { type: [number, 'null'] }
+        right_leg_cm: { type: [number, 'null'] }
+    AccountPreferences:
+      type: "object"
+      required: ["name","preferred_unit","default_rest_seconds","default_gym_id","weekly_summary_email","strength_scoring_sex","notify_ai_analysis_push"]
+      properties:
+        name: {"type":"string"}
+        preferred_unit:
+          enum: ["kg","lbs"]
+        default_rest_seconds:
+          type: "integer"
+          minimum: 30
+          maximum: 300
+        default_gym_id:
+          type: ["integer","null"]
+        weekly_summary_email: {"type":"boolean"}
+        strength_scoring_sex:
+          enum: [null,"male","female"]
+        notify_ai_analysis_push: {"type":"boolean"}
+    TemplateSummary:
+      type: "object"
+      required: ["id","name","description","pinned"]
+      properties:
+        id: {"type":"integer","minimum":1}
+        name: {"type":"string"}
+        description:
+          type: ["string","null"]
+        pinned: {"type":"boolean"}
+    TemplateDetail:
+      allOf:
+        -
+          $ref: "#/components/schemas/TemplateSummary"
+        -
+          type: "object"
+          required: ["blocks","archived_exercises"]
+          properties:
+            blocks:
+              type: "array"
+              items:
+                type: "object"
+                required: ["id","rest_seconds","exercises"]
+                properties:
+                  id: {"type":"integer","minimum":1}
+                  rest_seconds:
+                    type: ["integer","null"]
+                  exercises:
+                    type: "array"
+                    items: {"$ref":"#/components/schemas/TemplateExercise"}
+            archived_exercises:
+              type: "array"
+              items: {"$ref":"#/components/schemas/TemplateExercise"}
+    TemplateExercise:
+      type: "object"
+      required: ["id","exercise_id","name","machine_id","machine","target_sets","target_reps","target_weight_kg","persistent_notes"]
+      properties:
+        id: {"type":"integer","minimum":1}
+        exercise_id: {"type":"integer","minimum":1}
+        name: {"type":"string"}
+        machine_id:
+          type: ["integer","null"]
+        machine:
+          type: ["string","null"]
+        target_sets:
+          type: ["integer","null"]
+        target_reps:
+          type: ["integer","null"]
+        target_weight_kg:
+          type: ["number","null"]
+        persistent_notes:
+          type: ["string","null"]
+    TemplateInput:
+      type: "object"
+      properties:
+        name: {"type":"string"}
+        description:
+          type: ["string","null"]
+        pinned: {"type":"boolean"}
+    TemplateExerciseInput:
+      type: "object"
+      properties:
+        exercise_id: {"type":"integer","minimum":1}
+        machine_id:
+          type: ["integer","null"]
+        block_id:
+          type: ["integer","null"]
+        target_sets:
+          type: ["integer","null"]
+        target_reps:
+          type: ["integer","null"]
+        target_weight_kg:
+          type: ["number","null"]
+        persistent_notes:
+          type: ["string","null"]
+    TrainingProgram:
+      type: "object"
+      required: ["id","name","description","weeks_count"]
+      properties:
+        id: {"type":"integer","minimum":1}
+        name: {"type":"string"}
+        description:
+          type: ["string","null"]
+        weeks_count: {"type":"integer","minimum":1}
+    TrainingProgramDetail:
+      allOf:
+        -
+          $ref: "#/components/schemas/TrainingProgram"
+        -
+          type: "object"
+          required: ["sessions","cycles"]
+          properties:
+            sessions:
+              type: "array"
+              items: {"$ref":"#/components/schemas/TrainingSession"}
+            cycles:
+              type: "array"
+              items:
+                type: "object"
+                required: ["id","starts_on","ends_on","status","completion_rate","adherence_score"]
+                properties:
+                  id: {"type":"integer","minimum":1}
+                  starts_on: {"type":"string","format":"date"}
+                  ends_on: {"type":"string","format":"date"}
+                  status: {"type":"string"}
+                  completion_rate: {"type":"integer"}
+                  adherence_score:
+                    type: ["integer","null"]
+    TrainingSession:
+      type: "object"
+      required: ["id","name","display_name","notes","week_number","weekday","workout_template_id","template_name","volume_percent","intensity_percent"]
+      properties:
+        id: {"type":"integer","minimum":1}
+        name:
+          type: ["string","null"]
+        display_name: {"type":"string"}
+        notes:
+          type: ["string","null"]
+        week_number: {"type":"integer","minimum":1}
+        weekday:
+          type: "integer"
+          minimum: 1
+          maximum: 7
+        workout_template_id: {"type":"integer","minimum":1}
+        template_name: {"type":"string"}
+        volume_percent: {"type":"number"}
+        intensity_percent: {"type":"number"}
+    ProgramInput:
+      type: "object"
+      properties:
+        name: {"type":"string"}
+        description:
+          type: ["string","null"]
+        weeks_count: {"type":"integer","minimum":1}
+    ProgramSessionInput:
+      type: "object"
+      properties:
+        workout_template_id: {"type":"integer","minimum":1}
+        name:
+          type: ["string","null"]
+        notes:
+          type: ["string","null"]
+        week_number: {"type":"integer","minimum":1}
+        weekday: {"type":"integer","minimum":1}
+        volume_percent: {"type":"number"}
+        intensity_percent: {"type":"number"}
+    SessionExecutionInput:
+      type: "object"
+      properties:
+        gym_id:
+          type: ["integer","null"]
+        volume_percent:
+          type: ["number","null"]
+        intensity_percent:
+          type: ["number","null"]
+        adjustment_reason:
+          type: ["string","null"]
+        adjustment_notes:
+          type: ["string","null"]
+        skip_reason:
+          type: ["string","null"]
+        skip_notes:
+          type: ["string","null"]
+    TodaysTraining:
+      type: "object"
+      required: ["date","program_name","sessions"]
+      properties:
+        date: {"type":"string","format":"date"}
+        program_name:
+          type: ["string","null"]
+        sessions:
+          type: "array"
+          items:
+            allOf:
+              -
+                $ref: "#/components/schemas/TrainingSession"
+              -
+                type: "object"
+                required: ["status","workout_id","adherence_score","skip_reason","prescription"]
+                properties:
+                  status: {"type":"string"}
+                  workout_id:
+                    type: ["integer","null"]
+                  adherence_score:
+                    type: ["integer","null"]
+                  skip_reason:
+                    type: ["string","null"]
+                  prescription:
+                    type: "array"
+                    items:
+                      type: "object"
+                      required: ["template_exercise_id","exercise_name","machine_name","target_sets","target_reps","target_weight_kg","notes"]
+                      properties:
+                        template_exercise_id: {"type":"integer","minimum":1}
+                        exercise_name: {"type":"string"}
+                        machine_name:
+                          type: ["string","null"]
+                        target_sets: {"type":"integer"}
+                        target_reps:
+                          type: ["integer","null"]
+                        target_weight_kg: {"type":"number"}
+                        notes:
+                          type: ["string","null"]
+    WorkoutLoggingContext:
+      type: "object"
+      required: ["exercise_id","machine_id","unit","weight_ratio"]
+      properties:
+        exercise_id: {"type":"integer","minimum":1}
+        machine_id:
+          type: ["integer","null"]
+        unit:
+          enum: ["kg","lbs"]
+        weight_ratio: {"type":"number"}
+    NotificationFeed:
+      type: object
+      required: [unread_count, notifications]
+      properties:
+        unread_count: { type: integer, minimum: 0 }
+        notifications:
+          type: array
+          items:
+            type: object
+            required: [id, title, message, kind, read, created_at]
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              message: { type: string }
+              kind: { type: string }
+              read: { type: boolean }
+              created_at: { type: string, format: date-time }
+              workout_id: { type: [integer, 'null'] }
+              analysis_id: { type: [integer, 'null'] }
+    WorkoutSummary:
+      type: object
+      required: [id, gym, started_at, finished_at]
+      properties:
+        id: { type: integer }
+        gym: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+    WorkoutDetail:
+      allOf:
+        - { $ref: "#/components/schemas/WorkoutSummary" }
+        - type: object
+          required: [blocks]
+          properties:
+            notes: { type: [string, 'null'] }
+            can_continue: { type: boolean }
+            program_session:
+              type: [object, 'null']
+              required: [name, program, scheduled_on, adherence_score]
+              properties:
+                name: { type: string }
+                program: { type: string }
+                scheduled_on: { type: string, format: date }
+                adherence_score: { type: [integer, 'null'] }
+            blocks:
+              type: array
+              items:
+                type: object
+                required: [id, exercises]
+                properties:
+                  id: { type: integer }
+                  rest_seconds: { type: integer, minimum: 1 }
+                  exercises:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkoutExercise" }
+    WorkoutExercise:
+      type: object
+      required: [id, name, exercise_type, has_weight, machine, unit, sets]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        exercise_type: { enum: [reps, time, distance] }
+        has_weight: { type: boolean }
+        machine: { type: [string, "null"] }
+        unit: { enum: [kg, lbs] }
+        session_notes: { type: [string, "null"] }
+        persistent_notes: { type: [string, "null"] }
+        equipment_setup: { type: [string, "null"] }
+        plate_loaded: { type: boolean }
+        prescription:
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [sets, reps, weight]
+              properties:
+                sets: { type: integer }
+                reps: { type: [integer, "null"] }
+                weight: { type: [number, "null"] }
+        logging_context: { $ref: "#/components/schemas/WorkoutLoggingContext" }
+        sets:
+          type: array
+          items: { $ref: "#/components/schemas/LoggedSet" }
+    ExerciseSessionContext:
+      type: object
+      required: [previous_sets, previous_date, earlier_in_workout, current_volume, previous_max_volume, volume_unit, estimated_max, record_ids]
+      properties:
+        previous_sets:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/LoggedSet" }
+        previous_date: { type: [string, "null"], format: date-time }
+        earlier_in_workout: { type: boolean }
+        current_volume: { type: number }
+        previous_max_volume: { type: number }
+        volume_unit: { enum: [kg, lbs] }
+        estimated_max: { type: [number, "null"] }
+        record_ids:
+          type: array
+          items: { type: integer }
+    SetTrackingDetails:
+      type: object
+      description: Complete advanced fields when supplied. Omit details to retain the current advanced fields on update.
+      properties:
+        rpe: { type: [number, "null"], minimum: 1, maximum: 10 }
+        rir: { type: [integer, "null"], minimum: 0, maximum: 10 }
+        set_type: { enum: [normal, drop_set, rest_pause, cluster, myo_rep, backoff] }
+        partial_reps: { type: [integer, "null"], minimum: 1 }
+        pain_note: { type: [string, "null"], maxLength: 255 }
+        tempo_eccentric: { type: [integer, "null"], minimum: 0, maximum: 30 }
+        tempo_pause_bottom: { type: [integer, "null"], minimum: 0, maximum: 30 }
+        tempo_concentric: { type: [integer, "null"], minimum: 0, maximum: 30 }
+        tempo_pause_top: { type: [integer, "null"], minimum: 0, maximum: 30 }
+        band_tension_kg: { type: [number, "null"], exclusiveMinimum: 0 }
+        chain_weight_kg: { type: [number, "null"], exclusiveMinimum: 0 }
+        is_amrap: { type: boolean }
+        belt: { type: boolean }
+        knee_sleeves: { type: boolean }
+        wrist_wraps: { type: boolean }
+        straps: { type: boolean }
+        is_failed: { type: boolean }
+        spotter_assisted: { type: boolean }
+        pain_flag: { type: boolean }
+        is_bfr: { type: boolean }
+    LoggedSet:
+      type: object
+      required: [id, weight, reps, seconds, meters, is_warmup]
+      properties:
+        id: { type: integer }
+        weight: { type: [number, "null"] }
+        reps: { type: [integer, "null"] }
+        seconds: { type: [integer, "null"] }
+        meters: { type: [number, "null"] }
+        is_warmup: { type: boolean }
+        details: { $ref: "#/components/schemas/SetTrackingDetails" }
+    SetInput:
+      type: object
+      properties:
+        weight_value: { type: [number, "null"], minimum: 0 }
+        reps: { type: integer, minimum: 1 }
+        duration_seconds: { type: integer, minimum: 1 }
+        distance_meters: { type: number, exclusiveMinimum: 0 }
+        is_warmup: { type: boolean }
+        details: { $ref: "#/components/schemas/SetTrackingDetails" }

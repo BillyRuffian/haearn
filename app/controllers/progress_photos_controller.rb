@@ -3,7 +3,7 @@
 # Manages progress photos for physique tracking
 # Supports photo upload with camera capture, date overlay, and category organization
 class ProgressPhotosController < ApplicationController
-  before_action :set_progress_photo, only: %i[show destroy]
+  before_action :set_progress_photo, only: %i[show image destroy]
 
   # GET /progress_photos
   # Gallery view with category filters and timeline
@@ -32,6 +32,16 @@ class ProgressPhotosController < ApplicationController
   # GET /progress_photos/:id
   # Full-screen photo view with date overlay
   def show
+  end
+
+  def image
+    response.headers['Cache-Control'] = 'no-store'
+    bytes = ProgressPhotoImage.for_display(@progress_photo, thumbnail: params[:size] == 'thumbnail')
+    return head :not_found unless bytes
+
+    send_data bytes, type: 'image/jpeg', disposition: 'inline'
+  rescue ProgressPhotoImage::InvalidImage, ActiveStorage::FileNotFoundError
+    head :not_found
   end
 
   # POST /progress_photos

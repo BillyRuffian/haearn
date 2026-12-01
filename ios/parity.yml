@@ -1,0 +1,69 @@
+features:
+  accounts:
+    status: partial
+    evidence: Native email-code sign-in, registration and recovery, account preferences, password and email changes, iOS device revocation and protected export sharing.
+    review: Account changes revoke mobile credentials and pending codes. Registration respects the website’s registration switch.
+    web_controllers: [sessions, passwords, registrations, settings]
+    paths: ['app/models/{user,session,site_setting}.rb', 'app/controllers/concerns/{authentication,human_verification}.rb', 'app/services/turnstile_*.rb', 'app/mailers/*']
+  workouts:
+    status: partial
+    evidence: Native workout summary with individual set recaps and whole-exercise management. Focused exercise detail with swipe actions and equipment selection, supersets, exact-equipment history, warm-up generation, load assistance and advanced set recording. Native notes, sharing, repeat, resume, delete, and paginated workout history with calendar filtering. The summary supports changing the gym and reordering exercise blocks while a workout is active.
+    review: Repeat, resume and save as template use shared Rails rules.
+    web_controllers: [workouts, workout_exercises, exercise_sets]
+    paths: ['app/models/{workout,workout_block,workout_exercise,exercise_set}.rb', 'app/services/{workout_exercise_*,workout_share_text,workout_set_history,warmup_generator,exercise_set_*,weight_converter,training_session_*}.rb']
+  catalog:
+    status: partial
+    evidence: Native gym, equipment and exercise libraries support adding, editing and retiring equipment and choosing a default gym. Equipment photos and standalone exercise performance views remain open.
+    review: Global exercises are read-only from the member library. Owners can edit their own records.
+    web_controllers: [gyms, machines, exercises]
+    paths: ['app/models/{gym,machine,exercise}.rb']
+  programs:
+    status: partial
+    evidence: Native template editing, reordering, archive and exercise restore, program schedules and cycles, and Today’s Session with adjustments and skip or restore. Saving a template from a workout and showing completed-workout adherence are available. The full cycle history and adherence dashboard remain open.
+    review: Template creation and adherence use the same Rails records and calculations.
+    web_controllers: [workout_templates, template_exercises, template_blocks, training_programs, program_sessions, todays_sessions]
+    paths: ['app/models/{workout_template,template_*,training_program,program_*}.rb', 'app/services/{workout_template_*,program_*,todays_prescription,planning_payload}.rb']
+  progress:
+    status: partial
+    evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals, recent records and workout history. Native body metrics and progress photos. Native strength curves, strength scores, muscle load and density use the website calculations. Camera capture is implemented and awaits signed-device verification. Some website analytics views remain open.
+    review: The mobile dashboard tests confirm the shared calculations and unit conversion.
+    web_controllers: [dashboard, body_metrics, progress_photos]
+    paths: ['app/models/{body_metric,progress_photo}.rb', 'app/services/{*analytics*,dashboard_page_data_builder,pr_calculator,progress_photo_image}.rb']
+  coaching:
+    status: partial
+    evidence: Native completed-workout coaching supports requests, review history, equipment-specific recommendations and versioned notification links. Automatic foreground refresh and live delivery verification remain open.
+    web_controllers: [workout_analyses]
+    paths: ['app/{services,models}/ai/**', 'app/jobs/*workout_analysis*.rb', 'app/models/{workout_analysis,weekly_training_review}.rb']
+  notifications:
+    status: partial
+    evidence: Native notification center with read state and local rest timer alerts. Workout review links open the exact analysis. The app icon badge reconciles on foreground, read and sign-out. APNs and server rest alerts remain open.
+    web_controllers: [notifications, push_subscriptions]
+    paths: ['app/models/{notification,app_presence,push_subscription}.rb', 'app/services/*notif*.rb', 'app/jobs/*notif*.rb', 'app/javascript/controllers/{app_notifications,notifications_center,notification_permission,rest_timer,sticky_timer}_controller.js']
+  administration:
+    status: partial
+    evidence: Native site overview, account search, audit history, and password-protected, audited changes to registration and account status or roles. Exercise moderation, cost reporting and impersonation remain open.
+    review: The server independently checks administrator role, live credentials and the current password before making audited changes.
+    web_controllers: [admin/*]
+    paths: ['app/{controllers,views}/admin/**', 'app/policies/**', 'app/models/admin_audit_log.rb']
+  web_platform:
+    status: partial
+    evidence: Native account-bound offline set logging and queued workout completion. Broader conflict recovery remains open. The install manifest, service worker and Web Push are browser interfaces.
+    web_controllers: [rails/pwa, rails/health, active_storage/*, action_mailbox/*, rails/conductor/*, turbo/native/*]
+    paths: ['app/views/pwa/**', 'app/javascript/controllers/{offline*,install_prompt}_controller.js']
+  shared:
+    status: partial
+    evidence: The native API and web app share Rails domain rules. Unmapped web changes require a shared compatibility review.
+    web_controllers: []
+    paths: ['config/routes.rb', 'config/initializers/**', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
+    review: Workout sharing uses the same formatter in Rails HTML and the native API.
+required_ios_tests:
+  - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
+  - MobileAPITests/testPathCannotEscapeTheVersionedAPI()
+  - MobileAPITests/testSearchUsesAQueryValue()
+  - MobileAPITests/testExplicitEmptyWeightCanClearASet()
+  - MobileAPITests/testRestTimerUsesAnAbsoluteDeadline()
+  - MobileAPITests/testWorkoutActivitySummarizesWorkingSetsAndRest()
+  - MobileAPITests/testOfflineStoreRequiresMatchingCredentialsAndCanDiscardQueuedData()
+  - WorkoutFlowTests/testNativeSignInRejectsIncorrectCodeAndRestoresSession()
+  - WorkoutFlowTests/testNativeWorkoutCanLogASetAndFinish()
+  - WorkoutFlowTests/testNativePlanningCreatesATemplateAndProgram()

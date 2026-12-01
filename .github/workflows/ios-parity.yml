@@ -1,0 +1,62 @@
+name: iOS parity
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  api-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      - name: Install Rails runtime dependencies
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips-tools
+      - name: Verify mobile contract and tracked web routes
+        env:
+          RAILS_ENV: test
+          SKIP_CSS_BUILD: "1"
+        run: |
+          bin/rails db:prepare
+          bin/rails test test/integration/mobile_api_test.rb test/integration/mobile_planning_test.rb test/integration/mobile_body_metrics_test.rb test/integration/mobile_dashboard_test.rb test/integration/mobile_workout_sets_test.rb test/integration/mobile_progress_photos_test.rb test/integration/mobile_extended_workflows_test.rb test/integration/ios_parity_test.rb
+      - name: Require compatibility and parity review
+        if: github.event_name == 'pull_request'
+        env:
+          PARITY_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$PARITY_BASE:ios/parity.yml" && git cat-file -e "$PARITY_BASE:ios/openapi.yml"; then
+            ruby bin/check_ios_parity "$PARITY_BASE"
+          else
+            echo "Initial checked-in parity inventory and API contract."
+          fi
+
+  native-simulator:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      - name: Install Rails runtime dependencies
+        run: brew install vips
+      - name: Test on an iPhone simulator
+        run: bash ios/TestSupport/run_ci.sh "$RUNNER_TEMP/ios-tests.xcresult"
+      - name: Save Xcode results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-tests
+          path: ${{ runner.temp }}/ios-tests.xcresult
+          if-no-files-found: ignore

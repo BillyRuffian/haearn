@@ -114,6 +114,46 @@ class Workout < ApplicationRecord
     end
   end
 
+  def repeat_for_owner!
+    user.with_lock do
+      user.active_workout || user.workouts.create!(gym: gym, started_at: Time.current).tap do |copy|
+        workout_blocks.includes(:workout_exercises).each do |block|
+          copy_block = copy.workout_blocks.create!(position: block.position, rest_seconds: block.rest_seconds)
+          block.workout_exercises.each do |entry|
+            copy_block.workout_exercises.create!(entry.slice(:exercise_id, :machine_id, :position, :persistent_notes))
+          end
+        end
+      end
+    end
+  end
+
+  def continue_for_owner!
+    user.with_lock do
+      with_lock do
+        next :too_old unless can_continue?
+        next :active_workout if user.active_workout
+
+        update!(finished_at: nil)
+        program_session_execution&.update!(status: 'in_progress', completed_at: nil)
+        :continued
+      end
+    end
+  rescue ActiveRecord::RecordNotUnique
+    :active_workout
+  end
+
+  def reorder_blocks!(ids)
+    with_lock do
+      next :workout_finished unless in_progress?
+
+      blocks = workout_blocks.index_by(&:id)
+      next :order_changed unless ids.size == blocks.size && ids.to_set == blocks.keys.to_set
+
+      ids.each_with_index { |block_id, index| blocks.fetch(block_id).update!(position: index + 1) }
+      :reordered
+    end
+  end
+
   private
 
   def request_workout_coaching

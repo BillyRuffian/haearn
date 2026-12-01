@@ -1,0 +1,37 @@
+# Haearn for iOS
+
+Haearn uses native SwiftUI screens and communicates with Rails over the [versioned JSON API](openapi.yml). The app and API in this repository are the same revision. Normal Debug and Release builds use `https://www.haearn.com/api/v1/` and require the API and its database migration to be deployed.
+
+## Review on a simulator
+
+Use a disposable copy of the repository and install its Ruby dependencies and libvips. From that copy, start the loopback-only Rails fixture on port 38471:
+
+```sh
+fixture_root="$(mktemp -d)"
+export HAEARN_IOS_FIXTURE_ROOT="$fixture_root"
+export DATABASE_URL="sqlite3:$fixture_root/haearn.sqlite3"
+export RAILS_ENV=test
+bin/rails db:prepare db:fixtures:load
+bundle exec puma -b tcp://127.0.0.1:38471 ios/TestSupport/rails_fixture.ru
+```
+
+Open `ios/Haearn.xcodeproj` and select the shared **Haearn Fixture** scheme. Run on an iPhone simulator and sign in with the seeded account `system@example.com`, fixture password `password`, and fixture code `31415926`. The fixture uses a separate bundle identifier and its own Keychain items. Its deterministic code exists only in the loopback test server.
+
+## Run the tests
+
+Use a fresh fixture database for each UI test run. The workout test finishes the seeded active workout.
+
+```sh
+bin/rails test test/integration/mobile_api_test.rb
+xcodebuild -project ios/Haearn.xcodeproj -scheme Haearn \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- test
+```
+
+Leave simulator signing enabled so the UI suite can exercise the real Keychain. See the [feature-parity plan](../docs/ios-feature-parity.md) for the remaining native workflows and release criteria.
+
+## Run the CI checks locally
+
+Run `bash ios/TestSupport/run_ci.sh` from a disposable checkout to seed a new Rails database, run the simulator suite, and check that every required test passed. If the manual fixture is already running, use `HAEARN_FIXTURE_PORT=38472` to select a separate loopback port. Set `HAEARN_SIMULATOR_ID` to select a specific installed iPhone simulator. The script stops its own Rails process when the run ends.
+
+The [feature inventory](parity.yml) lists current coverage. For a web change, record its impact in the relevant feature entry. Update the [route snapshot](web_routes.txt) if website routes change. The API compatibility check compares the OpenAPI contract with the pull request base.

@@ -1,0 +1,65 @@
+require 'test_helper'
+require 'tmpdir'
+load Rails.root.join('bin/check_ios_parity')
+
+class IOSParityTest < ActionDispatch::IntegrationTest
+  test 'every web route is tracked and has a parity inventory owner' do
+    root = Rails.root.join('ios')
+    features = YAML.safe_load_file(root.join('parity.yml')).fetch('features')
+    controllers = features.values.flat_map { |feature| feature.fetch('web_controllers') }
+    routes = Rails.application.routes.routes.filter_map do |route|
+      controller = route.defaults[:controller]
+      next if controller.nil? || controller.start_with?('api/v1/')
+
+      assert controllers.any? { |pattern| File.fnmatch?(pattern, controller) },
+        "Add #{controller} to the iOS parity inventory."
+      [ route.verb, route.path.spec.to_s, "#{controller}##{route.defaults[:action]}" ].join(' ')
+    end
+    assert_equal root.join('web_routes.txt').read.lines(chomp: true), routes.uniq.sort,
+      'Review changed website routes and update ios/web_routes.txt and ios/parity.yml.'
+  end
+
+  test 'web changes require review and established API responses cannot be removed' do
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'ios'))
+      FileUtils.mkdir_p(File.join(root, 'app/controllers'))
+      FileUtils.cp(Rails.root.join('ios/parity.yml'), File.join(root, 'ios/parity.yml'))
+      FileUtils.cp(Rails.root.join('ios/openapi.yml'), File.join(root, 'ios/openapi.yml'))
+      git(root, 'init', '--quiet')
+      git(root, 'add', '.')
+      git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Baseline')
+      base = git(root, 'rev-parse', 'HEAD').strip
+
+      File.write(File.join(root, 'app/controllers/workouts_controller.rb'), "# changed\n")
+      git(root, 'add', '.')
+      git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Web change')
+      check = IOSParityCheck.new(root, base)
+      assert_includes check.review_errors.join, 'for workouts'
+      assert_empty check.compatibility_errors
+
+      manifest_path = File.join(root, 'ios/parity.yml')
+      manifest = YAML.safe_load_file(manifest_path)
+      manifest.fetch('features').fetch('workouts')['review'] = 'Confirmed both clients share the same behavior.'
+      File.write(manifest_path, YAML.dump(manifest))
+      assert_empty check.review_errors
+
+      contract_path = File.join(root, 'ios/openapi.yml')
+      contract = YAML.safe_load_file(contract_path)
+      contract.fetch('components').fetch('schemas').fetch('WorkoutSummary').fetch('properties')['new_label'] = { 'type' => 'string' }
+      File.write(contract_path, YAML.dump(contract))
+      assert_empty check.compatibility_errors
+
+      contract.fetch('paths').fetch('/workouts').fetch('get').fetch('responses').delete('200')
+      File.write(contract_path, YAML.dump(contract))
+      assert_includes check.compatibility_errors.join, 'Removed API contract entry'
+    end
+  end
+
+  private
+
+  def git(root, *arguments)
+    output, status = Open3.capture2e('git', *arguments, chdir: root)
+    assert status.success?, output
+    output
+  end
+end

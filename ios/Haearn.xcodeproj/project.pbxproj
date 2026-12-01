@@ -1,0 +1,864 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		000000000000000000000007 /* project */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = 000000000000000000000001;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 000000000000000000000002;
+			productRefGroup = 000000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				000000000000000000000004,
+				000000000000000000000005,
+				000000000000000000000006,
+				00000000000000000000AC01,
+			);
+		};
+		000000000000000000000002 /* root */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000008,
+				000000000000000000000009,
+				00000000000000000000000A,
+				00000000000000000000AC02,
+				000000000000000000000003,
+			);
+			sourceTree = "<group>";
+		};
+		000000000000000000000003 /* products */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000000B,
+				00000000000000000000000C,
+				00000000000000000000000D,
+				00000000000000000000AC03,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		000000000000000000000008 /* group.Haearn */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000000E,
+				00000000000000000000000F,
+				000000000000000000000010,
+				00000000000000000000AA01,
+				00000000000000000000AC04,
+				00000000000000000000AC05,
+				00000000000000000000AC21,
+				00000000000000000000AC23,
+				00000000000000000000AC25,
+				00000000000000000000AD07,
+				00000000000000000000AD05,
+				00000000000000000000AD03,
+				00000000000000000000AD01,
+				00000000000000000000AA02,
+				00000000000000000000AA05,
+				00000000000000000000AB05,
+				00000000000000000000AB03,
+				00000000000000000000AB07,
+				00000000000000000000AB09,
+				00000000000000000000AB01,
+				000000000000000000000011,
+				000000000000000000000012,
+				000000000000000000000013,
+			);
+			path = Haearn;
+			sourceTree = "<group>";
+		};
+		00000000000000000000000E /* file.HaearnApp.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = HaearnApp.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000014 /* build.HaearnApp.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000000E;
+		};
+		00000000000000000000000F /* file.NativeScreens.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = NativeScreens.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000015 /* build.NativeScreens.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000000F;
+		};
+		000000000000000000000010 /* file.MobileAPI.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MobileAPI.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000016 /* build.MobileAPI.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000010;
+		};
+		00000000000000000000AA01 /* RestTimer.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RestTimer.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AA02 /* NotificationsScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = NotificationsScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AA03 /* build.RestTimer.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AA01;
+		};
+		00000000000000000000AA04 /* build.NotificationsScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AA02;
+		};
+		00000000000000000000AB01 /* PlanningTypes.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PlanningTypes.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AB02 /* build.PlanningTypes.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AB01;
+		};
+		00000000000000000000AB03 /* PlanningScreens.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PlanningScreens.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AB04 /* build.PlanningScreens.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AB03;
+		};
+		00000000000000000000AB07 /* BodyMetricsScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BodyMetricsScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AB08 /* build.BodyMetricsScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AB07;
+		};
+		00000000000000000000AB09 /* ProgressPhotosScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ProgressPhotosScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AB10 /* build.ProgressPhotosScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AB09;
+		};
+		00000000000000000000AB05 /* ProgramScreens.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ProgramScreens.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AB06 /* build.ProgramScreens.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AB05;
+		};
+		00000000000000000000AA05 /* OfflineWorkouts.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = OfflineWorkouts.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AA06 /* build.OfflineWorkouts.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AA05;
+		};
+		000000000000000000000011 /* file.Assets.xcassets */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			path = Assets.xcassets;
+			sourceTree = "<group>";
+		};
+		000000000000000000000017 /* build.Assets.xcassets */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000011;
+		};
+		000000000000000000000012 /* file.Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		000000000000000000000013 /* file.Info-Fixture.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = "Info-Fixture.plist";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000B /* product.Haearn */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Haearn.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000018 /* Sources.Haearn */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000014,
+				000000000000000000000015,
+				000000000000000000000016,
+				00000000000000000000AA03,
+				00000000000000000000AC06,
+				00000000000000000000AC07,
+				00000000000000000000AC22,
+				00000000000000000000AC24,
+				00000000000000000000AC26,
+				00000000000000000000AD08,
+				00000000000000000000AD06,
+				00000000000000000000AD04,
+				00000000000000000000AD02,
+				00000000000000000000AA04,
+				00000000000000000000AA06,
+				00000000000000000000AB06,
+				00000000000000000000AB04,
+				00000000000000000000AB08,
+				00000000000000000000AB10,
+				00000000000000000000AB02,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000019 /* Frameworks.Haearn */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000001A /* Resources.Haearn */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000017,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000004 /* Haearn */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000001B;
+			buildPhases = (
+				000000000000000000000018,
+				000000000000000000000019,
+				00000000000000000000001A,
+				00000000000000000000AC08,
+			);
+			buildRules = ();
+			dependencies = (00000000000000000000AC09);
+			name = Haearn;
+			productName = Haearn;
+			productReference = 00000000000000000000000B;
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000009 /* group.HaearnTests */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000001C,
+			);
+			path = HaearnTests;
+			sourceTree = "<group>";
+		};
+		00000000000000000000001C /* file.MobileAPITests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MobileAPITests.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000001D /* build.MobileAPITests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000001C;
+		};
+		00000000000000000000000C /* product.HaearnTests */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = HaearnTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		00000000000000000000001E /* Sources.HaearnTests */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				00000000000000000000001D,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000001F /* Frameworks.HaearnTests */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000020 /* Resources.HaearnTests */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000021 /* proxy.HaearnTests */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000007;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000004;
+			remoteInfo = Haearn;
+		};
+		000000000000000000000022 /* dep.HaearnTests */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000004;
+			targetProxy = 000000000000000000000021;
+		};
+		000000000000000000000005 /* HaearnTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000023;
+			buildPhases = (
+				00000000000000000000001E,
+				00000000000000000000001F,
+				000000000000000000000020,
+			);
+			buildRules = ();
+			dependencies = (
+				000000000000000000000022,
+			);
+			name = HaearnTests;
+			productName = HaearnTests;
+			productReference = 00000000000000000000000C;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		00000000000000000000000A /* group.HaearnUITests */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000024,
+			);
+			path = HaearnUITests;
+			sourceTree = "<group>";
+		};
+		000000000000000000000024 /* file.WorkoutFlowTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = WorkoutFlowTests.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000025 /* build.WorkoutFlowTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000024;
+		};
+		00000000000000000000000D /* product.HaearnUITests */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = HaearnUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000026 /* Sources.HaearnUITests */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000025,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000027 /* Frameworks.HaearnUITests */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000028 /* Resources.HaearnUITests */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000029 /* proxy.HaearnUITests */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000007;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000004;
+			remoteInfo = Haearn;
+		};
+		00000000000000000000002A /* dep.HaearnUITests */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000004;
+			targetProxy = 000000000000000000000029;
+		};
+		000000000000000000000006 /* HaearnUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000002B;
+			buildPhases = (
+				000000000000000000000026,
+				000000000000000000000027,
+				000000000000000000000028,
+			);
+			buildRules = ();
+			dependencies = (
+				00000000000000000000002A,
+			);
+			name = HaearnUITests;
+			productName = HaearnUITests;
+			productReference = 00000000000000000000000D;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		000000000000000000000001 /* config.project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00000000000000000000002C,
+				00000000000000000000002D,
+				00000000000000000000002E,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		00000000000000000000002C /* project.Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ENABLE_TESTABILITY = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				CLANG_ENABLE_MODULES = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Debug;
+		};
+		00000000000000000000002D /* project.Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				ENABLE_TESTABILITY = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				CLANG_ENABLE_MODULES = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Release;
+		};
+		00000000000000000000002E /* project.Fixture */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ENABLE_TESTABILITY = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG IOS_FIXTURE";
+				CLANG_ENABLE_MODULES = YES;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+			};
+			name = Fixture;
+		};
+		00000000000000000000001B /* config.Haearn */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00000000000000000000002F,
+				000000000000000000000030,
+				000000000000000000000031,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		00000000000000000000002F /* Haearn.Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Haearn/Info.plist;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			};
+			name = Debug;
+		};
+		000000000000000000000030 /* Haearn.Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Haearn/Info.plist;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			};
+			name = Release;
+		};
+		000000000000000000000031 /* Haearn.Fixture */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.fixture;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = "Haearn/Info-Fixture.plist";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			};
+			name = Fixture;
+		};
+		000000000000000000000023 /* config.HaearnTests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000032,
+				000000000000000000000033,
+				000000000000000000000034,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000032 /* HaearnTests.Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.HaearnTests;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Haearn.app/Haearn";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Debug;
+		};
+		000000000000000000000033 /* HaearnTests.Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.HaearnTests;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Haearn.app/Haearn";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Release;
+		};
+		000000000000000000000034 /* HaearnTests.Fixture */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.fixture.HaearnTests;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Haearn.app/Haearn";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Fixture;
+		};
+		00000000000000000000002B /* config.HaearnUITests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000035,
+				000000000000000000000036,
+				000000000000000000000037,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000035 /* HaearnUITests.Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.HaearnUITests;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				TEST_TARGET_NAME = Haearn;
+			};
+			name = Debug;
+		};
+		000000000000000000000036 /* HaearnUITests.Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.HaearnUITests;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				TEST_TARGET_NAME = Haearn;
+			};
+			name = Release;
+		};
+		000000000000000000000037 /* HaearnUITests.Fixture */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.fixture.HaearnUITests;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				TEST_TARGET_NAME = Haearn;
+			};
+			name = Fixture;
+		};
+		00000000000000000000AC01 /* HaearnLiveActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000AC10;
+			buildPhases = (00000000000000000000AC11);
+			buildRules = ();
+			dependencies = ();
+			name = HaearnLiveActivity;
+			productName = HaearnLiveActivity;
+			productReference = 00000000000000000000AC03;
+			productType = "com.apple.product-type.app-extension";
+		};
+		00000000000000000000AC02 /* HaearnLiveActivity files */ = {
+			isa = PBXGroup;
+			children = (00000000000000000000AC12, 00000000000000000000AC13);
+			path = HaearnLiveActivity;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AC03 /* HaearnLiveActivity.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = HaearnLiveActivity.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		00000000000000000000AC04 /* WorkoutActivityAttributes.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = WorkoutActivityAttributes.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AC05 /* WorkoutLiveActivity.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = WorkoutLiveActivity.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AC06 = {isa = PBXBuildFile; fileRef = 00000000000000000000AC04; };
+		00000000000000000000AC07 = {isa = PBXBuildFile; fileRef = 00000000000000000000AC05; };
+		00000000000000000000AC21 /* TrainingDashboardScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TrainingDashboardScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AC22 /* build.TrainingDashboardScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AC21;
+		};
+		00000000000000000000AD01 /* HistoryAndCoaching.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = HistoryAndCoaching.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD02 /* build.HistoryAndCoaching.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD01;
+		};
+		00000000000000000000AD03 /* AccountSecurityScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AccountSecurityScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD04 /* build.AccountSecurityScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD03;
+		};
+		00000000000000000000AD05 /* LibraryScreens.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LibraryScreens.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD06 /* build.LibraryScreens.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD05;
+		};
+		00000000000000000000AD07 /* AdministrationScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AdministrationScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD08 /* build.AdministrationScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD07;
+		};
+		00000000000000000000AC25 /* SetEditor.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SetEditor.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AC26 /* build.SetEditor.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AC25;
+		};
+		00000000000000000000AC23 /* WorkoutExerciseScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = WorkoutExerciseScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AC24 /* build.WorkoutExerciseScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AC23;
+		};
+		00000000000000000000AC08 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (00000000000000000000AC14);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000AC09 = {
+			isa = PBXTargetDependency;
+			target = 00000000000000000000AC01;
+			targetProxy = 00000000000000000000AC15;
+		};
+		00000000000000000000AC10 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (00000000000000000000AC18, 00000000000000000000AC19, 00000000000000000000AC20);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		00000000000000000000AC11 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (00000000000000000000AC16, 00000000000000000000AC17);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000AC12 /* WorkoutActivityWidget.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = WorkoutActivityWidget.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AC13 /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AC14 = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AC03;
+			settings = {ATTRIBUTES = (RemoveHeadersOnCopy); };
+		};
+		00000000000000000000AC15 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000007;
+			proxyType = 1;
+			remoteGlobalIDString = 00000000000000000000AC01;
+			remoteInfo = HaearnLiveActivity;
+		};
+		00000000000000000000AC16 = {isa = PBXBuildFile; fileRef = 00000000000000000000AC04; };
+		00000000000000000000AC17 = {isa = PBXBuildFile; fileRef = 00000000000000000000AC12; };
+
+		00000000000000000000AC18 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HaearnLiveActivity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.LiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+
+		00000000000000000000AC19 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HaearnLiveActivity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.LiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+
+		00000000000000000000AC20 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HaearnLiveActivity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.fixture.LiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Fixture;
+		};
+	};
+	rootObject = 000000000000000000000007;
+}

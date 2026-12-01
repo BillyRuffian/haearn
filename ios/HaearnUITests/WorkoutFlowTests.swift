@@ -1,0 +1,454 @@
+import XCTest
+
+final class WorkoutFlowTests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testNativeSignInRejectsIncorrectCodeAndRestoresSession() throws {
+        let app = launch()
+        submitPassword(app, email: "two@example.com")
+        verify(app, code: "00000000")
+        let alert = app.alerts["Haearn"]
+        XCTAssertTrue(alert.staticTexts["That sign-in code is incorrect or expired."].waitForExistence(timeout: 8))
+        alert.buttons["OK"].tap()
+
+        let code = app.textFields["verification-code"]
+        code.tap()
+        code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
+        verify(app, code: "31415926")
+        XCTAssertTrue(app.navigationBars["Workouts"].waitForExistence(timeout: 10))
+
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Workouts"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Account"].tap()
+        app.buttons["Preferences"].tap()
+        let name = app.textFields["preferences-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        let updatedName = try XCTUnwrap(name.value as? String) + " Native"
+        name.tap()
+        name.typeText(" Native")
+        app.navigationBars["Preferences"].buttons["Save"].tap()
+        app.navigationBars["Preferences"].buttons["Account"].tap()
+        app.buttons["Preferences"].tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        XCTAssertEqual(name.value as? String, updatedName)
+        app.navigationBars["Preferences"].buttons["Account"].tap()
+        checkAccountSecurityAndLibrary(app)
+        checkBodyMetrics(app)
+        checkProgressPhotos(app)
+        app.tabBars.buttons["Account"].tap()
+        app.buttons["Sign out"].tap()
+        XCTAssertTrue(app.textFields["email"].waitForExistence(timeout: 10))
+        attachScreenshot(app, named: "Native sign-in")
+    }
+
+    @MainActor
+    func testNativeWorkoutCanLogASetAndFinish() throws {
+        let app = launch()
+        submitPassword(app, email: "system@example.com")
+        verify(app, code: "31415926")
+
+        checkTrainingDashboard(app)
+        checkPreviousWorkout(app)
+        openActiveWorkout(app)
+        XCTAssertTrue(app.buttons["Add exercise"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["log-set"].exists)
+        checkSummarySet(app, value: "42.5 kg · 9 reps")
+        checkAddAndRemoveExercise(app)
+        attachScreenshot(app, named: "Workout summary")
+        openExercise(app)
+        let startTimer = app.buttons["Start rest timer"]
+        XCTAssertTrue(startTimer.waitForExistence(timeout: 8))
+        startTimer.tap()
+        let clock = app.staticTexts["rest-countdown"]
+        XCTAssertTrue(clock.waitForExistence(timeout: 8))
+        let subtract = app.buttons["Subtract 15 seconds"]
+        for _ in 0..<20 {
+            if !subtract.exists { break }
+            subtract.tap()
+        }
+        XCTAssertTrue(app.staticTexts["Rest complete"].waitForExistence(timeout: 8))
+        attachScreenshot(app, named: "Rest timer complete")
+        app.buttons["Dismiss"].tap()
+        XCTAssertTrue(startTimer.waitForExistence(timeout: 8))
+
+        logSet(app, weight: "51", reps: "9", rpe: "8")
+        XCTAssertTrue(app.staticTexts["RPE 8"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["9 reps"].waitForExistence(timeout: 10))
+        checkSetSwipes(app)
+        attachScreenshot(app, named: "Focused exercise")
+        let extensionButton = app.buttons["Add 15 seconds"]
+        XCTAssertTrue(extensionButton.waitForExistence(timeout: 8))
+        let beforeExtension = try XCTUnwrap(Int(clock.label.split(separator: " ").first ?? ""))
+        extensionButton.tap()
+        let expectedLabels = (7...15).map { "\(beforeExtension + $0) seconds remaining" }
+        let extended = app.staticTexts.matching(identifier: "rest-countdown")
+            .matching(NSPredicate(format: "label IN %@", expectedLabels)).firstMatch
+        XCTAssertTrue(extended.waitForExistence(timeout: 5))
+        attachScreenshot(app, named: "Rest timer active")
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        _ = springboard.icons.firstMatch.waitForExistence(timeout: 5)
+        let activity = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        activity.name = "Workout Live Activity"
+        activity.lifetime = .keepAlways
+        add(activity)
+        app.launchArguments = []
+        app.open(try XCTUnwrap(URL(string: "haearn-fixture://current-workout")))
+        XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 8))
+        openExercise(app)
+        XCTAssertTrue(clock.waitForExistence(timeout: 8))
+        app.buttons["Skip"].tap()
+        XCTAssertTrue(startTimer.waitForExistence(timeout: 8))
+
+        let fixturePort = app.launchEnvironment["HAEARN_FIXTURE_PORT"]
+        app.launchArguments = []
+        app.terminate()
+        app.launchEnvironment["HAEARN_FIXTURE_PORT"] = "65534"
+        app.launch()
+        openActiveWorkout(app)
+        XCTAssertTrue(app.staticTexts["Offline"].waitForExistence(timeout: 10))
+        openExercise(app)
+        logSet(app, weight: "61", reps: "7")
+        XCTAssertTrue(app.staticTexts["Pending set"].waitForExistence(timeout: 10))
+
+        app.terminate()
+        app.launch()
+        openActiveWorkout(app)
+        openExercise(app)
+        XCTAssertTrue(app.staticTexts["Pending set"].waitForExistence(timeout: 10))
+        app.buttons["finish-exercise"].tap()
+        XCTAssertTrue(app.buttons["Add exercise"].waitForExistence(timeout: 8))
+        checkSummarySet(app, value: "51 kg · 9 reps")
+        requestFinish(app)
+        XCTAssertTrue(app.staticTexts["Finish pending"].waitForExistence(timeout: 10))
+
+        app.terminate()
+        app.launchEnvironment["HAEARN_FIXTURE_PORT"] = fixturePort
+        app.launch()
+        let recent = app.buttons["recent-workout"].firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 15))
+        recent.tap()
+        openExercise(app)
+        XCTAssertTrue(app.staticTexts["7 reps"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "7 reps").count, 1)
+        XCTAssertFalse(app.staticTexts["Pending set"].exists)
+        app.buttons["finish-exercise"].tap()
+        let completed = app.staticTexts.matching(identifier: "workout-status")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Completed")).firstMatch
+        XCTAssertTrue(completed.waitForExistence(timeout: 10))
+
+        attachScreenshot(app, named: "Native workout complete")
+        let share = app.buttons["Share workout"]
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        share.tap()
+        XCTAssertTrue(app.navigationBars["Share workout"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testNativePlanningCreatesATemplateAndProgram() {
+        let app = launch()
+        submitPassword(app, email: "one@example.com")
+        verify(app, code: "31415926")
+
+        let planning = app.tabBars.buttons["Planning"]
+        XCTAssertTrue(planning.waitForExistence(timeout: 10))
+        planning.tap()
+        app.buttons["Workout templates"].tap()
+        app.navigationBars["Workout templates"].buttons["New template"].tap()
+        let templateName = app.textFields["template-name"]
+        XCTAssertTrue(templateName.waitForExistence(timeout: 8))
+        templateName.tap()
+        templateName.typeText("Native strength")
+        app.navigationBars["New template"].buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Native strength"].waitForExistence(timeout: 8))
+        app.navigationBars["Workout templates"].buttons["Planning"].tap()
+
+        app.buttons["Training programs"].tap()
+        app.navigationBars["Training programs"].buttons["New program"].tap()
+        let programName = app.textFields["program-name"]
+        XCTAssertTrue(programName.waitForExistence(timeout: 8))
+        programName.tap()
+        programName.typeText("Native cycle")
+        app.navigationBars["New program"].buttons["Save"].tap()
+        let program = app.staticTexts["Native cycle"]
+        XCTAssertTrue(program.waitForExistence(timeout: 8))
+        program.tap()
+        let addSession = app.buttons["Add scheduled session"]
+        XCTAssertTrue(addSession.waitForExistence(timeout: 8))
+        addSession.tap()
+        let templatePicker = app.descendants(matching: .any).matching(identifier: "program-session-template").firstMatch
+        XCTAssertTrue(templatePicker.waitForExistence(timeout: 8))
+        templatePicker.tap()
+        let template = app.buttons["Native strength"]
+        XCTAssertTrue(template.waitForExistence(timeout: 8))
+        template.tap()
+        app.navigationBars["Add session"].buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Native strength"].waitForExistence(timeout: 8))
+
+        app.buttons["Activate program"].tap()
+        app.navigationBars["Activate program"].buttons["Activate"].tap()
+        XCTAssertTrue(app.staticTexts["Active"].waitForExistence(timeout: 8))
+        app.navigationBars["Native cycle"].buttons["Training programs"].tap()
+        app.navigationBars["Training programs"].buttons["Planning"].tap()
+        app.buttons["Today’s session"].tap()
+        let active = app.descendants(matching: .any).matching(identifier: "today-active-program").firstMatch
+        XCTAssertTrue(active.waitForExistence(timeout: 8))
+        attachScreenshot(app, named: "Native training plan")
+    }
+
+    @MainActor
+    private func checkAccountSecurityAndLibrary(_ app: XCUIApplication) {
+        app.buttons["Account security"].tap()
+        let installation = app.staticTexts["This installation"]
+        XCTAssertTrue(installation.waitForExistence(timeout: 8))
+        app.navigationBars["Account security"].buttons["Account"].tap()
+
+        app.buttons["Training library"].tap()
+        app.buttons["Gyms and equipment"].tap()
+        let gym = app.staticTexts["MyString"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 8))
+        gym.tap()
+        XCTAssertTrue(app.navigationBars["MyString"].waitForExistence(timeout: 8))
+        app.navigationBars["MyString"].buttons["Gyms"].tap()
+        app.navigationBars["Gyms"].buttons["Training library"].tap()
+        app.navigationBars["Training library"].buttons["Account"].tap()
+    }
+
+    @MainActor
+    private func checkPreviousWorkout(_ app: XCUIApplication) {
+        app.buttons["Workout history and calendar"].tap()
+        let previous = app.staticTexts["System Gym"].firstMatch
+        XCTAssertTrue(previous.waitForExistence(timeout: 8))
+        previous.tap()
+        let coaching = app.buttons["Workout coaching"]
+        XCTAssertTrue(coaching.waitForExistence(timeout: 8))
+        coaching.tap()
+        XCTAssertTrue(app.buttons["Analyse workout"].waitForExistence(timeout: 8))
+        app.navigationBars["Workout coaching"].buttons["Workout"].tap()
+        let saveTemplate = app.buttons["Save as template"]
+        XCTAssertTrue(saveTemplate.waitForExistence(timeout: 8))
+        saveTemplate.tap()
+        XCTAssertTrue(app.navigationBars["Save as template"].waitForExistence(timeout: 8))
+        app.navigationBars["Save as template"].buttons["Cancel"].tap()
+        app.navigationBars["Workout"].buttons["Workout history"].tap()
+        app.navigationBars["Workout history"].buttons["Workouts"].tap()
+    }
+
+    @MainActor
+    private func checkTrainingDashboard(_ app: XCUIApplication) {
+        let dashboard = app.buttons["Training dashboard"]
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 10))
+        dashboard.tap()
+        let workouts = app.staticTexts["Completed workouts over 8 weeks"]
+        XCTAssertTrue(workouts.waitForExistence(timeout: 10))
+        app.buttons["Load volume"].tap()
+        XCTAssertTrue(app.staticTexts["Load volume over 12 weeks"].waitForExistence(timeout: 8))
+        attachScreenshot(app, named: "Training dashboard")
+        app.navigationBars["Training dashboard"].buttons["Workouts"].tap()
+    }
+
+    @MainActor
+    private func checkBodyMetrics(_ app: XCUIApplication) {
+        app.tabBars.buttons["Progress"].tap()
+        let add = app.navigationBars["Progress"].buttons["Log body metrics"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        let weight = app.textFields["body-metric-weight"]
+        XCTAssertTrue(weight.waitForExistence(timeout: 8))
+        weight.tap()
+        weight.typeText("83")
+        app.navigationBars["Log body metrics"].buttons["Save"].tap()
+
+        let entry = app.buttons["body-metric-entry"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        XCTAssertTrue(weight.waitForExistence(timeout: 8))
+        XCTAssertEqual(weight.value as? String, "83")
+        weight.tap()
+        weight.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "84")
+        app.navigationBars["Edit body metrics"].buttons["Save"].tap()
+
+        let updated = app.staticTexts["84 lbs"]
+        XCTAssertTrue(updated.waitForExistence(timeout: 8))
+        entry.swipeLeft()
+        app.buttons["Delete"].tap()
+        app.alerts["Delete this entry?"].buttons["Delete"].tap()
+        XCTAssertTrue(updated.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["MyText"].exists)
+    }
+
+    @MainActor
+    private func checkProgressPhotos(_ app: XCUIApplication) {
+        app.buttons["Progress photos"].tap()
+        let compare = app.buttons["Compare photos"]
+        XCTAssertTrue(compare.waitForExistence(timeout: 10))
+        compare.tap()
+        let comparison = app.images.matching(identifier: "comparison-photo")
+        XCTAssertTrue(comparison.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(comparison.count, 2)
+        app.navigationBars["Compare photos"].buttons["Progress photos"].tap()
+
+        let add = app.navigationBars["Progress photos"].buttons["Add photo"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        XCTAssertTrue(app.buttons["Choose from Photos"].waitForExistence(timeout: 8))
+        app.navigationBars["Add progress photo"].buttons["Cancel"].tap()
+
+        let checkIn = app.staticTexts["First check-in"]
+        XCTAssertTrue(checkIn.waitForExistence(timeout: 8))
+        checkIn.tap()
+        XCTAssertTrue(app.images["progress-photo-image"].waitForExistence(timeout: 10))
+        app.navigationBars["Progress photo"].buttons["Delete photo"].tap()
+        app.alerts["Delete this progress photo?"].buttons["Delete"].tap()
+        XCTAssertTrue(checkIn.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Second check-in"].exists)
+    }
+
+    @MainActor
+    private func requestFinish(_ app: XCUIApplication) {
+        app.buttons["finish-workout"].tap()
+        let confirmation = app.buttons["confirm-finish-workout"].firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
+        confirmation.tap()
+    }
+
+    @MainActor
+    private func openActiveWorkout(_ app: XCUIApplication) {
+        let active = app.buttons["Continue workout"]
+        XCTAssertTrue(active.waitForExistence(timeout: 15))
+        active.tap()
+    }
+
+    @MainActor
+    private func checkSummarySet(_ app: XCUIApplication, value: String) {
+        let recap = app.descendants(matching: .any).matching(identifier: "summary-set")
+            .matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
+        XCTAssertTrue(app.staticTexts[value].exists || recap.waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func checkAddAndRemoveExercise(_ app: XCUIApplication) {
+        app.buttons["Add exercise"].tap()
+        let search = app.textFields["Find exercise"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("Bench Press\n")
+        let result = app.buttons["Bench Press"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        result.tap()
+        app.buttons["Add to workout"].tap()
+
+        let added = app.buttons.matching(identifier: "workout-exercise").element(boundBy: 1)
+        XCTAssertTrue(added.waitForExistence(timeout: 8))
+        added.swipeLeft()
+        let confirmation = app.alerts["Remove exercise?"]
+        if !confirmation.exists {
+            let remove = app.buttons["Delete"]
+            XCTAssertTrue(remove.waitForExistence(timeout: 8))
+            remove.tap()
+        }
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
+        confirmation.buttons["Remove exercise"].tap()
+        XCTAssertTrue(added.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["workout-exercise"].firstMatch.exists)
+    }
+
+    @MainActor
+    private func checkSetSwipes(_ app: XCUIApplication) {
+        let sets = app.buttons.matching(identifier: "logged-set")
+        let originalCount = sets.count
+        XCTAssertGreaterThanOrEqual(originalCount, 2)
+        let source = sets.element(boundBy: originalCount - 1)
+        source.swipeRight()
+        let duplicate = app.buttons["Duplicate"]
+        if duplicate.exists { duplicate.tap() }
+        let copy = sets.element(boundBy: originalCount)
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        copy.swipeLeft()
+        let delete = app.buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 8))
+        delete.tap()
+        let confirm = app.buttons["Delete set"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        confirm.tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(source.exists)
+    }
+
+    @MainActor
+    private func openExercise(_ app: XCUIApplication) {
+        let row = app.buttons["workout-exercise"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.buttons["finish-exercise"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func logSet(_ app: XCUIApplication, weight value: String, reps count: String, rpe: String? = nil) {
+        let log = app.buttons["log-set"].firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 10))
+        log.tap()
+
+        let weight = app.textFields["set-weight"]
+        XCTAssertTrue(weight.waitForExistence(timeout: 8))
+        replaceText(in: weight, with: value)
+        replaceText(in: app.textFields["set-metric"], with: count)
+        if let rpe {
+            app.buttons["Advanced tracking"].tap()
+            replaceText(in: app.textFields["RPE (1–10)"], with: rpe)
+        }
+        app.buttons["save-set"].tap()
+    }
+
+    @MainActor
+    private func replaceText(in field: XCUIElement, with text: String) {
+        field.tap()
+        if let old = field.value as? String, old != field.placeholderValue, !old.isEmpty {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
+        }
+        field.typeText(text)
+    }
+
+    @MainActor
+    private func attachScreenshot(_ app: XCUIApplication, named name: String) {
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = name
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    @MainActor
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-reset-fixture-session"]
+        app.launchEnvironment["HAEARN_FIXTURE_PORT"] = ProcessInfo.processInfo.environment["HAEARN_FIXTURE_PORT"]
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func submitPassword(_ app: XCUIApplication, email address: String) {
+        let email = app.textFields["email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 10))
+        email.tap()
+        email.typeText(address)
+        let password = app.secureTextFields["password"]
+        password.tap()
+        password.typeText("password")
+        app.buttons["Send sign-in code"].tap()
+    }
+
+    @MainActor
+    private func verify(_ app: XCUIApplication, code value: String) {
+        let code = app.textFields["verification-code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 8))
+        code.tap()
+        code.typeText(value)
+        app.buttons["Verify and sign in"].tap()
+    }
+}

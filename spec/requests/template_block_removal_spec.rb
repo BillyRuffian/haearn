@@ -6,13 +6,13 @@ RSpec.describe 'Template block removal', type: :request do
   let!(:block) { template.template_blocks.create!(position: 1) }
   let!(:exercise) { block.template_exercises.create!(exercise: exercises(:one), target_sets: 3) }
   let!(:archived_exercise) do
-    block.all_template_exercises.create!(exercise: exercises(:two), removed_at: 1.day.ago)
+    block.all_template_exercises.create!(exercise: exercises(:bench_press), removed_at: 1.day.ago)
   end
   let!(:history) do
     workout_blocks(:one).workout_exercises.create!(exercise: exercise.exercise, template_exercise: exercise)
   end
   let!(:remaining_block) { template.template_blocks.create!(position: 2) }
-  let!(:remaining_exercise) { remaining_block.template_exercises.create!(exercise: exercises(:two)) }
+  let!(:remaining_exercise) { remaining_block.template_exercises.create!(exercise: exercises(:bench_press)) }
 
   before { sign_in_as(user) }
 

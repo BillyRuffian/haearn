@@ -5,5 +5,5 @@
 # See the ActiveSupport::ParameterFilter documentation for supported notations and behaviors.
 Rails.application.config.filter_parameters += [
   :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc,
-  :'cf-turnstile-response'
+  :'cf-turnstile-response', :verification_code, :session_notes, :persistent_notes, :exercise_set, :pain_note, :body_metric, :progress_photo, :image_base64
 ]

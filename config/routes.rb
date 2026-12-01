@@ -105,6 +105,115 @@
 #                       rails_direct_uploads POST   /rails/active_storage/direct_uploads(.:format)                                                    active_storage/direct_uploads#create
 
 Rails.application.routes.draw do
+  namespace :api, defaults: { format: :json } do
+    namespace :v1 do
+      get :dashboard, to: 'dashboard#show'
+      post 'session/challenge', to: 'sessions#challenge'
+      post 'session/verify', to: 'sessions#verify'
+      post 'session/refresh', to: 'sessions#refresh'
+      resource :session, only: %i[show destroy]
+      resources :progress_photos, only: %i[index create destroy], path: 'progress-photos' do
+        get :image, on: :member
+      end
+      resources :body_metrics, only: %i[index create destroy], path: 'body-metrics'
+      patch 'body-metrics/:id', to: 'body_metrics#update'
+      get 'administration', to: 'administration#overview'
+      get 'administration/users', to: 'administration#users'
+      get 'administration/audit', to: 'administration#audit'
+      patch 'administration/registration', to: 'administration#registration'
+      patch 'administration/users/:id', to: 'administration#change_user'
+      get 'account/capabilities', to: 'accounts#capabilities'
+      post 'account/registration/challenge', to: 'accounts#request_registration'
+      post 'account/registration/verify', to: 'accounts#register'
+      post 'account/recovery/challenge', to: 'accounts#request_recovery'
+      post 'account/recovery/verify', to: 'accounts#recover'
+      post 'account/email/challenge', to: 'accounts#request_email'
+      patch 'account/email', to: 'accounts#change_email'
+      patch 'account/password', to: 'accounts#change_password'
+      get 'account/export/:kind', to: 'accounts#export'
+      get 'account/devices', to: 'accounts#devices'
+      delete 'account/devices/:id', to: 'accounts#revoke_device'
+      resource :preferences, only: :show, controller: 'preferences'
+      patch 'preferences', to: 'preferences#update'
+      scope :library do
+        get 'options', to: 'library#options'
+        get 'gyms', to: 'library#gyms'
+        get 'gyms/:id', to: 'library#show_gym'
+        post 'gyms', to: 'library#create_gym'
+        patch 'gyms/:id', to: 'library#update_gym'
+        patch 'gyms/:id/default', to: 'library#default_gym'
+        delete 'gyms/:id', to: 'library#delete_gym'
+        post 'gyms/:gym_id/machines', to: 'library#create_machine'
+        patch 'gyms/:gym_id/machines/:id', to: 'library#update_machine'
+        patch 'gyms/:gym_id/machines/:id/availability', to: 'library#machine_availability'
+        delete 'gyms/:gym_id/machines/:id', to: 'library#delete_machine'
+        get 'exercises', to: 'library#exercises'
+        post 'exercises', to: 'library#create_exercise'
+        patch 'exercises/:id', to: 'library#update_exercise'
+        delete 'exercises/:id', to: 'library#delete_exercise'
+      end
+      get 'gyms', to: 'catalog#gyms'
+      get 'exercises', to: 'catalog#exercises'
+      get 'template_equipment', to: 'catalog#template_equipment'
+      resources :templates, only: %i[index show create destroy] do
+        member do
+          patch :update, path: ''
+          post :start
+          patch :reorder
+          post 'exercises', action: :add_exercise
+          patch 'exercises/:exercise_id', action: :update_exercise
+          delete 'exercises/:exercise_id', action: :archive_exercise
+          patch 'exercises/:exercise_id/restore', action: :restore_exercise
+          delete 'blocks/:block_id', action: :archive_block
+        end
+      end
+      resources :programs, only: %i[index show create destroy] do
+        member do
+          patch :update, path: ''
+          post :activate
+          patch 'cycles/:cycle_id/complete', action: :complete
+          post 'sessions', action: :create_session
+          patch 'sessions/:session_id', action: :update_session
+          delete 'sessions/:session_id', action: :delete_session
+        end
+      end
+      get 'today', to: 'today#show'
+      post 'today/:session_id/start', to: 'today#start'
+      post 'today/:session_id/skip', to: 'today#skip'
+      delete 'today/:session_id/restore', to: 'today#restore'
+      resources :notifications, only: :index do
+        patch :mark_all_read, on: :collection
+        patch :read, on: :member
+      end
+      get 'workout-history', to: 'workouts#history'
+      resources :workouts, only: %i[index show create destroy] do
+        resources :coaching, only: %i[index show create], controller: 'coaching' do
+          patch :read, on: :member
+        end
+        member do
+          post :save_template
+          post :repeat
+          patch :continue
+          patch :update_notes, path: 'notes'
+          patch :change_gym, path: 'gym'
+          patch :reorder_blocks
+          patch :finish
+          get :share_text
+          get :equipment
+          post :add_exercise, path: 'exercises'
+          delete 'exercises/:workout_exercise_id', action: :remove_exercise
+          get 'exercises/:workout_exercise_id/context', action: :exercise_context
+          post 'exercises/:workout_exercise_id/warmups', action: :generate_warmups
+          patch 'exercises/:workout_exercise_id/notes', action: :update_exercise_notes
+          post 'exercises/:workout_exercise_id/sets', action: :create_set
+          patch 'exercises/:workout_exercise_id/sets/:set_id', action: :update_set
+          delete 'exercises/:workout_exercise_id/sets/:set_id', action: :delete_set
+          post 'exercises/:workout_exercise_id/sets/:set_id/duplicate', action: :duplicate_set
+        end
+      end
+    end
+  end
+
   # Authentication
   resource :session
   resources :passwords, param: :token
@@ -164,6 +273,7 @@ Rails.application.routes.draw do
 
   # Progress Photos (physique tracking with date overlay)
   resources :progress_photos, only: [ :index, :new, :create, :show, :destroy ] do
+    get :image, on: :member
     collection do
       get :compare
     end

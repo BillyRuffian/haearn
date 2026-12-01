@@ -1,0 +1,305 @@
+import SwiftUI
+
+struct SetPrescription: Codable {
+    let sets: Int
+    let reps: Int?
+    let weight: Double?
+}
+
+struct ExerciseSessionContext: Decodable {
+    let previousSets: [WorkoutDetail.LoggedSet]
+    let previousDate: Date?
+    let earlierInWorkout: Bool
+    let currentVolume: Double
+    let previousMaxVolume: Double
+    let volumeUnit: String
+    let estimatedMax: Double?
+    let recordIds: [Int]
+}
+
+struct WorkoutExerciseScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var model: HaearnModel
+    let workoutId: Int
+    let exerciseId: Int
+
+    @State private var context: ExerciseSessionContext?
+    @State private var selection: SetSelection?
+    @State private var editingNotes = false
+    @State private var showingWarmups = false
+    @State private var discarding: UUID?
+    @State private var confirmDiscard = false
+    @State private var setToDelete: WorkoutDetail.LoggedSet?
+    @State private var duplicateIds: [Int: UUID] = [:]
+
+    private struct SetSelection: Identifiable {
+        let set: WorkoutDetail.LoggedSet?
+        var id: Int { self.set?.id ?? 0 }
+    }
+
+    var body: some View {
+        Group {
+            if let workout = model.workout, workout.id == workoutId,
+               let block = workout.blocks.first(where: { $0.exercises.contains { $0.id == exerciseId } }),
+               let exercise = block.exercises.first(where: { $0.id == exerciseId }) {
+                let logging = workout.finishedAt == nil && model.pendingFinishId != workoutId
+                List {
+                    setup(exercise, blockRest: block.restSeconds)
+                    sets(exercise, logging: logging)
+                    history(exercise)
+                }
+                .navigationTitle(exercise.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if logging {
+                            Button {
+                                selection = SetSelection(set: nil)
+                            } label: {
+                                Label("Log set", systemImage: "plus")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .buttonStyle(WorkoutSpringButtonStyle())
+                            .disabled(model.busy)
+                            .accessibilityIdentifier("log-set")
+                        }
+                        Button("Done") { dismiss() }.accessibilityIdentifier("finish-exercise")
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if logging {
+                        RestTimerDock(timer: model.restTimer, defaultSeconds: block.restSeconds ?? model.defaultRestSeconds)
+                    }
+                }
+                .refreshable {
+                    await model.loadWorkout(workoutId)
+                    await refreshContext()
+                }
+                .sheet(item: $selection, onDismiss: { Task { await refreshContext() } }) { selected in
+                    let previous = context?.previousSets ?? []
+                    let seed = exercise.sets.last ?? (context?.earlierInWorkout == true ? previous.last : previous.first)
+                    SetEditor(model: model, workoutId: workoutId, exercise: exercise, set: selected.set,
+                              seed: seed, previous: previous, estimatedMax: context?.estimatedMax)
+                }
+                .sheet(isPresented: $editingNotes) {
+                    ExerciseNotesEditor(model: model, workoutId: workoutId, exercise: exercise)
+                }
+                .sheet(isPresented: $showingWarmups, onDismiss: { Task { await refreshContext() } }) {
+                    WarmupEditor(model: model, workoutId: workoutId, exercise: exercise)
+                }
+            } else {
+                ContentUnavailableView("Exercise unavailable", systemImage: "dumbbell")
+            }
+        }
+        .confirmationDialog("Delete this set?", isPresented: Binding(
+            get: { setToDelete != nil },
+            set: { if !$0 { setToDelete = nil } }
+        ), titleVisibility: .visible, presenting: setToDelete) { set in
+            Button("Delete set", role: .destructive) {
+                Task {
+                    if await model.deleteSet(workoutId: workoutId, exerciseId: exerciseId, setId: set.id) {
+                        await refreshContext()
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .task { await refreshContext() }
+        .alert("Discard this pending set?", isPresented: $confirmDiscard) {
+            Button("Cancel", role: .cancel) {}
+            Button("Discard", role: .destructive) {
+                if let discarding { Task { await model.requestDiscard(discarding) } }
+            }
+        }
+    }
+
+    private func setup(_ exercise: WorkoutDetail.Exercise, blockRest: Int?) -> some View {
+        Section("Equipment and setup") {
+            LabeledContent("Equipment", value: exercise.machine ?? "None")
+            if let equipment = exercise.equipmentSetup { Text(equipment).foregroundStyle(.secondary) }
+            if let ratio = exercise.loggingContext?.weightRatio, ratio != 1 {
+                LabeledContent("Load ratio", value: ratio.formatted())
+            }
+            if exercise.hasWeight {
+                LabeledContent("Display unit", value: exercise.unit)
+            }
+            if let blockRest {
+                LabeledContent("Rest between sets", value: "\(blockRest) s")
+            }
+            if let note = exercise.persistentNotes, !note.isEmpty { LabeledContent("Setup notes", value: note) }
+            if let note = exercise.sessionNotes, !note.isEmpty { LabeledContent("Session notes", value: note) }
+            Button("Edit notes", systemImage: "note.text") { editingNotes = true }.disabled(model.busy)
+            if let target = exercise.prescription {
+                LabeledContent("Prescribed", value: targetLabel(target, unit: exercise.unit))
+            }
+        }
+    }
+
+    private func sets(_ exercise: WorkoutDetail.Exercise, logging: Bool) -> some View {
+        Section("This session") {
+            let pending = model.pendingSets.filter { $0.workoutId == workoutId && $0.exerciseId == exercise.id }
+            if exercise.sets.isEmpty && pending.isEmpty {
+                Text("No sets logged").foregroundStyle(.secondary)
+            }
+            ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
+                Button {
+                    selection = SetSelection(set: set)
+                } label: {
+                    SetRow(set: set, number: index + 1, unit: exercise.unit,
+                           isRecord: context?.recordIds.contains(set.id) == true)
+                }
+                .buttonStyle(.plain)
+                .disabled(model.busy)
+                .accessibilityIdentifier("logged-set")
+                .swipeActions(edge: .leading) {
+                    Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(set, exercise: exercise) }
+                        .tint(.orange)
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("Delete", systemImage: "trash") { setToDelete = set }
+                        .tint(.red)
+                }
+            }
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.8), value: exercise.sets.map(\.id))
+            ForEach(pending) { set in
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Pending set", systemImage: "clock.arrow.circlepath")
+                    let label = set.input.summary(unit: exercise.unit)
+                    if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
+                }
+                .swipeActions {
+                    Button("Discard", role: .destructive) {
+                        discarding = set.id
+                        confirmDiscard = true
+                    }
+                }
+            }
+            if logging && exercise.hasWeight && exercise.exerciseType == "reps" && !model.usingOfflineData {
+                Button("Generate warm-up sets", systemImage: "flame") { showingWarmups = true }
+                    .disabled(model.busy)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func history(_ exercise: WorkoutDetail.Exercise) -> some View {
+        if let context {
+            if exercise.hasWeight && exercise.exerciseType == "reps" {
+                Section("Load volume") {
+                    LabeledContent("This session", value: "\(context.currentVolume.formatted()) \(context.volumeUnit)·reps")
+                    LabeledContent("Previous best", value: "\(context.previousMaxVolume.formatted()) \(context.volumeUnit)·reps")
+                    if context.previousMaxVolume > 0 {
+                        ProgressView(value: min(context.currentVolume / context.previousMaxVolume, 1))
+                            .tint(.orange)
+                            .accessibilityLabel("Current load volume compared with previous best")
+                    }
+                    if let max = context.estimatedMax {
+                        LabeledContent("Estimated 1RM", value: "\(max.formatted()) \(exercise.unit)")
+                    }
+                }
+            }
+            if !context.previousSets.isEmpty {
+                Section(context.earlierInWorkout ? "Earlier in this workout" : "Previous session") {
+                    if !context.earlierInWorkout, let date = context.previousDate {
+                        Text(date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(context.previousSets.enumerated()), id: \.element.id) { index, set in
+                        SetRow(set: set, number: index + 1, unit: exercise.unit, isRecord: false)
+                    }
+                }
+            }
+        }
+    }
+
+    private func targetLabel(_ target: SetPrescription, unit: String) -> String {
+        var parts = ["\(target.sets) sets"]
+        if let reps = target.reps { parts.append("\(reps) reps") }
+        if let weight = target.weight { parts.append("\(weight.formatted()) \(unit)") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func duplicate(_ set: WorkoutDetail.LoggedSet, exercise: WorkoutDetail.Exercise) {
+        let id = duplicateIds[set.id] ?? UUID()
+        duplicateIds[set.id] = id
+        Task {
+            if await model.duplicateSet(workoutId: workoutId, exerciseId: exercise.id, setId: set.id, requestId: id) {
+                duplicateIds.removeValue(forKey: set.id)
+                await refreshContext()
+            }
+        }
+    }
+
+    private func refreshContext() async {
+        guard !model.usingOfflineData else { return }
+        if let detail = await model.performPlanning({ try await $0.exerciseContext(workoutId: workoutId, entryId: exerciseId) }) {
+            context = detail
+        }
+    }
+}
+
+private struct SetRow: View {
+    let set: WorkoutDetail.LoggedSet
+    let number: Int
+    let unit: String
+    let isRecord: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityLabel("Set \(number)")
+                Text(set.description.isEmpty ? "Set" : set.description)
+                Spacer()
+                if let weight = set.weight {
+                    Text("\(weight.formatted()) \(unit)").monospacedDigit()
+                }
+                if isRecord {
+                    Image(systemName: "trophy.fill").foregroundStyle(.orange)
+                        .accessibilityLabel(set.details?.equipped == true ? "Equipped weight record" : "Raw weight record")
+                }
+            }
+            if let detail = set.details {
+                let summary = detail.summary
+                if !summary.isEmpty { Text(summary).font(.caption).foregroundStyle(.secondary) }
+                if let note = detail.painNote, !note.isEmpty {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct WarmupEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: HaearnModel
+    let workoutId: Int
+    let exercise: WorkoutDetail.Exercise
+    @State private var text = ""
+    @State private var requestId = UUID()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Target working weight (\(exercise.unit))", text: $text)
+                    .keyboardType(.decimalPad)
+            }
+            .navigationTitle("Generate warm-ups")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Generate") {
+                        guard let weight = SetNumber.decimal(text), weight > 0 else { return }
+                        Task {
+                            if await model.generateWarmups(workoutId: workoutId, exercise: exercise,
+                                                          weight: weight, requestId: requestId) { dismiss() }
+                        }
+                    }
+                    .disabled((SetNumber.decimal(text) ?? 0) <= 0 || model.busy)
+                }
+            }
+        }
+    }
+}

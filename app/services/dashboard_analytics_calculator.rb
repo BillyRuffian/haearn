@@ -34,6 +34,10 @@ class DashboardAnalyticsCalculator
     public_send(KEY_METHODS.fetch(key))
   end
 
+  def cached(key)
+    DashboardAnalyticsCache.fetch(user_id: @user.id, key:) { calculate(key) }
+  end
+
   def rep_range_distribution
     buckets = @user.exercise_sets
       .joins(workout_exercise: { workout_block: :workout })
