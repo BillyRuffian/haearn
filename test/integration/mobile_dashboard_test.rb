@@ -23,6 +23,14 @@ class MobileDashboardTest < ActionDispatch::IntegrationTest
       assert_equal [ 570, 1, 1 ], result.fetch('week_comparison').fetch('this_week').values_at('volume', 'workouts', 'sets')
       assert_equal [ previous.id ], result.fetch('recent_workouts').pluck('id')
       assert_equal 1, result.fetch('rep_ranges').find { |row| row['label'] == '11-15' }.fetch('count')
+      history = result.dig('advanced', 'history_signals')
+      assert_equal 12, history.fetch('weeks').length
+      assert_equal 1, history.fetch('weeks').last.fetch('count')
+      assert_equal 1, history.fetch('weekdays').find { |row| row['label'] == 'Tue' }.fetch('count')
+      assert_equal [ { 'label' => 'System Press', 'count' => 1 } ], history.fetch('exercise_frequency')
+      assert_equal [ { 'date' => '2026-12-01', 'duration' => 60, 'gym' => previous.gym.name } ], history.fetch('session_durations')
+      assert_equal [ { 'muscle' => 'Chest', 'days_since' => 0 } ], history.fetch('muscle_recency')
+      assert_equal [ { 'muscle' => 'Chest', 'value' => 100.0 } ], history.fetch('muscle_balance')
 
       sign_in_as user
       get analytics_path
@@ -32,6 +40,9 @@ class MobileDashboardTest < ActionDispatch::IntegrationTest
       get '/api/v1/dashboard', headers: bearer(users(:two))
       assert_response :ok
       assert_not_includes response.parsed_body.fetch('recent_workouts').pluck('id'), previous.id
+      other_history = response.parsed_body.dig('advanced', 'history_signals')
+      assert_not_includes other_history.fetch('exercise_frequency').pluck('label'), 'System Press'
+      assert_not_includes other_history.fetch('session_durations').pluck('gym'), previous.gym.name
     end
   end
 
@@ -57,6 +68,48 @@ class MobileDashboardTest < ActionDispatch::IntegrationTest
     end
   ensure
     Rails.cache = original_cache
+  end
+
+  test 'full record timeline preserves record type and equipment beyond the dashboard preview' do
+    travel_to Time.zone.local(2026, 12, 1, 12) do
+      user = users(:system)
+      user.update!(preferred_unit: 'kg')
+      equipped = workout_exercises(:previous_logging)
+      workout = workouts(:previous_logging)
+      14.times do |index|
+        equipped.exercise_sets.create!(
+          weight_kg: 50 + index, reps: 12, is_warmup: false, completed_at: workout.started_at + (16 + index).minutes
+        )
+      end
+      equipment_free = workout.workout_blocks.create!.workout_exercises.create!(exercise: equipped.exercise)
+      equipment_free.exercise_sets.create!(weight_kg: 30, reps: 10, is_warmup: false, completed_at: workout.started_at + 35.minutes)
+      equipment_free.exercise_sets.create!(weight_kg: 25, reps: 14, is_warmup: false, completed_at: workout.started_at + 36.minutes)
+
+      get '/api/v1/dashboard', headers: bearer(user)
+      assert_response :ok
+      result = response.parsed_body
+      timeline = result.fetch('personal_record_timeline')
+      schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('TrainingDashboard')
+      assert schema.valid?(result), schema.validate(result).first.inspect
+      assert_equal 29, timeline.size
+      assert_equal timeline.last(12).reverse.map { |record| record.except('exercise_id') }, result.fetch('records')
+
+      equipped_records, free_records = timeline.partition { |record| record.fetch('machine_id').present? }
+      assert_equal [ equipped.machine_id ], equipped_records.pluck('machine_id').uniq
+      assert_equal %w[volume weight], equipped_records.pluck('type').uniq.sort
+      assert_equal 1, free_records.length
+      assert_equal [ equipped.exercise_id, 'volume', 350 ], free_records.sole.values_at('exercise_id', 'type', 'set_load_volume')
+
+      get '/api/v1/dashboard', headers: bearer(users(:two))
+      assert_response :ok
+      assert_not_includes response.parsed_body.fetch('personal_record_timeline').pluck('exercise_id'), equipped.exercise_id
+
+      sign_in_as user
+      get analytics_path
+      assert_response :ok
+      chart = css_select('[data-pr-timeline-data-value]').sole
+      assert_equal timeline, JSON.parse(chart['data-pr-timeline-data-value'])
+    end
   end
 
   private

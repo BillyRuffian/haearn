@@ -1,9 +1,13 @@
 import SwiftUI
+import UIKit
 
 @main
 struct HaearnApp: App {
+    static let keepWorkoutScreenAwakeKey = "keepWorkoutScreenAwake"
+
     @UIApplicationDelegateAdaptor(NativePushDelegate.self) private var pushDelegate
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(HaearnApp.keepWorkoutScreenAwakeKey) private var keepWorkoutScreenAwake = false
     @StateObject private var model = HaearnModel()
     @State private var presentedError = ""
     @State private var showingError = false
@@ -42,7 +46,9 @@ struct HaearnApp: App {
             }
             .onOpenURL { model.handleWorkoutLink($0) }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await model.resumeWorkoutActivity() } }
+                if phase == .active {
+                    Task { await model.resumeWorkoutActivity(refreshWorkoutIndex: keepWorkoutScreenAwake) }
+                }
             }
             .onChange(of: model.error) { _, message in
                 if let message {
@@ -55,6 +61,9 @@ struct HaearnApp: App {
             } message: {
                 Text(presentedError)
             }
+        }
+        .onChange(of: keepWorkoutScreenAwake && scenePhase == .active && model.hasWorkoutInProgress, initial: true) { _, awake in
+            UIApplication.shared.isIdleTimerDisabled = awake
         }
     }
 }

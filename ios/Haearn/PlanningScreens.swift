@@ -2,54 +2,59 @@ import SwiftUI
 
 struct AccountPreferencesScreen: View {
     @ObservedObject var model: HaearnModel
+    @AppStorage(HaearnApp.keepWorkoutScreenAwakeKey) private var keepWorkoutScreenAwake = false
     @State private var preferences: AccountPreferences?
     @State private var gyms: [CatalogItem] = []
     @State private var saved = false
 
     var body: some View {
-        Group {
+        Form {
+            Section("This device") {
+                Toggle("Keep screen awake during workouts", isOn: $keepWorkoutScreenAwake)
+                    .accessibilityIdentifier("keep-workout-screen-awake")
+            }
             if let values = Binding($preferences) {
-                Form {
-                    Section("Profile") {
-                        TextField("Name", text: values.name)
-                            .accessibilityIdentifier("preferences-name")
-                        Picker("Weight unit", selection: values.preferredUnit) {
-                            Text("Kilograms").tag("kg")
-                            Text("Pounds").tag("lbs")
-                        }
-                        Picker("Default gym", selection: values.defaultGymId) {
-                            Text("None").tag(Int?.none)
-                            ForEach(gyms) { gym in Text(gym.name).tag(Optional(gym.id)) }
-                        }
+                Section("Profile") {
+                    TextField("Name", text: values.name)
+                        .accessibilityIdentifier("preferences-name")
+                    Picker("Weight unit", selection: values.preferredUnit) {
+                        Text("Kilograms").tag("kg")
+                        Text("Pounds").tag("lbs")
                     }
-                    Section("Training") {
-                        Stepper("Default rest: \(values.defaultRestSeconds.wrappedValue) seconds",
-                            value: values.defaultRestSeconds, in: RestTimer.defaultRange)
-                        Picker("Strength scoring category", selection: values.strengthScoringSex) {
-                            Text("Disabled").tag(String?.none)
-                            Text("Female").tag(Optional("female"))
-                            Text("Male").tag(Optional("male"))
-                        }
+                    Picker("Default gym", selection: values.defaultGymId) {
+                        Text("None").tag(Int?.none)
+                        ForEach(gyms) { gym in Text(gym.name).tag(Optional(gym.id)) }
                     }
-                    Section("Updates") {
-                        Toggle("Weekly summary email", isOn: values.weeklySummaryEmail)
-                        Toggle("Workout review alerts", isOn: values.notifyAiAnalysisPush)
-                    }
-                    if saved { Text("Preferences saved").foregroundStyle(.secondary) }
                 }
-                .toolbar {
-                    Button("Save") {
-                        Task {
-                            if let updated = await model.savePreferences(values.wrappedValue) {
-                                preferences = updated
-                                saved = true
-                            }
-                        }
+                Section("Training") {
+                    Stepper("Default rest: \(values.defaultRestSeconds.wrappedValue) seconds",
+                        value: values.defaultRestSeconds, in: RestTimer.defaultRange)
+                    Picker("Strength scoring category", selection: values.strengthScoringSex) {
+                        Text("Disabled").tag(String?.none)
+                        Text("Female").tag(Optional("female"))
+                        Text("Male").tag(Optional("male"))
                     }
-                    .disabled(values.name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.busy)
                 }
+                Section("Updates") {
+                    Toggle("Weekly summary email", isOn: values.weeklySummaryEmail)
+                    Toggle("Workout review alerts", isOn: values.notifyAiAnalysisPush)
+                }
+                if saved { Text("Preferences saved").foregroundStyle(.secondary) }
             } else {
                 Button("Load preferences") { Task { await load() } }.disabled(model.busy)
+            }
+        }
+        .toolbar {
+            if let values = Binding($preferences) {
+                Button("Save") {
+                    Task {
+                        if let updated = await model.savePreferences(values.wrappedValue) {
+                            preferences = updated
+                            saved = true
+                        }
+                    }
+                }
+                .disabled(values.name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.busy)
             }
         }
         .navigationTitle("Preferences")

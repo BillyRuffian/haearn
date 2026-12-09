@@ -68,12 +68,12 @@
                 <label class="form-label small text-muted mb-0">Angle (°)</label>
                 <%= vform.number_field :incline_angle,
                     class: "form-control form-control-sm text-center",
-                    placeholder: "—", min: -90, max: 90, inputmode: "numeric" %>
+                    placeholder: "—", min: WorkoutExercise::INCLINE_ANGLES.min, max: WorkoutExercise::INCLINE_ANGLES.max, inputmode: "numeric" %>
               </div>
               <div class="mb-2">
                 <label class="form-label small text-muted mb-0">Bar Type</label>
                 <%= vform.select :bar_type,
-                    options_for_select([['—', '']] + WorkoutExercise::BAR_TYPES.map { |b| [WorkoutExercise.new(bar_type: b).bar_type_label, b] }, workout_exercise.bar_type),
+                    options_for_select([['—', '']] + WorkoutExercise::BAR_TYPE_LABELS.map { |id, label| [label, id] }, workout_exercise.bar_type),
                     {}, class: "form-select form-select-sm" %>
               </div>
               <div class="text-end">

@@ -27,6 +27,12 @@ final class WorkoutFlowTests: XCTestCase {
         app.buttons["Preferences"].tap()
         let name = app.textFields["preferences-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 8))
+        let keepAwake = app.switches["keep-workout-screen-awake"]
+        XCTAssertTrue(keepAwake.waitForExistence(timeout: 8))
+        let switchControl = keepAwake.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+        XCTAssertEqual(keepAwake.value as? String, "0")
+        switchControl.tap()
+        XCTAssertEqual(keepAwake.value as? String, "1")
         let updatedName = try XCTUnwrap(name.value as? String) + " Native"
         name.tap()
         name.typeText(" Native")
@@ -35,6 +41,9 @@ final class WorkoutFlowTests: XCTestCase {
         app.buttons["Preferences"].tap()
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         XCTAssertEqual(name.value as? String, updatedName)
+        XCTAssertEqual(keepAwake.value as? String, "1")
+        switchControl.tap()
+        XCTAssertEqual(keepAwake.value as? String, "0")
         app.navigationBars["Preferences"].buttons["Account"].tap()
         checkAccountSecurityAndLibrary(app)
         checkBodyMetrics(app)
@@ -46,6 +55,135 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection() async throws {
+        let scenario = try XCTUnwrap(ProcessInfo.processInfo.environment["HAEARN_LIVE_COACHING"])
+        let fixture = try JSONDecoder().decode(LiveCoachingFixture.self, from: Data(scenario.utf8))
+        let app = launch()
+        submitPassword(app, email: "coaching@example.com")
+        verify(app, code: "31415926")
+        let workout = app.buttons["recent-workout-\(fixture.workoutID)"]
+        XCTAssertTrue(workout.waitForExistence(timeout: 15))
+        workout.tap()
+        app.buttons["Workout coaching"].tap()
+        XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 8))
+
+        _ = try await publishCoaching(fixture)
+        XCTAssertTrue(app.staticTexts["Live coaching review 1"].waitForExistence(timeout: 10))
+        app.buttons["coaching-version-\(fixture.previousReviewID)"].tap()
+        let historical = app.staticTexts["An earlier coaching review"]
+        XCTAssertTrue(historical.waitForExistence(timeout: 8))
+
+        let secondID = try await publishCoaching(fixture)
+        XCTAssertTrue(app.buttons["coaching-version-\(secondID)"].waitForExistence(timeout: 10))
+        XCTAssertTrue(historical.exists)
+        app.buttons["Latest review"].tap()
+        XCTAssertTrue(app.staticTexts["Live coaching review 2"].waitForExistence(timeout: 8))
+
+        XCUIDevice.shared.press(.home)
+        _ = try await publishCoaching(fixture)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Live coaching review 3"].waitForExistence(timeout: 10))
+    }
+
+    private struct LiveCoachingFixture: Decodable {
+        let workoutID: Int
+        let previousReviewID: Int
+        let secret: String
+
+        enum CodingKeys: String, CodingKey {
+            case workoutID = "workout_id"
+            case previousReviewID = "previous_review_id"
+            case secret
+        }
+    }
+
+    @MainActor
+    private func publishCoaching(_ fixture: LiveCoachingFixture) async throws -> Int {
+        struct Published: Decodable { let id: Int }
+        let port = try XCTUnwrap(ProcessInfo.processInfo.environment["HAEARN_FIXTURE_PORT"])
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/__haearn_fixture__/publish_coaching"))
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(fixture.secret)", forHTTPHeaderField: "Authorization")
+        for _ in 0..<40 {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode
+            if status == 200 { return try JSONDecoder().decode(Published.self, from: data).id }
+            guard status == 409 else { throw URLError(.badServerResponse) }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        XCTFail("The coaching socket never confirmed its subscription and caught up.")
+        throw URLError(.timedOut)
+    }
+
+    @MainActor
+    func testNativeExerciseEditingPreservesLoggedSets() {
+        let app = launch()
+        submitPassword(app, email: "editor@example.com")
+        verify(app, code: "31415926")
+        openActiveWorkout(app)
+        app.buttons["Edit exercises"].tap()
+
+        let pressActions = app.buttons["Actions for Editing Press"]
+        XCTAssertTrue(pressActions.waitForExistence(timeout: 8))
+        pressActions.tap()
+        app.buttons["Replace exercise"].tap()
+        let replacement = app.navigationBars["Replace exercise"]
+        XCTAssertTrue(replacement.waitForExistence(timeout: 8))
+        let search = app.textFields["Find exercise"]
+        search.tap()
+        search.typeText("Editing Row\n")
+        let row = app.buttons["Editing Row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        app.buttons["exercise-picker-equipment"].tap()
+        app.buttons["Editing Cable Stack"].tap()
+        app.buttons["Save replacement"].tap()
+
+        let rowActions = app.buttons["Actions for Editing Row"]
+        XCTAssertTrue(rowActions.waitForExistence(timeout: 8))
+        rowActions.tap()
+        app.buttons["Move exercise"].tap()
+        let mover = app.navigationBars["Move exercise"]
+        XCTAssertTrue(mover.waitForExistence(timeout: 8))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Editing Curl")).firstMatch.tap()
+        let superset = app.staticTexts["Superset 1"]
+        XCTAssertTrue(superset.waitForExistence(timeout: 8))
+
+        rowActions.tap()
+        app.buttons["Move exercise"].tap()
+        XCTAssertTrue(mover.waitForExistence(timeout: 8))
+        app.buttons["Move to its own block"].tap()
+        XCTAssertTrue(superset.waitForNonExistence(timeout: 8))
+        app.buttons["Done editing"].tap()
+        checkSummarySet(app, value: "42.5 kg · 9 reps")
+        openExercise(app, named: "Editing Row")
+        XCTAssertTrue(app.staticTexts["9 reps"].waitForExistence(timeout: 8))
+        let editVariations = app.buttons["Edit variations"]
+        for _ in 0..<3 where !editVariations.isHittable { app.swipeUp() }
+        XCTAssertTrue(editVariations.isHittable)
+        editVariations.tap()
+        let editor = app.navigationBars["Exercise variations"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        app.buttons["variation-grip"].tap()
+        app.buttons["Wide"].tap()
+        app.buttons["variation-stance"].tap()
+        app.buttons["Sumo"].tap()
+        app.buttons["variation-bar"].tap()
+        app.buttons["Trap Bar"].tap()
+        let angle = app.textFields["variation-angle"]
+        angle.tap()
+        angle.typeText("-15")
+        editor.buttons["Save"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+        app.buttons["finish-exercise"].tap()
+        let summary = app.buttons.matching(identifier: "workout-exercise").matching(NSPredicate(
+            format: "label CONTAINS %@", "Wide Grip · Sumo · -15° · Trap Bar")).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        checkSummarySet(app, value: "42.5 kg · 9 reps")
+    }
+
+    @MainActor
     func testNativeWorkoutCanLogASetAndFinish() throws {
         let app = launch()
         submitPassword(app, email: "system@example.com")
@@ -53,7 +191,11 @@ final class WorkoutFlowTests: XCTestCase {
 
         checkTrainingDashboard(app)
         checkPreviousWorkout(app)
-        openActiveWorkout(app)
+        let active = app.buttons["Continue workout"]
+        XCTAssertTrue(active.waitForExistence(timeout: 15))
+        let workoutID = active.identifier.dropFirst("active-workout-".count)
+        XCTAssertFalse(workoutID.isEmpty)
+        active.tap()
         XCTAssertTrue(app.buttons["Add exercise"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["log-set"].exists)
         checkSummarySet(app, value: "42.5 kg · 9 reps")
@@ -186,7 +328,7 @@ final class WorkoutFlowTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["HAEARN_FIXTURE_PORT"] = fixturePort
         app.launch()
-        let recent = app.buttons["recent-workout"].firstMatch
+        let recent = app.buttons["recent-workout-\(workoutID)"]
         XCTAssertTrue(recent.waitForExistence(timeout: 15))
         recent.tap()
         openExercise(app)
@@ -456,7 +598,45 @@ final class WorkoutFlowTests: XCTestCase {
         app.buttons["Load volume"].tap()
         XCTAssertTrue(app.staticTexts["Load volume over 12 weeks"].waitForExistence(timeout: 8))
         attachScreenshot(app, named: "Training dashboard")
+        let history = app.buttons["training-history-analytics"]
+        for _ in 0..<3 where !history.isHittable { app.swipeUp() }
+        XCTAssertTrue(history.isHittable)
+        history.tap()
+        XCTAssertTrue(app.navigationBars["Training history"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Training cadence"].exists)
+        let duration = app.staticTexts["Session duration"]
+        for _ in 0..<3 where !duration.exists { app.swipeUp() }
+        XCTAssertTrue(duration.exists)
+        app.navigationBars["Training history"].buttons["Training dashboard"].tap()
+        checkPersonalRecordTimeline(app)
         app.navigationBars["Training dashboard"].buttons["Workouts"].tap()
+    }
+
+    @MainActor
+    private func checkPersonalRecordTimeline(_ app: XCUIApplication) {
+        let link = app.buttons["personal-record-timeline"]
+        for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+        XCTAssertTrue(link.isHittable)
+        link.tap()
+        let page = app.navigationBars["Personal records"]
+        XCTAssertTrue(page.waitForExistence(timeout: 8))
+
+        let kind = app.buttons["personal-record-type"]
+        kind.tap()
+        app.buttons["Heavier set"].tap()
+        let events = app.descendants(matching: .any).matching(identifier: "personal-record-event")
+        let weightRecord = events.matching(NSPredicate(format: "label CONTAINS %@", "25 kg × 5")).firstMatch
+        XCTAssertTrue(weightRecord.waitForExistence(timeout: 8))
+
+        let context = app.buttons["personal-record-context"]
+        context.tap()
+        app.buttons["Timeline Press — No equipment"].tap()
+        XCTAssertTrue(app.staticTexts["No records match these filters."].waitForExistence(timeout: 8))
+        kind.tap()
+        app.buttons["Set load"].tap()
+        let loadRecord = events.matching(NSPredicate(format: "label CONTAINS %@", "350 kg·reps")).firstMatch
+        XCTAssertTrue(loadRecord.waitForExistence(timeout: 8))
+        page.buttons["Training dashboard"].tap()
     }
 
     @MainActor

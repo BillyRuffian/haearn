@@ -7,7 +7,7 @@ features:
     paths: ['app/models/{user,session,site_setting}.rb', 'app/controllers/concerns/{authentication,human_verification}.rb', 'app/services/turnstile_*.rb', 'app/mailers/*']
   workouts:
     status: partial
-    evidence: Native workout summary with individual set recaps and whole-exercise management. Focused exercise detail with swipe actions and equipment selection, supersets, exact-equipment history, warm-up generation, load assistance and advanced set recording. Native notes, sharing, repeat, resume, delete, and paginated workout history with calendar filtering. The summary supports changing the gym and reordering exercise blocks while a workout is active.
+    evidence: Native workout summary with individual set recaps and whole-exercise management. Focused exercise detail with swipe actions and equipment selection, supersets, exact-equipment history, warm-up generation, load assistance and advanced set recording. Native notes, sharing, repeat, resume, delete, and paginated workout history with calendar filtering. The summary supports changing the gym and reordering exercise blocks while a workout is active. Exercise menus replace the exercise and equipment or move the entry between blocks, preserving its sets. The focused exercise view edits grip, stance, angle, and bar type using Rails options shared with the website.
     review: Repeat, resume and save as template use shared Rails rules. Both surfaces preserve equipment-specific units and set details. Equipment previews in the picker and workout load account-scoped photos.
     web_controllers: [workouts, workout_exercises, exercise_sets]
     paths: ['app/models/{workout,workout_block,workout_exercise,exercise_set}.rb', 'app/services/{workout_exercise_*,workout_share_text,workout_set_history,warmup_generator,exercise_set_*,weight_converter,training_session_*,mobile_workout_set_payload}.rb']
@@ -25,15 +25,15 @@ features:
     paths: ['app/models/{workout_template,template_*,training_program,program_*}.rb', 'app/services/{workout_template_*,program_*,todays_prescription,planning_payload}.rb']
   progress:
     status: partial
-    evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals, recent records and workout history. Native body metrics, consent-based Apple Health weight import, and progress photos. Native strength curves, strength scores, muscle load and density use the website calculations. Camera capture is implemented and awaits signed-device verification. Some website analytics views remain open.
+    evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals and workout history. The full personal-record timeline separates heavier sets and single-set load records by exact exercise and equipment. Training cadence, weekday counts, session duration, exercise frequency, muscle training recency and load share use the website calculations, alongside native strength curves, strength scores, muscle load and density. Native body metrics, consent-based Apple Health weight import, and progress photos. Signed-device camera verification remains open.
     review: The mobile dashboard tests confirm shared calculations and unit conversion. The shared record calculator accepts prior sets without weight. Progress photos share image normalization with equipment photos and keep their own ownership checks and upload limits.
     web_controllers: [dashboard, body_metrics, progress_photos]
     paths: ['app/models/{body_metric,apple_health_weight_import,progress_photo}.rb', 'app/services/{*analytics*,dashboard_page_data_builder,pr_calculator,private_photo_image}.rb']
   coaching:
     status: partial
-    evidence: Native completed-workout coaching supports requests, review history, equipment-specific recommendations and versioned notification links. Automatic foreground refresh and live delivery verification remain open.
+    evidence: Native completed-workout coaching supports requests, review history, equipment-specific recommendations and versioned notification links. A foreground socket receives workout-scoped invalidations and refreshes the authenticated review feed while preserving the selected historical version.
     web_controllers: [workout_analyses]
-    paths: ['app/{services,models}/ai/**', 'app/jobs/*workout_analysis*.rb', 'app/models/{workout_analysis,weekly_training_review}.rb']
+    paths: ['app/{services,models}/ai/**', 'app/jobs/*workout_analysis*.rb', 'app/models/{workout_analysis,weekly_training_review}.rb', 'app/channels/{application_cable/connection,mobile_coaching_channel}.rb']
   notifications:
     status: partial
     evidence: Native notification center with read state and local rest timer alerts. The app icon badge reconciles on foreground, read and sign-out. APNs sends account-bound, generic alerts for workout reviews and eligible server rest events, with exact review routing. Live Apple delivery on a signed device remains open.
@@ -56,17 +56,21 @@ features:
     evidence: The native API and web app share Rails domain rules. Unmapped web changes require a shared compatibility review.
     web_controllers: []
     paths: ['config/routes.rb', 'config/initializers/**', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
-    review: Both clients share workout formatting and account-scoped Apple Health receipts. The mobile API adds owner-scoped notification lookup and installation registration. The migration skips APNs delivery for existing notifications.
+    review: Both clients share workout formatting and account-scoped Apple Health receipts. The mobile API adds owner-scoped notification lookup and installation registration. The migration skips APNs delivery for existing notifications. The workout exercise editing routes use the browser’s replacement and grouping rules and return the existing workout payload. The mobile coaching socket is restricted to bearer-authenticated sessions and reuses the published review API. Exercise variation changes share the workout model and retain the existing set data.
 required_ios_tests:
+  - MobileAPITests/testProductionCoachingUsesTheFixedSecureSocketAndOrigin()
   - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
   - MobileAPITests/testNativePushLinksRequireTheCurrentAccountAndRegistration()
   - MobileAPITests/testPathCannotEscapeTheVersionedAPI()
   - MobileAPITests/testSearchUsesAQueryValue()
   - MobileAPITests/testExplicitEmptyWeightCanClearASet()
   - MobileAPITests/testRestTimerUsesAnAbsoluteDeadline()
+  - MobileAPITests/testWorkoutInProgressRequiresAnActiveSessionAndWorkout()
   - MobileAPITests/testWorkoutActivitySummarizesWorkingSetsAndRest()
   - MobileAPITests/testOfflineStoreRequiresMatchingCredentialsAndCanDiscardQueuedData()
   - WorkoutFlowTests/testNativeSignInRejectsIncorrectCodeAndRestoresSession()
+  - WorkoutFlowTests/testNativeExerciseEditingPreservesLoggedSets()
+  - WorkoutFlowTests/testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection()
   - WorkoutFlowTests/testNativeWorkoutCanLogASetAndFinish()
   - WorkoutFlowTests/testNativeOfflineSetSurvivesRemovedExerciseAndUnblocksWorkout()
   - WorkoutFlowTests/testNativePlanningCreatesATemplateAndProgram()

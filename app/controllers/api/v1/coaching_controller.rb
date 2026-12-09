@@ -5,7 +5,8 @@ module Api
 
       def index
         versions = @workout.workout_analyses.newest_first.limit(10)
-        render json: { review: versions.first && review(versions.first), versions: versions.map { |item| version(item) } }
+        render json: { review: versions.first && review(versions.first), versions: versions.map { |item| version(item) },
+          live_updates: true }
       end
 
       def show

@@ -210,6 +210,7 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     headers = bearer(workout.user)
     get base, headers: headers
     assert_response :ok
+    assert_equal true, response.parsed_body.fetch('live_updates')
     review = response.parsed_body.fetch('review')
     assert_equal [ record.id, 'Good progress' ], review.values_at('id', 'summary')
     schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('MobileCoachingReview')

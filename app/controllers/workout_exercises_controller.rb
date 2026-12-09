@@ -75,25 +75,11 @@ class WorkoutExercisesController < ApplicationController
   # Moves exercise to different block (for creating/breaking supersets)
   # Supports creating new block via target_block_id='new'
   def move_to_block
-    target_block_id = params[:target_block_id]
+    target = params[:target_block_id]
+    raise ActiveRecord::RecordNotFound if target.blank?
 
-    if target_block_id == 'new'
-      # Let WorkoutBlock apply the user's default rest and next position.
-      target_block = @workout.workout_blocks.create!
-    else
-      target_block = @workout.workout_blocks.find(target_block_id)
-    end
-
-    old_block = @workout_exercise.workout_block
-
-    # Move the exercise
-    @workout_exercise.update!(
-      workout_block: target_block,
-      position: target_block.workout_exercises.count + 1
-    )
-
-    # Delete old block if empty
-    old_block.destroy if old_block.workout_exercises.empty?
+    target_id = target == 'new' ? nil : target
+    @workout.with_lock { @workout_exercise.reload.move_to_block!(target_id) }
 
     redirect_to @workout, notice: 'Exercise moved.'
   end
@@ -231,17 +217,11 @@ class WorkoutExercisesController < ApplicationController
   # Preserves block position, sets, and session_notes
   # Refreshes persistent_notes from new exercise+machine history
   def perform_swap
-    exercise = Exercise.for_user(Current.user).find(params[:exercise_id])
-    machine = params[:machine_id].present? ? @workout.gym.machines.active.find(params[:machine_id]) : nil
-
-    @workout_exercise.update!(
-      exercise: exercise,
-      machine: machine
-    )
-
-    # Refresh persistent_notes from previous workout with new exercise+machine combo
-    prev = @workout_exercise.previous_workout_exercise
-    @workout_exercise.update!(persistent_notes: prev&.persistent_notes)
+    @workout.with_lock do
+      exercise = Exercise.for_user(Current.user).find(params[:exercise_id])
+      machine = @workout.gym.machines.active.find(params[:machine_id]) if params[:machine_id].present?
+      @workout_exercise.reload.replace_context!(exercise: exercise, machine: machine)
+    end
 
     redirect_to @workout, notice: 'Exercise swapped.'
   end

@@ -6,7 +6,7 @@ module Api
       TRACKING_FIELDS = MobileWorkoutSetPayload::TRACKING_FIELDS
 
       before_action :find_workout, only: %i[
-        show finish repeat continue update_notes change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise equipment exercise_context generate_warmups update_exercise_notes create_set update_set duplicate_set delete_set
+        show finish repeat continue update_notes change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise replace_exercise move_exercise equipment exercise_context generate_warmups update_exercise_notes update_variations create_set update_set duplicate_set delete_set
       ]
 
       def index
@@ -145,6 +145,31 @@ module Api
         render json: detail
       end
 
+      def replace_exercise
+        exercise_id = params[:exercise_id]
+        machine_id = params[:machine_id]
+        unless positive_id?(exercise_id) && (machine_id.nil? || positive_id?(machine_id))
+          return render_error(:bad_request, 'invalid_request')
+        end
+
+        edit_workout_exercise do |entry|
+          exercise = Exercise.for_user(mobile_user).find(exercise_id)
+          machine = @workout.gym.machines.active.find(machine_id) if machine_id
+          entry.replace_context!(exercise: exercise, machine: machine)
+        end
+      end
+
+      def move_exercise
+        block_id = params[:target_block_id]
+        unless params.key?(:target_block_id) && (block_id.nil? || positive_id?(block_id))
+          return render_error(:bad_request, 'invalid_request')
+        end
+
+        edit_workout_exercise do |entry|
+          entry.move_to_block!(block_id) if block_id || entry.workout_block.superset?
+        end
+      end
+
       def exercise_context
         entry = find_exercise
         history = WorkoutSetHistory.new(entry)
@@ -239,6 +264,16 @@ module Api
         render json: detail
       end
 
+      def update_variations
+        input = params.expect(workout_exercise: WorkoutExercise::VARIATION_FIELDS)
+        valid = input.to_h.all? do |field, value|
+          value.nil? || (field == 'incline_angle' ? value.is_a?(Integer) : value.is_a?(String))
+        end
+        return render_error(:bad_request, 'invalid_request') unless valid
+
+        edit_workout_exercise { |entry| entry.update!(input) }
+      end
+
       def update_set
         exercise = find_exercise
         updated = @workout.with_lock do
@@ -286,6 +321,22 @@ module Api
 
       def find_exercise
         @workout.workout_exercises.find(params[:workout_exercise_id])
+      end
+
+      def edit_workout_exercise
+        edited = @workout.with_lock do
+          next unless @workout.in_progress?
+
+          yield find_exercise
+          true
+        end
+        return render_error(:conflict, 'workout_finished') unless edited
+
+        render json: detail
+      end
+
+      def positive_id?(value)
+        value.is_a?(Integer) && value.positive?
       end
 
       def valid_request_id?(value)
@@ -355,8 +406,8 @@ module Api
 
       def detail
         blocks = @workout.workout_blocks.includes(workout_exercises: %i[exercise machine exercise_sets template_exercise])
-        summary(@workout).merge(notes: @workout.notes, can_continue: @workout.can_continue?,
-          program_session: program_session_payload, blocks: blocks.map do |block|
+        summary(@workout).merge(notes: @workout.notes, can_continue: @workout.can_continue?, supports_exercise_editing: true,
+          variation_options: variation_options, program_session: program_session_payload, blocks: blocks.map do |block|
             { id: block.id, rest_seconds: block.rest_seconds,
               exercises: block.workout_exercises.sort_by(&:position).map { |exercise| exercise_payload(exercise) } }
           end)
@@ -370,6 +421,15 @@ module Api
           scheduled_on: execution.scheduled_on.iso8601, adherence_score: execution.adherence_score }
       end
 
+      def variation_options
+        {
+          grip_widths: WorkoutExercise::GRIP_WIDTHS.map { |id| { id: id, name: id.titleize } },
+          stances: WorkoutExercise::STANCES.map { |id| { id: id, name: id.titleize } },
+          bar_types: WorkoutExercise::BAR_TYPE_LABELS.map { |id, name| { id: id, name: name } },
+          min_angle: WorkoutExercise::INCLINE_ANGLES.min, max_angle: WorkoutExercise::INCLINE_ANGLES.max
+        }
+      end
+
       def exercise_payload(entry)
         machine = entry.machine
         unit = machine&.display_unit.presence || mobile_user.preferred_unit
@@ -378,6 +438,8 @@ module Api
           has_weight: entry.exercise.has_weight?, machine: machine&.name, unit: unit,
           session_notes: entry.session_notes, persistent_notes: entry.persistent_notes, logging_context: logging_context(entry),
           equipment_setup: machine&.setup_memory_summary.presence,
+          variations: entry.attributes.slice(*WorkoutExercise::VARIATION_FIELDS.map(&:to_s)).transform_values(&:presence),
+          variation_summary: entry.variation_summary.presence,
           plate_loaded: machine&.plate_loaded? || false,
           prescription: prescription_payload(entry),
           sets: entry.exercise_sets.sort_by { |set| [ set.position, set.id ] }.map { |set| set_payload(set, entry) }

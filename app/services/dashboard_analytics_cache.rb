@@ -63,7 +63,8 @@ class DashboardAnalyticsCache
 
   def self.cache_key(user_id:, key:, cache_store: self.cache_store)
     version = version_for(user_id:, key:, cache_store:)
-    "dashboard:analytics:v2:user:#{user_id}:#{key}:version:#{version}"
+    schema_version = key.to_s == 'pr_timeline' ? 'v3' : 'v2'
+    "dashboard:analytics:#{schema_version}:user:#{user_id}:#{key}:version:#{version}"
   end
 
   def self.cache_store

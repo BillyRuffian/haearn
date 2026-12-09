@@ -8,10 +8,18 @@ class MobileCredential < ApplicationRecord
   end
 
   def self.access_session(token)
+    access_credential(token)&.mobile_session
+  end
+
+  def self.access_credential(token)
     return unless token.is_a?(String) && TOKEN_PATTERN.match?(token)
 
     credential = includes(mobile_session: :user).find_by(access_digest: digest(token), rotated_at: nil)
-    credential&.mobile_session if credential&.access_expires_at&.future? && credential.mobile_session.current?
+    credential if credential&.current_access?
+  end
+
+  def current_access?
+    rotated_at.nil? && access_expires_at&.future? && mobile_session.current?
   end
 
   def self.refresh(token)

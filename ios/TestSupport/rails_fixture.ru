@@ -16,4 +16,9 @@ end
 
 MobileSignInChallenge.singleton_class.prepend(IOSFixtureSignInCode)
 MobileAccountChallenge.singleton_class.prepend(IOSFixtureSignInCode)
-run Rails.application
+if File.file?(File.join(fixture_root, 'coaching.json'))
+  require File.join(Dir.pwd, 'ios/TestSupport/live_coaching_fixture')
+  run IOSLiveCoachingFixture.new(Rails.application, fixture_root)
+else
+  run Rails.application
+end

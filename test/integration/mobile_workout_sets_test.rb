@@ -136,6 +136,119 @@ class MobileWorkoutSetsTest < ActionDispatch::IntegrationTest
     assert WorkoutExercise.exists?(entry.id)
   end
 
+  test 'replacement preserves logged sets and session notes while adopting the exact new setup' do
+    user = users(:system)
+    owner = bearer(user)
+    entry = workout_exercises(:active_logging)
+    original_context = { exercise_id: entry.exercise_id, machine_id: entry.machine_id, unit: 'kg', weight_ratio: 1 }
+    previous = workout_exercises(:previous_logging)
+    replacement = user.exercises.create!(name: 'Replacement press', exercise_type: 'reps', primary_muscle_group: 'chest')
+    previous.update!(exercise: replacement, machine: nil, persistent_notes: 'Use a narrower grip')
+    entry.update!(session_notes: 'Right side fatigued', persistent_notes: 'Old setup')
+    original_block = entry.workout_block_id
+    original_position = entry.position
+    saved_set = exercise_sets(:active_logging_first_set)
+    url = "/api/v1/workouts/#{entry.workout.id}/exercises/#{entry.id}"
+
+    patch "#{url}/replace", params: { exercise_id: replacement.id }, headers: bearer(users(:one)), as: :json
+    assert_response :not_found
+    patch "#{url}/replace", params: { exercise_id: replacement.id, machine_id: machines(:one).id }, headers: owner, as: :json
+    assert_response :not_found
+    patch "#{url}/replace", params: { exercise_id: exercises(:one).id }, headers: owner, as: :json
+    assert_response :not_found
+    assert_equal original_context[:exercise_id], entry.reload.exercise_id
+
+    patch "#{url}/replace", params: { exercise_id: replacement.id }, headers: owner, as: :json
+    assert_response :ok
+    result = response.parsed_body
+    assert schema('WorkoutDetail').valid?(result)
+    assert result.fetch('supports_exercise_editing')
+    assert_equal [ replacement.id, nil, original_block, original_position, 'Right side fatigued', 'Use a narrower grip' ],
+      entry.reload.values_at(:exercise_id, :machine_id, :workout_block_id, :position, :session_notes, :persistent_notes)
+    assert_equal saved_set.id, entry.exercise_sets.sole.id
+
+    post "#{url}/sets", params: { exercise_set: { reps: 11 }, client_request_id: SecureRandom.uuid,
+      logging_context: original_context }, headers: owner, as: :json
+    assert_response :conflict
+    assert_equal [ saved_set.id ], entry.exercise_sets.reload.ids
+
+    completed_url = "/api/v1/workouts/#{previous.workout.id}/exercises/#{previous.id}/replace"
+    patch completed_url, params: { exercise_id: entry.exercise_id }, headers: owner, as: :json
+    assert_response :conflict
+  end
+
+  test 'moving preserves logged sets and cleans up empty blocks without touching other workouts' do
+    user = users(:system)
+    user.update!(default_rest_seconds: 150)
+    owner = bearer(user)
+    entry = workout_exercises(:active_logging)
+    workout = entry.workout
+    initial_block = entry.workout_block
+    target = workout.workout_blocks.create!(rest_seconds: 60)
+    sibling = target.workout_exercises.create!(exercise: entry.exercise, position: 4)
+    foreign_block = workout_exercises(:previous_logging).workout_block
+    set_id = entry.exercise_sets.sole.id
+    url = "/api/v1/workouts/#{workout.id}/exercises/#{entry.id}/block"
+
+    patch url, params: { target_block_id: foreign_block.id }, headers: owner, as: :json
+    assert_response :not_found
+    patch url, params: { unknown: nil }, headers: owner, as: :json
+    assert_response :bad_request
+    assert_equal initial_block.id, entry.reload.workout_block_id
+
+    patch url, params: { target_block_id: target.id }, headers: owner, as: :json
+    assert_response :ok
+    assert_equal [ sibling.id, entry.id ], target.workout_exercises.reload.ids
+    assert_equal 5, entry.reload.position
+    assert_not WorkoutBlock.exists?(initial_block.id)
+
+    patch url, params: { target_block_id: nil }, headers: owner, as: :json
+    assert_response :ok
+    solo = entry.reload.workout_block
+    assert_equal 150, solo.rest_seconds
+    assert_equal [ sibling.id ], target.workout_exercises.reload.ids
+    assert_equal [ set_id ], entry.exercise_sets.reload.ids
+
+    assert_no_difference 'WorkoutBlock.count' do
+      patch url, params: { target_block_id: nil }, headers: owner, as: :json
+      assert_response :ok
+    end
+    assert_equal solo.id, entry.reload.workout_block_id
+  end
+
+  test 'exercise variations share website choices and can be cleared without changing sets' do
+    user = users(:system)
+    owner = bearer(user)
+    entry = workout_exercises(:active_logging)
+    saved_set = entry.exercise_sets.sole
+    path = "/api/v1/workouts/#{entry.workout.id}/exercises/#{entry.id}/variations"
+    settings = { grip_width: 'wide', stance: 'sumo', incline_angle: -15, bar_type: 'trap_bar' }
+
+    patch path, params: { workout_exercise: settings }, headers: bearer(users(:two)), as: :json
+    assert_response :not_found
+    patch path, params: { workout_exercise: settings.merge(incline_angle: -100) }, headers: owner, as: :json
+    assert_response :unprocessable_entity
+    patch path, params: { workout_exercise: settings }, headers: owner, as: :json
+    assert_response :ok
+    result = response.parsed_body
+    assert schema('WorkoutDetail').valid?(result)
+    assert_equal WorkoutExercise::BAR_TYPES, result.dig('variation_options', 'bar_types').pluck('id')
+    assert_equal [ -90, 90 ], result.fetch('variation_options').values_at('min_angle', 'max_angle')
+    assert_equal settings.stringify_keys, result.dig('blocks', 0, 'exercises', 0, 'variations')
+    assert_equal 'Wide Grip · Sumo · -15° · Trap Bar', result.dig('blocks', 0, 'exercises', 0, 'variation_summary')
+
+    sign_in_as user
+    get workout_path(entry.workout)
+    assert_response :ok
+    assert_includes response.body, entry.reload.variation_summary
+
+    patch path, params: { workout_exercise: settings.transform_values { nil } }, headers: owner, as: :json
+    assert_response :ok
+    assert_not entry.reload.has_variations?
+    assert_equal saved_set.id, entry.exercise_sets.sole.id
+    assert_nil response.parsed_body.dig('blocks', 0, 'exercises', 0, 'variation_summary')
+  end
+
   private
 
   def bearer(user)

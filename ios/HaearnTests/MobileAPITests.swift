@@ -3,6 +3,20 @@ import XCTest
 
 final class MobileAPITests: XCTestCase {
     @MainActor
+    func testWorkoutInProgressRequiresAnActiveSessionAndWorkout() {
+        let model = HaearnModel()
+        model.workouts = WorkoutIndex(activeId: 7, workouts: [])
+        XCTAssertFalse(model.hasWorkoutInProgress)
+
+        model.screen = .signedIn(.init(id: 42, name: "Fixture", preferredUnit: "kg", defaultRestSeconds: nil, restAlerts: nil))
+        XCTAssertTrue(model.hasWorkoutInProgress)
+
+        let finished = WorkoutSummary(id: 7, gym: "Fixture gym", startedAt: .now, finishedAt: .now)
+        model.workouts = WorkoutIndex(activeId: nil, workouts: [finished])
+        XCTAssertFalse(model.hasWorkoutInProgress)
+    }
+
+    @MainActor
     func testNativePushLinksRequireTheCurrentAccountAndRegistration() throws {
         let binding = UUID()
         let fields: [String: Any] = ["notification_id": 7, "binding": binding.uuidString, "kind": "workout_analysis"]
@@ -90,6 +104,14 @@ final class MobileAPITests: XCTestCase {
         let cleared = try await store.read()
         XCTAssertNil(cleared)
         try FileManager.default.removeItem(at: directory)
+    }
+
+    func testProductionCoachingUsesTheFixedSecureSocketAndOrigin() throws {
+        let request = try MobileEndpoint.production.coachingSocketRequest()
+        XCTAssertEqual(request.url?.absoluteString, "wss://www.haearn.com/api/v1/coaching-events")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Origin"), "https://www.haearn.com")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Sec-WebSocket-Protocol"), "actioncable-v1-json")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
     }
 
     func testProductionRequestsUseTheVersionedHTTPSAPI() throws {

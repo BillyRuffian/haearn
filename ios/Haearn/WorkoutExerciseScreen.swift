@@ -17,6 +17,36 @@ struct ExerciseSessionContext: Decodable {
     let recordIds: [Int]
 }
 
+struct WorkoutVariationOptions: Codable {
+    struct Option: Codable, Identifiable {
+        let id: String
+        let name: String
+    }
+
+    let gripWidths: [Option]
+    let stances: [Option]
+    let barTypes: [Option]
+    let minAngle: Int
+    let maxAngle: Int
+}
+
+struct WorkoutVariations: Codable {
+    var gripWidth: String?
+    var stance: String?
+    var inclineAngle: Int?
+    var barType: String?
+
+    enum CodingKeys: String, CodingKey { case gripWidth, stance, inclineAngle, barType }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(gripWidth, forKey: .gripWidth)
+        try values.encode(stance, forKey: .stance)
+        try values.encode(inclineAngle, forKey: .inclineAngle)
+        try values.encode(barType, forKey: .barType)
+    }
+}
+
 struct WorkoutExerciseScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,6 +58,7 @@ struct WorkoutExerciseScreen: View {
     @State private var context: ExerciseSessionContext?
     @State private var selection: SetSelection?
     @State private var editingNotes = false
+    @State private var editingVariations = false
     @State private var showingWarmups = false
     @State private var removal: SetRemoval?
     @State private var duplicateIds: [Int: UUID] = [:]
@@ -58,7 +89,7 @@ struct WorkoutExerciseScreen: View {
                 let logging = workout.finishedAt == nil && model.pendingFinishId != workoutId
                 List {
                     sets(exercise, logging: logging)
-                    setup(exercise)
+                    setup(exercise, canEditVariations: logging && workout.variationOptions != nil)
                     history(exercise)
                     if let context = exercise.loggingContext, !model.usingOfflineData {
                         NavigationLink {
@@ -117,6 +148,12 @@ struct WorkoutExerciseScreen: View {
                 .sheet(isPresented: $editingNotes) {
                     ExerciseNotesEditor(model: model, workoutId: workoutId, exercise: exercise)
                 }
+                .sheet(isPresented: $editingVariations) {
+                    if let options = workout.variationOptions, let variations = exercise.variations {
+                        ExerciseVariationsEditor(model: model, workoutId: workoutId, exerciseId: exercise.id,
+                                                 options: options, variations: variations)
+                    }
+                }
                 .sheet(isPresented: $showingWarmups, onDismiss: { Task { await refreshContext() } }) {
                     WarmupEditor(model: model, workoutId: workoutId, exercise: exercise)
                 }
@@ -147,7 +184,7 @@ struct WorkoutExerciseScreen: View {
         }
     }
 
-    private func setup(_ exercise: WorkoutDetail.Exercise) -> some View {
+    private func setup(_ exercise: WorkoutDetail.Exercise, canEditVariations: Bool) -> some View {
         Section("Equipment and setup") {
             LabeledContent("Equipment", value: exercise.machine ?? "None")
             if let machineId = exercise.loggingContext?.machineId, let name = exercise.machine, !model.usingOfflineData {
@@ -158,6 +195,14 @@ struct WorkoutExerciseScreen: View {
                 }
             }
             if let equipment = exercise.equipmentSetup { Text(equipment).foregroundStyle(.secondary) }
+            if let summary = exercise.variationSummary {
+                LabeledContent("Variations", value: summary)
+                    .accessibilityIdentifier("exercise-variation-summary")
+            }
+            if canEditVariations && exercise.variations != nil {
+                Button("Edit variations", systemImage: "slider.horizontal.3") { editingVariations = true }
+                    .disabled(model.busy)
+            }
             if let ratio = exercise.loggingContext?.weightRatio, ratio != 1 {
                 LabeledContent("Load ratio", value: ratio.formatted())
             }
@@ -355,6 +400,89 @@ private struct WarmupEditor: View {
                     .disabled((SetNumber.decimal(text) ?? 0) <= 0 || model.busy)
                 }
             }
+        }
+    }
+}
+
+private struct ExerciseVariationsEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: HaearnModel
+    let workoutId: Int
+    let exerciseId: Int
+    let options: WorkoutVariationOptions
+    @State private var variations: WorkoutVariations
+    @State private var angle: String
+
+    init(model: HaearnModel, workoutId: Int, exerciseId: Int, options: WorkoutVariationOptions,
+         variations: WorkoutVariations) {
+        self.model = model
+        self.workoutId = workoutId
+        self.exerciseId = exerciseId
+        self.options = options
+        _variations = State(initialValue: variations)
+        _angle = State(initialValue: variations.inclineAngle.map(String.init) ?? "")
+    }
+
+    private var values: WorkoutVariations? {
+        var result = variations
+        let input = angle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if input.isEmpty {
+            result.inclineAngle = nil
+        } else if let degrees = Int(input), degrees >= options.minAngle, degrees <= options.maxAngle {
+            result.inclineAngle = degrees
+        } else {
+            return nil
+        }
+        return result
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                picker("Grip", selection: $variations.gripWidth, options: options.gripWidths)
+                    .accessibilityIdentifier("variation-grip")
+                picker("Stance", selection: $variations.stance, options: options.stances)
+                    .accessibilityIdentifier("variation-stance")
+                LabeledContent("Angle (°)") {
+                    TextField("Optional", text: $angle)
+                        .keyboardType(.numbersAndPunctuation)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityLabel("Angle in degrees")
+                        .accessibilityIdentifier("variation-angle")
+                }
+                if values == nil {
+                    Text("Enter a whole angle from \(options.minAngle)° to \(options.maxAngle)°.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                picker("Bar type", selection: $variations.barType, options: options.barTypes)
+                    .accessibilityIdentifier("variation-bar")
+            }
+            .navigationTitle("Exercise variations")
+            .disabled(model.busy)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let values else { return }
+                        Task {
+                            let saved = await model.editWorkoutExercise(workoutId) {
+                                try await $0.saveVariations(workoutId: workoutId, exerciseId: exerciseId, variations: values)
+                            }
+                            if saved { dismiss() }
+                        }
+                    }
+                    .disabled(values == nil || model.busy)
+                }
+            }
+        }
+    }
+
+    private func picker(_ title: String, selection: Binding<String?>,
+                        options: [WorkoutVariationOptions.Option]) -> some View {
+        Picker(title, selection: selection) {
+            Text("Unspecified").tag(String?.none)
+            ForEach(options) { option in Text(option.name).tag(Optional(option.id)) }
         }
     }
 }

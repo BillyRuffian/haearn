@@ -43,6 +43,11 @@ final class HaearnModel: ObservableObject {
 
     var activeWorkoutID: Int? { (offlineState?.index ?? workouts)?.activeId }
 
+    var hasWorkoutInProgress: Bool {
+        guard signedInAccountId != nil, let id = activeWorkoutID else { return false }
+        return pendingFinishId != id
+    }
+
     var signedInAccountId: Int? {
         if case .signedIn(let profile) = screen { return profile.id }
         return nil
@@ -503,9 +508,13 @@ final class HaearnModel: ObservableObject {
     }
 
     func removeExercise(workoutId: Int, entryId: Int) async {
+        _ = await editWorkoutExercise(workoutId) { try await $0.removeExercise(workoutId: workoutId, entryId: entryId) }
+    }
+
+    func editWorkoutExercise(_ workoutId: Int, operation: (MobileAPI) async throws -> WorkoutDetail) async -> Bool {
         await run {
             try await syncBeforeEditingWorkout(workoutId)
-            let updated = try await api.removeExercise(workoutId: workoutId, entryId: entryId)
+            let updated = try await operation(api)
             workout = updated
             try await persistVerified { updateCachedWorkout(&$0, detail: updated) }
         }
@@ -552,7 +561,7 @@ final class HaearnModel: ObservableObject {
         }
     }
 
-    func resumeWorkoutActivity() async {
+    func resumeWorkoutActivity(refreshWorkoutIndex: Bool) async {
         await syncPendingWorkouts()
         await refreshRestDefault()
         if let id = activityWorkoutID {
@@ -561,6 +570,8 @@ final class HaearnModel: ObservableObject {
             } else {
                 await loadWorkouts()
             }
+        } else if refreshWorkoutIndex, signedInAccountId != nil {
+            await loadWorkouts()
         }
         await loadNotifications(quietly: true)
         await syncNativePushAuthorization()
@@ -742,10 +753,14 @@ final class HaearnModel: ObservableObject {
         return result
     }
 
-    func loadScreen<Result>(_ operation: (MobileAPI) async throws -> Result) async -> Result? {
+    func loadScreen<Result>(quietly: Bool = false, _ operation: (MobileAPI) async throws -> Result) async -> Result? {
         var result: Result?
-        await run(waitForIdle: true) { result = try await operation(api) }
+        await run(waitForIdle: true, quietly: quietly) { result = try await operation(api) }
         return Task.isCancelled ? nil : result
+    }
+
+    func observeCoaching(_ workoutId: Int, onChange: () async -> Void) async throws {
+        try await api.observeCoaching(workoutId, onChange: onChange)
     }
 
     func savePreferences(_ input: AccountPreferences) async -> AccountPreferences? {
@@ -764,7 +779,7 @@ final class HaearnModel: ObservableObject {
     }
 
     @discardableResult
-    private func run(waitForIdle: Bool = false, _ operation: () async throws -> Void) async -> Bool {
+    private func run(waitForIdle: Bool = false, quietly: Bool = false, _ operation: () async throws -> Void) async -> Bool {
         if waitForIdle {
             guard case let .signedIn(account) = screen else { return false }
             if busy {
@@ -776,7 +791,7 @@ final class HaearnModel: ObservableObject {
         }
         guard !busy, !Task.isCancelled else { return false }
         busy = true
-        error = nil
+        if !quietly { error = nil }
         defer {
             busy = false
             reconcileWorkoutActivity()
@@ -797,9 +812,9 @@ final class HaearnModel: ObservableObject {
             }
             error = rejected.localizedDescription
         } catch is URLError {
-            error = "Couldn’t reach Haearn. Check your connection and try again."
+            if !quietly { error = "Couldn’t reach Haearn. Check your connection and try again." }
         } catch {
-            self.error = error.localizedDescription
+            if !quietly { self.error = error.localizedDescription }
         }
         return false
     }
@@ -973,6 +988,7 @@ struct WorkoutListScreen: View {
                 Section("Training") {
                     if let active = model.workouts?.activeId {
                         NavigationLink(value: active) { Label("Continue workout", systemImage: "play.circle") }
+                            .accessibilityIdentifier("active-workout-\(active)")
                     } else {
                         Button("Start workout", systemImage: "plus.circle") {
                             Task { choosingGym = await model.loadGyms() }
@@ -998,7 +1014,7 @@ struct WorkoutListScreen: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .accessibilityIdentifier("recent-workout")
+                        .accessibilityIdentifier("recent-workout-\(workout.id)")
                     }
                 }
             }
@@ -1123,9 +1139,9 @@ struct WorkoutScreen: View {
     let id: Int
     let openWorkout: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var choosingExercise = false
+    @State private var exercisePicker: ExercisePicker.Purpose?
+    @State private var moveExercise: WorkoutDetail.Exercise?
     @State private var confirmingFinish = false
-    @State private var targetBlock: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editMode: EditMode = .inactive
@@ -1166,7 +1182,7 @@ struct WorkoutScreen: View {
     }
 
     private func workoutList(_ workout: WorkoutDetail) -> some View {
-        let exerciseIDs = workout.blocks.flatMap(\.exercises).map(\.id)
+        let exerciseGroups = workout.blocks.map { $0.exercises.map(\.id) }
         let animation = reduceMotion ? nil : Animation.spring(response: 0.34, dampingFraction: 0.82)
         return List {
             overview(workout)
@@ -1177,7 +1193,7 @@ struct WorkoutScreen: View {
             editingActions(workout)
         }
         .disabled(model.busy)
-        .animation(animation, value: exerciseIDs)
+        .animation(animation, value: exerciseGroups)
         .refreshable { await model.loadWorkout(id) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if workout.finishedAt == nil && model.pendingFinishId != workout.id {
@@ -1268,8 +1284,13 @@ struct WorkoutScreen: View {
 
     private func shareAndExerciseSheets(_ content: some View) -> some View {
         content
-        .sheet(isPresented: $choosingExercise) {
-            ExercisePicker(model: model, workoutId: id, blockId: targetBlock)
+        .sheet(item: $exercisePicker) { purpose in
+            ExercisePicker(model: model, workoutId: id, purpose: purpose)
+        }
+        .sheet(item: $moveExercise) { exercise in
+            if let workout = model.workout, workout.id == id {
+                MoveWorkoutExerciseScreen(model: model, workout: workout, exercise: exercise)
+            }
         }
         .environment(\.editMode, $editMode)
         .sheet(isPresented: $savingTemplate) { SaveWorkoutTemplateScreen(model: model, workoutId: id) }
@@ -1441,12 +1462,34 @@ struct WorkoutScreen: View {
         ForEach(Array(workout.blocks.enumerated()), id: \.element.id) { index, block in
             Section {
                 ForEach(block.exercises) { exercise in
-                    NavigationLink {
-                        WorkoutExerciseScreen(model: model, workoutId: id, exerciseId: exercise.id, openWorkout: openWorkout)
-                    } label: {
-                        exerciseSummary(exercise)
+                    if logging && editMode.isEditing && workout.supportsExerciseEditing == true {
+                        HStack {
+                            exerciseSummary(exercise)
+                            Spacer(minLength: 8)
+                            Menu {
+                                Button("Replace exercise", systemImage: "arrow.triangle.swap") {
+                                    openExercisePicker(.replace(exercise))
+                                }
+                                if workout.blocks.count > 1 || block.exercises.count > 1 {
+                                    Button("Move exercise", systemImage: "arrow.up.arrow.down") { moveExercise = exercise }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.title3)
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .accessibilityLabel("Actions for \(exercise.name)")
+                            .accessibilityIdentifier("workout-exercise-actions-\(exercise.id)")
+                            .buttonStyle(.borderless)
+                        }
+                    } else {
+                        NavigationLink {
+                            WorkoutExerciseScreen(model: model, workoutId: id, exerciseId: exercise.id, openWorkout: openWorkout)
+                        } label: {
+                            exerciseSummary(exercise)
+                        }
+                        .accessibilityIdentifier("workout-exercise")
                     }
-                    .accessibilityIdentifier("workout-exercise")
                 }
                 .onDelete(perform: logging ? { offsets in
                     if let index = offsets.first { exerciseToRemove = block.exercises[index] }
@@ -1513,6 +1556,9 @@ struct WorkoutScreen: View {
                 if let machine = exercise.machine {
                     Text(machine).font(.subheadline).foregroundStyle(.secondary)
                 }
+                if let variations = exercise.variationSummary {
+                    Text(variations).font(.caption).foregroundStyle(.secondary)
+                }
                 if exercise.sets.isEmpty && pending.isEmpty {
                     Text("No sets yet").font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -1567,8 +1613,56 @@ struct WorkoutScreen: View {
     }
 
     private func openExercises(blockId: Int? = nil) {
-        targetBlock = blockId
-        Task { choosingExercise = await model.loadExercises(search: "", workoutId: id) }
+        openExercisePicker(.add(blockId: blockId))
+    }
+
+    private func openExercisePicker(_ purpose: ExercisePicker.Purpose) {
+        Task {
+            if await model.loadExercises(search: "", workoutId: id) { exercisePicker = purpose }
+        }
+    }
+}
+
+private struct MoveWorkoutExerciseScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: HaearnModel
+    let workout: WorkoutDetail
+    let exercise: WorkoutDetail.Exercise
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(exercise.name) {
+                    ForEach(Array(workout.blocks.enumerated()), id: \.element.id) { index, block in
+                        if !block.exercises.contains(where: { $0.id == exercise.id }) {
+                            Button {
+                                move(to: block.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Block \(index + 1)").font(.headline)
+                                    Text(block.exercises.map(\.name).joined(separator: " + "))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        } else if block.exercises.count > 1 {
+                            Button("Move to its own block", systemImage: "square.split.2x1") { move(to: nil) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Move exercise")
+            .disabled(model.busy)
+            .toolbar { Button("Cancel") { dismiss() }.disabled(model.busy) }
+        }
+    }
+
+    private func move(to blockId: Int?) {
+        Task {
+            let updated = await model.editWorkoutExercise(workout.id) {
+                try await $0.moveExercise(workoutId: workout.id, entryId: exercise.id, targetBlockId: blockId)
+            }
+            if updated { dismiss() }
+        }
     }
 }
 
@@ -1682,10 +1776,36 @@ struct ExerciseNotesEditor: View {
 }
 
 struct ExercisePicker: View {
+    enum Purpose: Identifiable {
+        case add(blockId: Int?)
+        case replace(WorkoutDetail.Exercise)
+
+        var id: String {
+            switch self {
+            case .add(let blockId): "add-\(blockId ?? 0)"
+            case .replace(let exercise): "replace-\(exercise.id)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .add: "Choose exercise"
+            case .replace: "Replace exercise"
+            }
+        }
+
+        var action: String {
+            switch self {
+            case .add: "Add to workout"
+            case .replace: "Save replacement"
+            }
+        }
+    }
+
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: HaearnModel
     let workoutId: Int
-    let blockId: Int?
+    let purpose: Purpose
     @State private var search = ""
     @State private var exercise: CatalogItem?
     @State private var machineId: Int?
@@ -1694,13 +1814,14 @@ struct ExercisePicker: View {
         NavigationStack {
             Form {
                 if let exercise {
-                    Section(exercise.name) {
+                    Section {
                         Picker("Equipment", selection: $machineId) {
                             Text("None").tag(Int?.none)
                             ForEach(model.equipment) { machine in
                                 Text(machine.name).tag(Optional(machine.id))
                             }
                         }
+                        .accessibilityIdentifier("exercise-picker-equipment")
                         if let machine = model.equipment.first(where: { $0.id == machineId }) {
                             NavigationLink {
                                 EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: false)
@@ -1708,11 +1829,12 @@ struct ExercisePicker: View {
                                 Label("Equipment photos", systemImage: "photo.on.rectangle")
                             }
                         }
-                        Button("Add to workout") {
-                            Task {
-                                if await model.addExercise(workoutId: workoutId, exerciseId: exercise.id,
-                                                           machineId: machineId, blockId: blockId) { dismiss() }
-                            }
+                        Button(purpose.action) { Task { await submit(exercise) } }
+                    } header: {
+                        Text(exercise.name)
+                    } footer: {
+                        if case .replace(let replaced) = purpose, !replaced.sets.isEmpty {
+                            Text("The replacement keeps the logged sets and session notes.")
                         }
                     }
                 } else {
@@ -1724,9 +1846,23 @@ struct ExercisePicker: View {
                     }
                 }
             }
-            .navigationTitle("Choose exercise")
+            .navigationTitle(purpose.title)
             .disabled(model.busy)
-            .toolbar { Button("Cancel") { dismiss() } }
+            .toolbar { Button("Cancel") { dismiss() }.disabled(model.busy) }
         }
+    }
+
+    private func submit(_ exercise: CatalogItem) async {
+        let saved: Bool
+        switch purpose {
+        case .add(let blockId):
+            saved = await model.addExercise(workoutId: workoutId, exerciseId: exercise.id, machineId: machineId, blockId: blockId)
+        case .replace(let previous):
+            saved = await model.editWorkoutExercise(workoutId) {
+                try await $0.replaceExercise(workoutId: workoutId, entryId: previous.id,
+                                             exerciseId: exercise.id, machineId: machineId)
+            }
+        }
+        if saved { dismiss() }
     }
 }

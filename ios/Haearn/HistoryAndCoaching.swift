@@ -95,6 +95,7 @@ struct SaveWorkoutTemplateScreen: View {
 struct CoachingFeed: Decodable {
     let review: CoachingReview?
     let versions: [Version]
+    let liveUpdates: Bool?
 
     struct Version: Decodable, Identifiable {
         let id: Int
@@ -133,12 +134,25 @@ struct CoachingReview: Decodable, Identifiable {
 struct WorkoutCoachingScreen: View {
     @ObservedObject var model: HaearnModel
     let workoutId: Int
-    var initialReviewId: Int?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var versions: [CoachingFeed.Version] = []
     @State private var review: CoachingReview?
     @State private var selectedId: Int?
     @State private var loaded = false
     @State private var marked: Set<Int> = []
+    @State private var supportsLiveUpdates = false
+    @State private var loadID = UUID()
+
+    init(model: HaearnModel, workoutId: Int, initialReviewId: Int? = nil) {
+        self.model = model
+        self.workoutId = workoutId
+        _selectedId = State(initialValue: initialReviewId)
+    }
+
+    private var visibleCompletedReview: Int? {
+        guard scenePhase == .active, let review, review.status == "completed" else { return nil }
+        return review.id
+    }
 
     var body: some View {
         List {
@@ -186,18 +200,19 @@ struct WorkoutCoachingScreen: View {
                             LabeledContent(version.createdAt.formatted(date: .abbreviated, time: .shortened),
                                 value: version.status.capitalized)
                         }
+                        .accessibilityIdentifier("coaching-version-\(version.id)")
                     }
                 }
                 .disabled(model.busy)
             }
         }
         .navigationTitle("Workout coaching")
-        .task {
-            selectedId = initialReviewId
-            await load()
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await load(quietly: loaded)
+            if supportsLiveUpdates { await watchCoaching() }
         }
-        .task(id: review?.id) { await markReadIfVisible() }
-        .onChange(of: review?.status) { _, _ in Task { await markReadIfVisible() } }
+        .task(id: visibleCompletedReview) { await markReadIfVisible() }
         .refreshable { await load() }
     }
 
@@ -234,30 +249,51 @@ struct WorkoutCoachingScreen: View {
 
     private func humanize(_ value: String) -> String { value.replacingOccurrences(of: "_", with: " ").capitalized }
 
-    private func load() async {
+    private func load(quietly: Bool = false) async {
         let selected = selectedId
-        if let result = await model.loadScreen({ api in
+        let requestID = UUID()
+        loadID = requestID
+        if let result = await model.loadScreen(quietly: quietly, { api in
             let feed = try await api.coaching(workoutId)
             let selectedReview: CoachingReview?
             if let selected { selectedReview = try await api.coachingReview(workoutId, reviewId: selected) }
             else { selectedReview = feed.review }
-            return (feed.versions, selectedReview)
-        }) {
-            versions = result.0
+            return (feed, selectedReview)
+        }), loadID == requestID, !Task.isCancelled {
+            versions = result.0.versions
+            supportsLiveUpdates = result.0.liveUpdates == true
             review = result.1
             loaded = true
-            await markReadIfVisible()
+        }
+    }
+
+    private func watchCoaching() async {
+        let account = model.signedInAccountId
+        var delay = 2
+        while !Task.isCancelled, supportsLiveUpdates, account != nil, model.signedInAccountId == account {
+            do {
+                try await model.observeCoaching(workoutId) {
+                    delay = 2
+                    await load(quietly: true)
+                }
+                return
+            } catch {
+                do { try await Task.sleep(for: .seconds(delay)) }
+                catch { return }
+                delay = min(delay * 2, 30)
+                await load(quietly: true)
+            }
         }
     }
 
     private func markReadIfVisible() async {
-        guard let review, review.status == "completed", !marked.contains(review.id) else { return }
-        marked.insert(review.id)
-        let succeeded = await model.performPlanning { api in
-            try await api.markCoachingRead(workoutId, reviewId: review.id)
+        guard let reviewID = visibleCompletedReview, !marked.contains(reviewID) else { return }
+        marked.insert(reviewID)
+        let succeeded = await model.loadScreen(quietly: true) { api in
+            try await api.markCoachingRead(workoutId, reviewId: reviewID)
             return true
         }
-        if succeeded == true { await model.loadNotifications() }
-        else { marked.remove(review.id) }
+        if succeeded == true { await model.loadNotifications(quietly: true) }
+        else { marked.remove(reviewID) }
     }
 }
