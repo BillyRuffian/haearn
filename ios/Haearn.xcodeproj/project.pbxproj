@@ -78,6 +78,7 @@
 				00000000000000000000AC23,
 				00000000000000000000AC25,
 				00000000000000000000AD07,
+				00000000000000000000AD09,
 				00000000000000000000AD05,
 				00000000000000000000AD03,
 				00000000000000000000AD01,
@@ -248,6 +249,7 @@
 				00000000000000000000AC24,
 				00000000000000000000AC26,
 				00000000000000000000AD08,
+				00000000000000000000AD0A,
 				00000000000000000000AD06,
 				00000000000000000000AD04,
 				00000000000000000000AD02,
@@ -747,6 +749,16 @@
 			lastKnownFileType = sourcecode.swift;
 			path = AdministrationScreen.swift;
 			sourceTree = "<group>";
+		};
+		00000000000000000000AD09 /* ExerciseHistoryScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ExerciseHistoryScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD0A /* build.ExerciseHistoryScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD09;
 		};
 		00000000000000000000AD08 /* build.AdministrationScreen.swift */ = {
 			isa = PBXBuildFile;

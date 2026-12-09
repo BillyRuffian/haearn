@@ -149,6 +149,7 @@ Rails.application.routes.draw do
         patch 'gyms/:gym_id/machines/:id/availability', to: 'library#machine_availability'
         delete 'gyms/:gym_id/machines/:id', to: 'library#delete_machine'
         get 'exercises', to: 'library#exercises'
+        get 'exercises/:id/history', to: 'library#exercise_history'
         post 'exercises', to: 'library#create_exercise'
         patch 'exercises/:id', to: 'library#update_exercise'
         delete 'exercises/:id', to: 'library#delete_exercise'

@@ -3,6 +3,97 @@ require 'test_helper'
 class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
   include ActionMailer::TestHelper
 
+  test 'exercise history shares records, units and equipment scopes without leaking other accounts' do
+    user = users(:system)
+    exercise = exercises(:system_press)
+    machine = machines(:logging_machine)
+    machine.update!(retired_at: Time.current, display_unit: 'lbs', weight_ratio: 0.5)
+    previous = workouts(:previous_logging)
+    earlier = user.workouts.create!(gym: previous.gym, started_at: previous.started_at - 1.day, finished_at: previous.finished_at - 1.day)
+    no_machine = earlier.workout_blocks.create!.workout_exercises.create!(exercise: exercise, session_notes: 'Bench setup')
+    set = no_machine.exercise_sets.create!(weight_kg: 35, reps: 8, rir: 0, completed_at: earlier.started_at + 1.minute)
+    warmup_only = previous.workout_blocks.create!.workout_exercises.create!(exercise: exercise)
+    warmup_only.exercise_sets.create!(weight_kg: 90, reps: 15, is_warmup: true)
+    setless = previous.workout_blocks.create!.workout_exercises.create!(exercise: exercise)
+
+    path = "/api/v1/library/exercises/#{exercise.id}/history"
+    headers = bearer(user)
+    get path
+    assert_response :unauthorized
+    get path, headers: bearer(users(:two))
+    assert_response :not_found
+    get path, params: { equipment: machines(:two).id }, headers: headers
+    assert_response :not_found
+    get path, params: { equipment: [ 'all' ] }, headers: headers
+    assert_response :bad_request
+
+    get path, headers: headers
+    assert_response :ok
+    assert_equal 'no-store', response.headers['Cache-Control']
+    result = response.parsed_body
+    schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('MobileExerciseHistory')
+    assert schema.valid?(result), schema.validate(result).first.inspect
+    assert_equal [ workout_exercises(:active_logging).id, workout_exercises(:previous_logging).id, warmup_only.id, no_machine.id ],
+      result.fetch('sessions').pluck('id')
+    assert_equal [ 4, 3, 1232.5 ], result.fetch('summary').values_at('session_count', 'working_sets', 'total_volume')
+    assert_equal [ 'all', machine.id.to_s, 'none' ], result.dig('summary', 'equipment_options').pluck('id')
+    assert_equal 47.5, result.dig('summary', 'records').find { |record| record.fetch('id') == 'heaviest_set' }.fetch('value')
+    assert_equal [ 35.0, 47.5, 42.5 ], result.dig('summary', 'trend').pluck('weight')
+    assert_equal [ machine.display_unit, WeightConverter.kg_to_machine(47.5, machine) ],
+      [ result.dig('sessions', 1, 'unit'), result.dig('sessions', 1, 'sets', 0, 'weight') ]
+    assert_empty result.dig('sessions', 2, 'sets')
+
+    get path, params: { equipment: 'none' }, headers: headers
+    assert_response :ok
+    result = response.parsed_body
+    assert_equal [ warmup_only.id, no_machine.id ], result.fetch('sessions').pluck('id')
+    assert_equal [ set.id, 35.0, 8 ], result.dig('sessions', 1, 'sets', 0).values_at('id', 'weight', 'reps')
+    assert_equal 0, result.dig('sessions', 1, 'sets', 0, 'details', 'rir')
+    assert_equal 'Bench setup', result.dig('sessions', 1, 'notes')
+    assert_equal 35.0, result.dig('summary', 'records').find { |record| record.fetch('id') == 'heaviest_set' }.fetch('value')
+
+    get path, params: { before_id: setless.id }, headers: headers
+    assert_response :not_found
+    get path, params: { before_id: workout_exercises(:active_logging).id, equipment: 'none' }, headers: headers
+    assert_response :not_found
+
+    shared = exercises(:bench_press)
+    own = earlier.workout_blocks.create!.workout_exercises.create!(exercise: shared)
+    foreign = workouts(:one).workout_blocks.create!.workout_exercises.create!(exercise: shared)
+    own.exercise_sets.create!(weight_kg: 25, reps: 5)
+    foreign.exercise_sets.create!(weight_kg: 100, reps: 5)
+    shared_path = "/api/v1/library/exercises/#{shared.id}/history"
+    get shared_path, headers: headers
+    assert_response :ok
+    assert_equal [ own.id ], response.parsed_body.fetch('sessions').pluck('id')
+    get shared_path, params: { before_id: foreign.id }, headers: headers
+    assert_response :not_found
+  end
+
+  test 'exercise history pages consistently across entries with the same workout timestamp and block' do
+    workout = workouts(:previous_logging)
+    block = workout.workout_blocks.first
+    exercise = exercises(:system_press)
+    26.times do
+      entry = block.workout_exercises.create!(exercise: exercise)
+      entry.exercise_sets.create!(weight_kg: 40, reps: 8)
+    end
+    path = "/api/v1/library/exercises/#{exercise.id}/history"
+    headers = bearer(workout.user)
+
+    get path, params: { equipment: 'none' }, headers: headers
+    assert_response :ok
+    first = response.parsed_body
+    assert_equal 25, first.fetch('sessions').size
+    get path, params: { equipment: 'none', before_id: first.fetch('next_before_id') }, headers: headers
+    assert_response :ok
+    second = response.parsed_body
+    assert_equal 1, second.fetch('sessions').size
+    assert_nil second.fetch('summary')
+    assert_nil second.fetch('next_before_id')
+    assert_empty first.fetch('sessions').pluck('id') & second.fetch('sessions').pluck('id')
+  end
+
   test 'history lists completed workouts on the selected local day and rejects foreign cursors' do
     user = users(:system)
     completed = workouts(:previous_logging)

@@ -762,7 +762,12 @@ struct SignedInScreen: View {
                     LabeledContent("Weight unit", value: profile.preferredUnit)
                     NavigationLink("Preferences") { AccountPreferencesScreen(model: model) }
                     NavigationLink("Account security") { AccountSecurityScreen(model: model) }
-                    NavigationLink("Training library") { LibraryScreen(model: model) }
+                    NavigationLink("Training library") {
+                        LibraryScreen(model: model) { id in
+                            workoutPath = [id]
+                            tab = .workouts
+                        }
+                    }
                     NavigationLink("Export data") { DataExportScreen(model: model) }
                     if profile.admin == true && !model.usingOfflineData {
                         NavigationLink("Administration") { AdministrationScreen(model: model, adminID: profile.id) }
@@ -1295,7 +1300,7 @@ struct WorkoutScreen: View {
             Section {
                 ForEach(block.exercises) { exercise in
                     NavigationLink {
-                        WorkoutExerciseScreen(model: model, workoutId: id, exerciseId: exercise.id)
+                        WorkoutExerciseScreen(model: model, workoutId: id, exerciseId: exercise.id, openWorkout: openWorkout)
                     } label: {
                         exerciseSummary(exercise)
                     }

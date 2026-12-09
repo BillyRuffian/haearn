@@ -21,7 +21,7 @@ Build the entire app UI in SwiftUI, with native lists, forms, navigation, workou
 | Accounts and settings | Sign-in and email verification, registration when enabled, password recovery, preferences, device revocation and export. Verify expired codes, revocation and app relaunch. |
 | Dashboard and workouts | Active sessions, gyms and machines, exercise selection and setup notes, supersets, plate/load assistance, set lifecycle, rest timers, calendar/history and workout sharing. Verify mutations from iOS are reflected in the web client and vice versa. |
 | Templates and programs | Template editing, reordering, archive/restore and launch. Program building, Today’s Session, skip/restore, adjustments and adherence. Verify common Rails rules and historical integrity. |
-| Exercise library, body metrics and progress photos | Native browsing, search, editing, comparison and media pickers. Verify authorization for records, uploaded files and downloaded exports. |
+| Exercise library, body metrics and progress photos | Native browsing, search, editing, equipment-specific exercise history, comparison and media pickers. Verify authorization for records, uploaded files and downloaded exports. |
 | Analytics and AI reviews | Native charts and accessible summaries using Rails-calculated metrics. Support review states, retry/history and notification read status. Verify units, exact equipment, refresh behavior and chart accessibility. |
 | Offline, timers, notifications and badges | Verify reconnect and replay exactly once, account switching, timer adjustments, notification tap routing and badge refresh. Verify signed APNs delivery on a real iPhone. |
 | Administration | Inventory admin routes and expose their supported workflows only to authorized administrators. Require recent authentication for sensitive actions. Verify role enforcement, audit logging and impersonation boundaries before claiming admin parity. |
@@ -59,6 +59,10 @@ Account preferences cover display name, weight unit, default gym, rest duration,
 The Rails suite verifies that account preferences and templates reject other accounts’ gyms and equipment. It also checks that an offline set is rejected if its exercise, machine, weight unit or ratio changed after it was queued, while a duplicate of an already processed set remains idempotent.
 
 The feature inventory tracks the workflows and validation that are still open.
+
+### Exercise history
+
+Open an exercise from the Training Library for all-equipment history, or open Full Exercise History while viewing a workout exercise to begin on its exact equipment. The iOS view includes paginated sessions, working sets in the equipment's display unit, session notes, personal records, and recent weight, volume and estimated 1RM trends. Both clients use the same recorded-set scope and Rails calculation rules. Equipment-free logs are a separate option, and retired equipment stays in historical results. Rails scopes every history request and pagination cursor to the signed-in account.
 
 
 ### Body metrics

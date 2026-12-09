@@ -83,6 +83,20 @@ module Api
         render json: exercise_payload(mobile_user.exercises.create!(exercise_input)), status: :created
       end
 
+      def exercise_history
+        exercise = Exercise.for_user(mobile_user).find(params[:id])
+        equipment = params.fetch(:equipment, 'all')
+        before_id = params[:before_id]
+        unless equipment.is_a?(String) && equipment.match?(/\A(?:all|none|[1-9]\d{0,18})\z/) &&
+            (before_id.nil? || before_id.is_a?(String) && before_id.match?(/\A[1-9]\d{0,18}\z/))
+          return render_error(:bad_request, 'invalid_request')
+        end
+
+        options = { exercise: exercise, user: mobile_user, equipment: equipment, before_id: before_id }
+        result = MobileExerciseHistory.new(**options).payload
+        render json: result.merge(exercise: exercise_payload(exercise))
+      end
+
       def update_exercise
         exercise = mobile_user.exercises.find(params[:id])
         exercise.update!(exercise_input)

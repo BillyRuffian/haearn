@@ -8,15 +8,15 @@ features:
   workouts:
     status: partial
     evidence: Native workout summary with individual set recaps and whole-exercise management. Focused exercise detail with swipe actions and equipment selection, supersets, exact-equipment history, warm-up generation, load assistance and advanced set recording. Native notes, sharing, repeat, resume, delete, and paginated workout history with calendar filtering. The summary supports changing the gym and reordering exercise blocks while a workout is active.
-    review: Repeat, resume and save as template use shared Rails rules.
+    review: Repeat, resume and save as template use shared Rails rules. Exercise history reuses the native workout set representation and both surfaces preserve equipment-specific units and set details.
     web_controllers: [workouts, workout_exercises, exercise_sets]
-    paths: ['app/models/{workout,workout_block,workout_exercise,exercise_set}.rb', 'app/services/{workout_exercise_*,workout_share_text,workout_set_history,warmup_generator,exercise_set_*,weight_converter,training_session_*}.rb']
+    paths: ['app/models/{workout,workout_block,workout_exercise,exercise_set}.rb', 'app/services/{workout_exercise_*,workout_share_text,workout_set_history,warmup_generator,exercise_set_*,weight_converter,training_session_*,mobile_workout_set_payload}.rb']
   catalog:
     status: partial
-    evidence: Native gym, equipment and exercise libraries support adding, editing and retiring equipment and choosing a default gym. Equipment photos and standalone exercise performance views remain open.
-    review: Global exercises are read-only from the member library. Owners can edit their own records.
+    evidence: Native gym, equipment and exercise libraries support adding, editing and retiring equipment and choosing a default gym. Native exercise history shows paginated session sets and notes, records, volume and strength trends, and exact equipment filters including retired machines. Equipment photos remain open.
+    review: Global exercises are read-only from the member library. Owners can edit their own records. The web and iOS history views share the Rails query, working-set and chart calculations, and record calculator.
     web_controllers: [gyms, machines, exercises]
-    paths: ['app/models/{gym,machine,exercise}.rb']
+    paths: ['app/models/{gym,machine,exercise}.rb', 'app/services/{exercise_history,mobile_exercise_history}.rb']
   programs:
     status: partial
     evidence: Native template editing, reordering, archive and exercise restore, program schedules and cycles, and Today’s Session with adjustments and skip or restore. Saving a template from a workout and showing completed-workout adherence are available. The full cycle history and adherence dashboard remain open.
@@ -26,7 +26,7 @@ features:
   progress:
     status: partial
     evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals, recent records and workout history. Native body metrics, consent-based Apple Health weight import, and progress photos. Native strength curves, strength scores, muscle load and density use the website calculations. Camera capture is implemented and awaits signed-device verification. Some website analytics views remain open.
-    review: The mobile dashboard tests confirm the shared calculations and unit conversion.
+    review: The mobile dashboard tests confirm the shared calculations and unit conversion. The shared record calculator accepts prior sets without weight when the exercise now tracks weight.
     web_controllers: [dashboard, body_metrics, progress_photos]
     paths: ['app/models/{body_metric,apple_health_weight_import,progress_photo}.rb', 'app/services/{*analytics*,dashboard_page_data_builder,pr_calculator,progress_photo_image}.rb']
   coaching:
@@ -55,7 +55,7 @@ features:
     evidence: The native API and web app share Rails domain rules. Unmapped web changes require a shared compatibility review.
     web_controllers: []
     paths: ['config/routes.rb', 'config/initializers/**', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
-    review: Workout sharing uses the same formatter in Rails HTML and the native API. Apple Health weight imports use the account’s existing body metrics records and account-scoped import receipts.
+    review: Workout sharing uses the same formatter in Rails HTML and the native API. Apple Health weight imports use the account’s existing body metrics records and account-scoped import receipts. Exercise history adds an authenticated read-only API v1 route while preserving the existing routes.
 required_ios_tests:
   - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
   - MobileAPITests/testPathCannotEscapeTheVersionedAPI()

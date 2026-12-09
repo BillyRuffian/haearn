@@ -341,6 +341,20 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["MyString"].waitForExistence(timeout: 8))
         app.navigationBars["MyString"].buttons["Gyms"].tap()
         app.navigationBars["Gyms"].buttons["Training library"].tap()
+        app.buttons["Exercise library"].tap()
+        let squat = app.staticTexts["Custom Squat"]
+        XCTAssertTrue(squat.waitForExistence(timeout: 10))
+        squat.tap()
+        XCTAssertTrue(app.navigationBars["Custom Squat"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Working sets"].waitForExistence(timeout: 10))
+        let session = app.descendants(matching: .any).matching(identifier: "exercise-history-session").firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 10))
+        session.tap()
+        XCTAssertTrue(app.buttons["Open workout"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1 reps")).firstMatch.exists)
+        attachScreenshot(app, named: "Native exercise history")
+        app.navigationBars["Custom Squat"].buttons["Exercises"].tap()
+        app.navigationBars["Exercises"].buttons["Training library"].tap()
         app.navigationBars["Training library"].buttons["Account"].tap()
     }
 

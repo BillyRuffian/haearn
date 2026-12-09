@@ -64,11 +64,12 @@ struct ExerciseDraft: Encodable {
 
 struct LibraryScreen: View {
     @ObservedObject var model: HaearnModel
+    let openWorkout: (Int) -> Void
 
     var body: some View {
         List {
             NavigationLink("Gyms and equipment") { GymLibrary(model: model) }
-            NavigationLink("Exercise library") { ExerciseLibrary(model: model) }
+            NavigationLink("Exercise library") { ExerciseLibrary(model: model, openWorkout: openWorkout) }
         }
         .navigationTitle("Training library")
     }
@@ -294,21 +295,23 @@ private struct MachineEditor: View {
 
 private struct ExerciseLibrary: View {
     @ObservedObject var model: HaearnModel
+    let openWorkout: (Int) -> Void
     @State private var records: [ExerciseRecord] = []
     @State private var search = ""
     @State private var owned = false
-    @State private var editing: Selection?
-
-    private struct Selection: Identifiable { let id = UUID(); let exercise: ExerciseRecord? }
+    @State private var adding = false
 
     var body: some View {
         List {
             Toggle("My exercises only", isOn: $owned)
             ForEach(records) { record in
-                Button { editing = Selection(exercise: record) } label: {
+                NavigationLink {
+                    ExerciseHistoryScreen(model: model, exerciseId: record.id, exerciseName: record.name,
+                                          openWorkout: openWorkout, refreshLibrary: load)
+                } label: {
                     LabeledContent(record.name, value: humanized(record.exerciseType))
                 }
-                .foregroundStyle(.primary)
+                .accessibilityIdentifier("library-exercise-\(record.id)")
             }
         }
         .navigationTitle("Exercises")
@@ -316,8 +319,8 @@ private struct ExerciseLibrary: View {
         .onSubmit(of: .search) { Task { await load() } }
         .task(id: owned) { await load() }
         .refreshable { await load() }
-        .toolbar { Button("Add exercise", systemImage: "plus") { editing = Selection(exercise: nil) } }
-        .sheet(item: $editing) { item in ExerciseLibraryEditor(model: model, record: item.exercise, refresh: load) }
+        .toolbar { Button("Add exercise", systemImage: "plus") { adding = true } }
+        .sheet(isPresented: $adding) { ExerciseLibraryEditor(model: model, record: nil, refresh: load) }
     }
 
     private func load() async {
@@ -325,11 +328,12 @@ private struct ExerciseLibrary: View {
     }
 }
 
-private struct ExerciseLibraryEditor: View {
+struct ExerciseLibraryEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: HaearnModel
     let record: ExerciseRecord?
     let refresh: () async -> Void
+    var afterDelete: (() async -> Void)?
     @State private var options: LibraryOptions?
     @State private var draft = ExerciseDraft()
     @State private var confirmDelete = false
@@ -394,7 +398,7 @@ private struct ExerciseLibraryEditor: View {
                         Task {
                             if await model.performPlanning({ try await $0.deleteLibraryExercise(record.id); return true }) == true {
                                 dismiss()
-                                await refresh()
+                                if let afterDelete { await afterDelete() } else { await refresh() }
                             }
                         }
                     }

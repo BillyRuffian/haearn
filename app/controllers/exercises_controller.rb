@@ -141,12 +141,8 @@ class ExercisesController < ApplicationController
   # Displays PRs overall and per-machine, with detailed graphs
   def history
     # Load all instances of this exercise across all user's workouts
-    @workout_exercises = Current.user.workout_exercises
-      .with_recorded_sets
-      .where(exercise_id: @exercise.id)
-      .includes(:machine, :exercise_sets, workout_block: :workout)
-      .joins(workout_block: :workout)
-      .order(Arel.sql('workouts.started_at DESC, workout_blocks.position ASC, workout_exercises.position ASC'))
+    @workout_exercises = ExerciseHistory.new(user: Current.user, exercise: @exercise).entries
+      .preload(:machine, :exercise_sets, workout_block: { workout: :gym })
 
     # machine_id selects the initially active tab, but should not hide
     # cross-machine history from the page. "none" identifies equipment-free history.
@@ -210,38 +206,22 @@ class ExercisesController < ApplicationController
       # Use date + time if multiple sessions on same day
       date_label = workout.started_at.strftime('%b %d %H:%M')
       date_iso = workout.started_at.to_date.to_s
-      work_sets = we.exercise_sets.select { |s| !s.is_warmup }
+      work_sets = ExerciseHistory.working_sets(we)
 
       next if work_sets.empty?
 
       labels << date_label
 
       if @exercise.has_weight?
-        # Max weight in this session
-        max_weight = work_sets.map(&:weight_kg).compact.max || 0
-        weight_data << Current.user.display_weight(max_weight).round(1)
-
-        # Session volume
-        session_volume = work_sets.sum { |s| (s.weight_kg || 0) * (s.reps || 0) }
-        volume_data << Current.user.display_weight(session_volume).round
-
-        # Estimated 1RM (best from session using Epley formula)
-        best_e1rm = 0
-        best_set = nil
-        work_sets.each do |s|
-          next unless s.weight_kg && s.reps && s.reps > 0
-          # Epley formula: 1RM = weight × (1 + reps/30)
-          e1rm = s.weight_kg * (1 + s.reps.to_f / 30)
-          if e1rm > best_e1rm
-            best_e1rm = e1rm
-            best_set = s
-          end
-        end
+        trend = ExerciseHistory.trend(work_sets)
+        weight_data << Current.user.display_weight(trend.fetch(:weight_kg)).round(1)
+        volume_data << Current.user.display_weight(trend.fetch(:volume_kg)).round
+        best_set = trend.fetch(:estimated_from)
 
         if best_set
           e1rm_data << {
             date: date_iso,
-            e1rm: Current.user.display_weight(best_e1rm).round(1),
+            e1rm: Current.user.display_weight(trend.fetch(:e1rm_kg)).round(1),
             weight: Current.user.display_weight(best_set.weight_kg).round(1),
             reps: best_set.reps
           }

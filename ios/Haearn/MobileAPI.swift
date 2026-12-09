@@ -870,6 +870,12 @@ extension MobileAPI {
                                                                URLQueryItem(name: "owned", value: owned ? "true" : "false")])
     }
 
+    func exerciseHistory(_ id: Int, equipment: String, before: Int? = nil) async throws -> ExerciseHistoryPage {
+        var query = [URLQueryItem(name: "equipment", value: equipment)]
+        if let before { query.append(URLQueryItem(name: "before_id", value: String(before))) }
+        return try await authorized(["library", "exercises", String(id), "history"], query: query)
+    }
+
     func saveLibraryExercise(_ id: Int?, draft: ExerciseDraft) async throws -> ExerciseRecord {
         struct Request: Encodable { let exercise: ExerciseDraft }
         return try await authorized(["library", "exercises"] + (id.map { [String($0)] } ?? []),

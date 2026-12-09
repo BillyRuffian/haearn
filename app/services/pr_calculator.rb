@@ -183,7 +183,7 @@ class PrCalculator
 
   # Find the heaviest single set (by weight)
   def calculate_best_set_weight(sets)
-    best = sets.max_by(&:weight_kg)
+    best = sets.select { |set| set.weight_kg.present? }.max_by(&:weight_kg)
     return nil unless best&.weight_kg
 
     {

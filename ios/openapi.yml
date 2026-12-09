@@ -1625,6 +1625,29 @@ paths:
         "401": {"$ref": "#/components/responses/Error"}
         "400": {"$ref": "#/components/responses/Error"}
         "422": {"$ref": "#/components/responses/Error"}
+  /library/exercises/{id}/history:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: showMobileExerciseHistory
+      parameters:
+        - name: equipment
+          in: query
+          description: All equipment, no equipment, or an exact machine owned by the signed-in user.
+          schema: {type: string, pattern: '^(all|none|[1-9][0-9]{0,18})$', default: all}
+        - name: before_id
+          in: query
+          description: Last history entry from the previous page, scoped to the same exercise and equipment.
+          schema: {type: integer}
+      responses:
+        "200":
+          description: Exercise history in descending workout date order. Summary and up to 90 recent trend points accompany the first page.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MobileExerciseHistory"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /library/exercises/{id}:
     parameters:
       - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
@@ -1788,6 +1811,77 @@ components:
         form_cues: {"type": ["string", "null"]}
         strength_lift_key: {"type": ["string", "null"]}
         owned: {"type": "boolean"}
+    MobileExerciseHistory:
+      type: object
+      required: [exercise, equipment, unit, summary, sessions, next_before_id]
+      properties:
+        exercise: {$ref: "#/components/schemas/MobileLibraryExercise"}
+        equipment: {type: string}
+        unit: {type: string}
+        next_before_id: {type: [integer, 'null']}
+        summary:
+          oneOf:
+            - {$ref: "#/components/schemas/MobileExerciseHistorySummary"}
+            - {type: 'null'}
+        sessions:
+          type: array
+          maxItems: 25
+          items: {$ref: "#/components/schemas/MobileExerciseHistorySession"}
+    MobileExerciseHistorySummary:
+      type: object
+      required: [session_count, working_sets, total_volume, equipment_options, records, trend]
+      properties:
+        session_count: {type: integer}
+        working_sets: {type: integer}
+        total_volume: {type: number}
+        equipment_options:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string}
+              name: {type: string}
+        records:
+          type: array
+          items:
+            type: object
+            required: [id, value]
+            properties:
+              id: {type: string}
+              value: {type: number}
+              date: {type: string, format: date}
+              reps: {type: [integer, 'null']}
+              weight: {type: [number, 'null']}
+              bodyweight: {type: number}
+        trend:
+          type: array
+          maxItems: 90
+          items:
+            type: object
+            required: [id, started_at, weight, volume, estimated_one_rep_max]
+            properties:
+              id: {type: integer}
+              started_at: {type: string, format: date-time}
+              weight: {type: number}
+              volume: {type: number}
+              estimated_one_rep_max: {type: [number, 'null']}
+    MobileExerciseHistorySession:
+      type: object
+      required: [id, workout_id, started_at, finished, gym, machine, unit, volume, notes, sets]
+      properties:
+        id: {type: integer}
+        workout_id: {type: integer}
+        started_at: {type: string, format: date-time}
+        finished: {type: boolean}
+        gym: {type: [string, 'null']}
+        machine: {type: [string, 'null']}
+        unit: {type: string}
+        volume: {type: number}
+        notes: {type: [string, 'null']}
+        sets:
+          type: array
+          items: {$ref: "#/components/schemas/LoggedSet"}
     MobileCoachingReview:
       type: object
       required: ["id", "status", "created_at", "observations", "recommendations", "exercises"]

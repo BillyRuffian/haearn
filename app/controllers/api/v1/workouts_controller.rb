@@ -1,10 +1,9 @@
 module Api
   module V1
     class WorkoutsController < BaseController
-      TRACKING_NUMBERS = %i[rpe rir tempo_eccentric tempo_pause_bottom tempo_concentric tempo_pause_top
-        partial_reps band_tension_kg chain_weight_kg].freeze
-      TRACKING_FLAGS = %i[is_amrap belt knee_sleeves wrist_wraps straps is_failed spotter_assisted pain_flag is_bfr].freeze
-      TRACKING_FIELDS = [ :set_type, :pain_note, *TRACKING_NUMBERS, *TRACKING_FLAGS ].freeze
+      TRACKING_NUMBERS = MobileWorkoutSetPayload::TRACKING_NUMBERS
+      TRACKING_FLAGS = MobileWorkoutSetPayload::TRACKING_FLAGS
+      TRACKING_FIELDS = MobileWorkoutSetPayload::TRACKING_FIELDS
 
       before_action :find_workout, only: %i[
         show finish repeat continue update_notes change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise equipment exercise_context generate_warmups update_exercise_notes create_set update_set duplicate_set delete_set
@@ -404,15 +403,7 @@ module Api
       end
 
       def set_payload(set, entry)
-        details = TRACKING_FIELDS.index_with do |field|
-          value = set.public_send(field)
-          value.is_a?(BigDecimal) ? value.to_f : value
-        end
-        details[:is_amrap] = set.amrap?
-        details[:rpe] = nil if details[:rpe] == 0
-        details[:set_type] = 'normal' unless ExerciseSet::SET_TYPES.include?(details[:set_type])
-        { id: set.id, weight: input_weight(set.weight_kg, entry), reps: set.reps, seconds: set.duration_seconds,
-          meters: set.distance_meters&.to_f, is_warmup: set.warmup?, details: details }
+        MobileWorkoutSetPayload.build(set, entry: entry, user: mobile_user)
       end
     end
   end

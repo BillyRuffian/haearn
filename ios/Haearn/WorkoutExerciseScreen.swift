@@ -23,6 +23,7 @@ struct WorkoutExerciseScreen: View {
     @ObservedObject var model: HaearnModel
     let workoutId: Int
     let exerciseId: Int
+    let openWorkout: (Int) -> Void
 
     @State private var context: ExerciseSessionContext?
     @State private var selection: SetSelection?
@@ -59,6 +60,15 @@ struct WorkoutExerciseScreen: View {
                     sets(exercise, logging: logging)
                     setup(exercise)
                     history(exercise)
+                    if let context = exercise.loggingContext, !model.usingOfflineData {
+                        NavigationLink {
+                            ExerciseHistoryScreen(model: model, exerciseId: context.exerciseId, exerciseName: exercise.name,
+                                                  initialEquipment: context.machineId.map(String.init) ?? "none",
+                                                  openWorkout: openWorkout)
+                        } label: {
+                            Label("Full exercise history", systemImage: "chart.xyaxis.line")
+                        }
+                    }
                 }
                 .onChange(of: exercise.sets.map(\.id)) { previous, current in
                     if let added = current.last(where: { !previous.contains($0) }) {
@@ -258,7 +268,7 @@ struct WorkoutExerciseScreen: View {
     }
 }
 
-private struct SetRow: View {
+struct SetRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let set: WorkoutDetail.LoggedSet
     let number: Int
