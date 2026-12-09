@@ -3,6 +3,24 @@ require 'rails_helper'
 RSpec.describe ApnsClient do
   include ActiveSupport::Testing::TimeHelpers
 
+  it 'loads a sandbox key from a separate encrypted file without configuring production' do
+    Dir.mktmpdir do |directory|
+      master_key = File.join(directory, 'master.key')
+      File.write(master_key, ActiveSupport::EncryptedFile.generate_key)
+      credentials = ActiveSupport::EncryptedConfiguration.new(config_path: File.join(directory, 'apns.yml.enc'),
+        key_path: master_key, env_key: 'HAEARN_UNUSED_APNS_TEST_KEY', raise_if_missing_key: true)
+      key = OpenSSL::PKey::EC.generate('prime256v1')
+      credentials.write({ 'apns' => { 'development' => {
+        'team_id' => 'TESTTEAM01', 'key_id' => 'TESTPUSH01', 'private_key' => key.private_to_pem
+      } } }.to_yaml)
+      allow(Rails.application).to receive(:credentials).and_return({})
+      allow(Rails.application).to receive(:encrypted).with('storage/apns.yml.enc').and_return(credentials)
+
+      expect(described_class.for('development')).to be_a(described_class)
+      expect(described_class.for('production')).to be_nil
+    end
+  end
+
   it 'signs the APNs request with ES256 and uses the fixed app topic and alert headers' do
     key = OpenSSL::PKey::EC.generate('prime256v1')
     public_key = OpenSSL::PKey.read(key.public_to_pem)

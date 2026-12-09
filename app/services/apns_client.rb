@@ -12,8 +12,9 @@ class ApnsClient
     host = HOSTS[environment]
     return unless host
 
-    config = Rails.application.credentials.dig(:apns, environment.to_sym)
-    return unless config
+    config = Rails.application.credentials.dig(:apns, environment.to_sym) ||
+      Rails.application.encrypted('storage/apns.yml.enc').dig(:apns, environment.to_sym)
+    return unless config.is_a?(Hash)
 
     team_id, key_id, private_key = config.values_at(:team_id, :key_id, :private_key)
     return unless team_id.to_s.match?(/\A[A-Z0-9]{10}\z/) && key_id.to_s.match?(/\A[A-Z0-9]{10}\z/) && private_key.present?
@@ -22,7 +23,9 @@ class ApnsClient
     return unless key.is_a?(OpenSSL::PKey::EC) && key.private? && key.group.curve_name == 'prime256v1'
 
     new(host: host, team_id: team_id, key_id: key_id, key: key)
-  rescue OpenSSL::OpenSSLError, ArgumentError, TypeError
+  rescue OpenSSL::OpenSSLError, ArgumentError, TypeError, ActiveSupport::EncryptedFile::MissingKeyError,
+         ActiveSupport::EncryptedConfiguration::InvalidContentError, ActiveSupport::EncryptedConfiguration::InvalidKeyError,
+         ActiveSupport::MessageEncryptor::InvalidMessage
     Rails.logger.warn('APNs signing configuration is invalid')
     nil
   end
