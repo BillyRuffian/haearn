@@ -57,7 +57,7 @@ jobs:
         if: always()
         # Preserve the native test verdict if artifact storage is unavailable.
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-tests
           path: ${{ runner.temp }}/ios-tests.xcresult
