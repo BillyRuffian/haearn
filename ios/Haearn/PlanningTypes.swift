@@ -133,6 +133,7 @@ struct ProgramSessionDraft: Encodable {
 struct TrainingToday: Decodable {
     let date: String
     let programName: String?
+    let cycleId: Int?
     let sessions: [Session]
 
     struct Session: Decodable, Identifiable {
@@ -179,4 +180,12 @@ enum ProgramDate {
     }
 
     static let weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+    static func display(_ day: String) -> String {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return day }
+        let components = DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)
+        guard let date = Calendar(identifier: .gregorian).date(from: components) else { return day }
+        return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
 }

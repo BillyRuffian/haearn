@@ -586,6 +586,18 @@ extension MobileAPI {
 
     func program(_ id: Int) async throws -> TrainingProgram { try await authorized(["programs", String(id)]) }
 
+    func programCycleHistory(programId: Int?, before: Int?) async throws -> ProgramCycleHistoryPage {
+        var query: [URLQueryItem] = []
+        if let programId { query.append(URLQueryItem(name: "program_id", value: String(programId))) }
+        if let before { query.append(URLQueryItem(name: "before_id", value: String(before))) }
+        return try await authorized(["program-cycles"], query: query)
+    }
+
+    func programCycleHistory(_ id: Int, week: Int?) async throws -> ProgramCycleHistoryDetail {
+        let query = week.map { [URLQueryItem(name: "week", value: String($0))] } ?? []
+        return try await authorized(["program-cycles", String(id)], query: query)
+    }
+
     func saveProgram(id: Int?, draft: ProgramDraft) async throws -> TrainingProgram {
         try await authorized(["programs"] + (id.map { [String($0)] } ?? []), method: id == nil ? "POST" : "PATCH",
             body: PlanningRequest(field: .program, value: draft))

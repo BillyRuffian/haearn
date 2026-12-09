@@ -1,6 +1,138 @@
 require 'test_helper'
 
 class MobilePlanningTest < ActionDispatch::IntegrationTest
+  test 'program cycle history keeps closed schedules and execution details private after edits and archival' do
+    user = users(:one)
+    owner = bearer(user)
+    foreign = bearer(users(:two))
+    travel_to Time.zone.local(2026, 12, 7, 12) do
+      template = user.workout_templates.create!(name: 'Saved strength template')
+      exercise = template.template_blocks.create!(position: 1).template_exercises
+        .create!(exercise: exercises(:one), target_sets: 4, target_reps: 8, target_weight_kg: 50)
+      program = user.training_programs.create!(name: 'Original cycle', weeks_count: 2)
+      first = program.program_sessions.create!(workout_template: template, name: 'Main session', weekday: 1, week_number: 1)
+      skipped = program.program_sessions.create!(workout_template: template, name: 'Second session', weekday: 1, week_number: 1)
+      future = program.program_sessions.create!(workout_template: template, name: 'Future session', weekday: 1, week_number: 2)
+      cycle = program.activate!(starts_on: Date.current)
+      day = TodaysPrescription.new(user: user)
+      day.skip(skipped.id, skip_reason: 'time', skip_notes: 'Evening shift')
+      workout = day.start(first.id, gym_id: gyms(:one).id, volume_percent: 50, intensity_percent: 80,
+        adjustment_reason: 'fatigue', adjustment_notes: 'Reduced load').workout
+      entry = workout.workout_exercises.sole
+      entry.exercise_sets.create!(weight_kg: 40, reps: 8, is_warmup: nil)
+      entry.exercise_sets.create!(weight_kg: 90, reps: 8, is_warmup: true)
+      workout.finish!
+      assert_equal 1, workout.program_session_execution.reload.actual_sets
+      cycle.complete!
+      future.update!(week_number: 1, weekday: 1, name: 'Changed schedule')
+      first.update!(name: 'Renamed session')
+      template.update!(name: 'Renamed template')
+      exercise.update!(target_sets: 10, target_weight_kg: 90)
+      program.update!(name: 'Renamed program')
+      program.archive!
+
+      path = "/api/v1/program-cycles/#{cycle.id}"
+      get path
+      assert_response :unauthorized
+      get path, headers: foreign
+      assert_response :not_found
+      get '/api/v1/program-cycles', params: { program_id: program.id }, headers: foreign
+      assert_response :not_found
+      get '/api/v1/program-cycles', params: { program_id: program.id }, headers: owner
+      assert_response :ok
+      assert schema('ProgramCycleHistoryPage').valid?(response.parsed_body)
+      assert_equal [ cycle.id ], response.parsed_body.fetch('cycles').pluck('id')
+
+      get path, headers: owner
+      assert_response :ok
+      assert_equal 'no-store', response.headers['Cache-Control']
+      result = response.parsed_body
+      assert schema('ProgramCycleHistoryDetail').valid?(result), schema('ProgramCycleHistoryDetail').validate(result).first.inspect
+      assert_equal [ 'Original cycle', true ], result.fetch('cycle').values_at('program_name', 'program_archived')
+      assert_equal [ 3, 2, 50, 50, 1, 1 ], result.fetch('summary')
+        .values_at('scheduled_count', 'due_count', 'completion_rate', 'adherence_score', 'completed_count', 'skipped_count')
+      assert_equal 50, cycle.reload.completion_rate(as_of: Date.current + 30)
+      main, second = result.fetch('sessions')
+      assert_equal [ 'Main session', 'Saved strength template', 'completed' ], main.values_at('name', 'template_name', 'status')
+      assert_equal [ workout.id, 2, 1, 640.0, 320.0, 'Reduced load' ],
+        main.fetch('execution').values_at('workout_id', 'prescribed_sets', 'actual_sets', 'prescribed_volume', 'actual_volume', 'adjustment_notes')
+      assert_equal [ 2, 1, 8, 40.0 ], main.dig('execution', 'exercises').sole.values_at('target_sets', 'actual_sets', 'target_reps', 'target_weight')
+      assert_equal [ 'time', 'Evening shift' ], second.fetch('execution').values_at('skip_reason', 'skip_notes')
+
+      get path, params: { week: 2 }, headers: owner
+      assert_response :ok
+      assert_equal [ 'Future session', 'not_reached' ], response.parsed_body.fetch('sessions').sole.values_at('name', 'status')
+      get path, params: { week: 3 }, headers: owner
+      assert_response :bad_request
+
+      sign_in_as users(:two)
+      get program_cycle_path(cycle)
+      assert_response :not_found
+      sign_in_as user
+      get program_cycle_path(cycle)
+      assert_response :ok
+      assert_equal 'no-store', response.headers['Cache-Control']
+      assert_includes response.body, 'Reduced load'
+      assert_select 'a[href=?]', workout_path(workout), 'Open workout'
+
+      user.update!(preferred_unit: 'lbs')
+      get path, headers: owner
+      converted = response.parsed_body
+      assert_equal 'lbs', converted.fetch('unit')
+      assert_equal user.display_weight(320), converted.dig('sessions', 0, 'execution', 'actual_volume')
+      assert_equal user.display_weight(40), converted.dig('sessions', 0, 'execution', 'exercises').sole.fetch('target_weight')
+
+      cycle.update_columns(closed_schedule: nil)
+      get path, headers: owner
+      result = response.parsed_body
+      assert_nil result.dig('summary', 'completion_rate')
+      assert_equal 50, result.dig('summary', 'adherence_score')
+      assert_equal [ 'Main session', 'Second session' ], result.fetch('sessions').pluck('name')
+    end
+  end
+
+  test 'replacing an active cycle saves its calendar before the next cycle begins' do
+    user = users(:one)
+    template = user.workout_templates.create!(name: 'Recurring training')
+    program = user.training_programs.create!(name: 'Switch cycles', weeks_count: 2)
+    planned = program.program_sessions.create!(workout_template: template, weekday: 1, week_number: 1)
+    monday = Date.current.beginning_of_week
+    first = program.activate!(starts_on: monday - 14)
+    second = program.activate!(starts_on: monday)
+    planned.update!(weekday: 2)
+
+    assert_equal 'active', second.status
+    assert_equal 'cancelled', first.reload.status
+    assert_equal [ (monday - 14).iso8601 ], first.closed_schedule.fetch('sessions').pluck('scheduled_on')
+    get "/api/v1/program-cycles/#{first.id}", params: { week: 1 }, headers: bearer(user)
+    assert_response :ok
+    assert_equal 'unlogged', response.parsed_body.fetch('sessions').sole.fetch('status')
+  end
+
+  test 'equal-date cycles paginate without accepting another account cursor' do
+    user = users(:system)
+    program = user.training_programs.create!(name: 'History pages', weeks_count: 1)
+    monday = Date.current.beginning_of_week
+    21.times { program.program_cycles.create!(user: user, starts_on: monday, status: 'completed', ended_on: monday) }
+    other = users(:one)
+    foreign = other.training_programs.create!(name: 'Other history', weeks_count: 1)
+      .program_cycles.create!(user: other, starts_on: monday, status: 'completed', ended_on: monday)
+    headers = bearer(user)
+
+    get '/api/v1/program-cycles', params: { before_id: foreign.id }, headers: headers
+    assert_response :not_found
+    get '/api/v1/program-cycles', params: { program_id: program.id }, headers: headers
+    assert_response :ok
+    first = response.parsed_body
+    assert_equal 20, first.fetch('cycles').size
+    get '/api/v1/program-cycles', params: { program_id: program.id, before_id: first.fetch('next_before_id') }, headers: headers
+    assert_response :ok
+    last = response.parsed_body
+    assert_equal 1, last.fetch('cycles').size
+    assert_nil last.fetch('next_before_id')
+    assert_empty first.fetch('cycles').pluck('id') & last.fetch('cycles').pluck('id')
+  end
+
   test 'preferences save shared settings without changing identity or accepting another account gym' do
     user = users(:system)
     headers = bearer(user)

@@ -858,6 +858,37 @@ paths:
             "application/json":
               schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
         default: {"$ref":"#/components/responses/Error"}
+  /program-cycles:
+    get:
+      operationId: listProgramCycleHistory
+      parameters:
+        - {name: program_id, in: query, schema: {type: integer}}
+        - {name: before_id, in: query, schema: {type: integer}}
+      responses:
+        "200":
+          description: Account-owned cycles including archived programs, ordered newest first
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgramCycleHistoryPage"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /program-cycles/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: getProgramCycleHistory
+      parameters:
+        - {name: week, in: query, schema: {type: integer, minimum: 1, maximum: 52}}
+      responses:
+        "200":
+          description: Overall progress with a selected week of schedule and recorded sessions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgramCycleHistoryDetail"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   "/today":
     get:
       operationId: "getTodaysTraining"
@@ -2371,6 +2402,88 @@ components:
           type: ["string","null"]
         skip_notes:
           type: ["string","null"]
+    ProgramCycleOverview:
+      type: object
+      required: [id, program_id, program_name, program_archived, status, starts_on, ends_on, ended_on]
+      properties:
+        id: {type: integer}
+        program_id: {type: integer}
+        program_name: {type: string}
+        program_archived: {type: boolean}
+        status: {enum: [active, completed, cancelled]}
+        starts_on: {type: string, format: date}
+        ends_on: {type: [string, 'null'], format: date}
+        ended_on: {type: [string, 'null'], format: date}
+    ProgramCycleHistoryPage:
+      type: object
+      required: [cycles, next_before_id]
+      properties:
+        cycles: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/ProgramCycleOverview"}}
+        next_before_id: {type: [integer, 'null']}
+    ProgramCycleHistoryDetail:
+      type: object
+      required: [cycle, weeks, selected_week, unit, summary, sessions]
+      properties:
+        cycle: {$ref: "#/components/schemas/ProgramCycleOverview"}
+        weeks: {type: array, items: {type: integer}}
+        selected_week: {type: integer}
+        unit: {enum: [kg, lbs]}
+        summary:
+          type: object
+          required: [scheduled_count, due_count, completion_rate, adherence_score, completed_count, skipped_count, in_progress_count]
+          properties:
+            scheduled_count: {type: [integer, 'null']}
+            due_count: {type: [integer, 'null']}
+            completion_rate: {type: [integer, 'null'], minimum: 0, maximum: 100}
+            adherence_score: {type: [integer, 'null'], minimum: 0, maximum: 100}
+            completed_count: {type: integer}
+            skipped_count: {type: integer}
+            in_progress_count: {type: integer}
+        sessions:
+          type: array
+          items:
+            type: object
+            required: [id, scheduled_on, name, template_name, status, execution]
+            properties:
+              id: {type: integer}
+              scheduled_on: {type: string, format: date}
+              name: {type: string}
+              template_name: {type: string}
+              status: {enum: [planned, scheduled, in_progress, completed, skipped, unlogged, not_reached]}
+              execution:
+                oneOf:
+                  - {$ref: "#/components/schemas/ProgramCycleSessionHistory"}
+                  - {type: 'null'}
+    ProgramCycleSessionHistory:
+      type: object
+      required: [workout_id, adherence_score, prescribed_sets, actual_sets, prescribed_volume, actual_volume, volume_percent, intensity_percent, skip_reason, skip_notes, adjustment_reason, adjustment_notes, exercises]
+      properties:
+        workout_id: {type: [integer, 'null']}
+        adherence_score: {type: [integer, 'null']}
+        prescribed_sets: {type: integer}
+        actual_sets: {type: integer}
+        prescribed_volume: {type: number}
+        actual_volume: {type: number}
+        volume_percent: {type: integer}
+        intensity_percent: {type: integer}
+        skip_reason: {type: [string, 'null']}
+        skip_notes: {type: [string, 'null']}
+        adjustment_reason: {type: [string, 'null']}
+        adjustment_notes: {type: [string, 'null']}
+        exercises:
+          type: array
+          items:
+            type: object
+            required: [id, name, machine, target_sets, actual_sets, target_reps, target_weight, notes]
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              machine: {type: [string, 'null']}
+              target_sets: {type: integer}
+              actual_sets: {type: integer}
+              target_reps: {type: [integer, 'null']}
+              target_weight: {type: number}
+              notes: {type: [string, 'null']}
     TodaysTraining:
       type: "object"
       required: ["date","program_name","sessions"]
@@ -2378,6 +2491,7 @@ components:
         date: {"type":"string","format":"date"}
         program_name:
           type: ["string","null"]
+        cycle_id: {type: integer}
         sessions:
           type: "array"
           items:

@@ -15,6 +15,7 @@ fi
 
 bin/rails db:prepare db:fixtures:load
 bin/rails runner ios/TestSupport/seed_photo_fixtures.rb
+bin/rails runner ios/TestSupport/seed_cycle_history.rb
 bin/rails runner ios/TestSupport/seed_offline_workout.rb
 bundle exec puma -b "tcp://127.0.0.1:$port" ios/TestSupport/rails_fixture.ru > "$fixture_root/rails.log" 2>&1 &
 fixture_pid=$!

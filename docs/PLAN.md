@@ -33,6 +33,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Surface rejected offline workout changes with their original logging context and explicit recovery, including when an exercise is removed remotely.
 - [x] Add the native exercise history screen with session sets, notes, equipment filters, records, and progression charts using shared Rails rules.
 - [x] Add private native equipment photo viewing, camera and Photos selection, upload and removal, with previews in workout setup.
+- [x] Add shared program cycle history with weekly sessions, archived cycles, completion and adherence, and saved prescriptions linked to workouts.
 - [ ] Complete the remaining workflows in the parity inventory, including APNs, and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.

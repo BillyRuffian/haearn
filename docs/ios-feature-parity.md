@@ -60,6 +60,10 @@ The Rails suite verifies that account preferences and templates reject other acc
 
 The feature inventory tracks the workflows and validation that are still open.
 
+### Program cycle history
+
+Open Program History in Planning for active, completed and cancelled cycles, including archived programs. The program screen and Today’s Session also link to cycle history. Browse by week and open a session to see its saved targets, working sets, adjustments, skip reason or linked workout. Rails calculates completion from due sessions and adherence from logged working sets and saved volume targets for both clients. Cycles save their schedule when they close. For older cycles with no saved schedule, both clients display recorded sessions and any measurable adherence.
+
 ### Exercise history
 
 Open an exercise from the Training Library for all-equipment history, or open Full Exercise History while viewing a workout exercise to begin on its exact equipment. The iOS view includes paginated sessions, working sets in the equipment's display unit, session notes, personal records, and recent weight, volume and estimated 1RM trends. Both clients use the same recorded-set scope and Rails calculation rules. Equipment-free logs are a separate option, and retired equipment stays in historical results. Rails scopes every history request and pagination cursor to the signed-in account.

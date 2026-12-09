@@ -74,19 +74,32 @@ class ProgramCycle < ApplicationRecord
   end
 
   def cancel!
-    update!(status: 'cancelled', ended_on: Date.current)
+    close!('cancelled')
   end
 
   def complete!
-    update!(status: 'completed', ended_on: Date.current)
+    close!('completed')
+  end
+
+  def history_schedule
+    closed_schedule || (schedule_snapshot if status == 'active')
   end
 
   def completion_rate(as_of: Date.current)
-    due_sessions = training_program.program_sessions.select { |session| scheduled_on(session) <= as_of }
-    return 0 if due_sessions.empty?
-
     completed_ids = program_session_executions.where(status: 'completed').pluck(:program_session_id).to_set
-    ((due_sessions.count { |session| completed_ids.include?(session.id) }.to_f / due_sessions.size) * 100).round
+    due_ids = if closed_schedule
+      cutoff = [ ended_on, as_of ].compact.min.iso8601
+      closed_schedule.fetch('sessions').filter_map { |row| row.fetch('id') if row.fetch('scheduled_on') <= cutoff }
+    else
+      training_program.program_sessions.filter_map { |session| session.id if scheduled_on(session) <= as_of }
+    end
+    self.class.completion_percentage(due_ids, completed_ids)
+  end
+
+  def self.completion_percentage(due_ids, completed_ids)
+    return 0 if due_ids.empty?
+
+    (100.0 * due_ids.count { |id| completed_ids.include?(id) } / due_ids.size).round
   end
 
   def adherence_score
@@ -100,6 +113,25 @@ class ProgramCycle < ApplicationRecord
   end
 
   private
+
+  def close!(status)
+    with_lock do
+      return unless self.status == 'active'
+
+      update!(status: status, ended_on: Date.current, closed_schedule: schedule_snapshot)
+    end
+  end
+
+  def schedule_snapshot
+    {
+      'program_name' => training_program.name,
+      'ends_on' => ends_on.iso8601,
+      'sessions' => training_program.program_sessions.includes(:workout_template).ordered.map do |session|
+        { 'id' => session.id, 'scheduled_on' => scheduled_on(session).iso8601, 'name' => session.display_name,
+          'template_name' => session.workout_template.name, 'position' => session.position }
+      end
+    }
+  end
 
   def starts_on_monday
     return unless starts_on

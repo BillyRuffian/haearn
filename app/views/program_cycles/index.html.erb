@@ -1,0 +1,23 @@
+<% content_for(:title) { "Program history | Haearn" } %>
+<div class="container py-4">
+  <%= link_to "Training programs", training_programs_path, class: "small text-muted" %>
+  <h1 class="display-heading mt-2">Program history</h1>
+  <% if @program %><p><%= @program.name %></p><% end %>
+  <% if @page.fetch(:cycles).empty? %><p class="text-muted">No program cycles yet.</p><% end %>
+  <div class="list-group mb-3">
+    <% @page.fetch(:cycles).each do |cycle| %>
+      <%= link_to program_cycle_path(cycle.fetch(:id)), class: "list-group-item list-group-item-action" do %>
+        <strong><%= cycle.fetch(:program_name) %></strong>
+        <span class="badge bg-secondary"><%= cycle.fetch(:status).titleize %></span>
+        <% if cycle.fetch(:program_archived) %><span class="text-muted">Archived program</span><% end %>
+        <span class="d-block small text-muted">
+          <%= Date.iso8601(cycle.fetch(:starts_on)).to_fs(:long) %>
+          <% if (ending = cycle.fetch(:ended_on) || cycle.fetch(:ends_on)) %>– <%= Date.iso8601(ending).to_fs(:long) %><% end %>
+        </span>
+      <% end %>
+    <% end %>
+  </div>
+  <% if (cursor = @page.fetch(:next_before_id)) %>
+    <%= link_to "Older cycles", program_cycles_path(program_id: @program&.id, before_id: cursor), class: "btn btn-outline-secondary" %>
+  <% end %>
+</div>

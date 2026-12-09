@@ -283,6 +283,7 @@ final class WorkoutFlowTests: XCTestCase {
         let planning = app.tabBars.buttons["Planning"]
         XCTAssertTrue(planning.waitForExistence(timeout: 10))
         planning.tap()
+        checkArchivedCycleHistory(app)
         app.buttons["Workout templates"].tap()
         app.navigationBars["Workout templates"].buttons["New template"].tap()
         let templateName = app.textFields["template-name"]
@@ -324,6 +325,39 @@ final class WorkoutFlowTests: XCTestCase {
         let active = app.descendants(matching: .any).matching(identifier: "today-active-program").firstMatch
         XCTAssertTrue(active.waitForExistence(timeout: 8))
         attachScreenshot(app, named: "Native training plan")
+    }
+
+    @MainActor
+    private func checkArchivedCycleHistory(_ app: XCUIApplication) {
+        app.buttons["Program history"].tap()
+        let archived = app.staticTexts["Archived strength cycle"]
+        XCTAssertTrue(archived.waitForExistence(timeout: 10))
+        archived.tap()
+        let detail = app.navigationBars["Archived strength cycle"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 10))
+        let adherence = app.descendants(matching: .any).matching(identifier: "cycle-history-adherence").firstMatch
+        XCTAssertTrue(adherence.waitForExistence(timeout: 10))
+        XCTAssertEqual(adherence.value as? String, "50%")
+        let complete = app.staticTexts["Saved strength session"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 10))
+        if !complete.isHittable { app.swipeUp() }
+        complete.tap()
+        let session = app.navigationBars["Saved strength session"]
+        XCTAssertTrue(session.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Open workout"].waitForExistence(timeout: 8))
+        let workingSets = app.descendants(matching: .any).matching(identifier: "cycle-history-working-sets").firstMatch
+        XCTAssertTrue(workingSets.waitForExistence(timeout: 8))
+        XCTAssertEqual(workingSets.value as? String, "1 / 2")
+        attachScreenshot(app, named: "Cycle adherence history")
+        session.buttons["Archived strength cycle"].tap()
+        let skipped = app.staticTexts["Saved skipped session"]
+        if !skipped.isHittable { app.swipeUp() }
+        XCTAssertTrue(skipped.waitForExistence(timeout: 8))
+        skipped.tap()
+        XCTAssertTrue(app.staticTexts["Evening shift"].waitForExistence(timeout: 8))
+        app.navigationBars["Saved skipped session"].buttons["Archived strength cycle"].tap()
+        detail.buttons["Program history"].tap()
+        app.navigationBars["Program history"].buttons["Planning"].tap()
     }
 
     @MainActor

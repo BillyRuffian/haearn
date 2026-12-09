@@ -13,7 +13,7 @@ module Api
         executions = cycle.program_session_executions.where(program_session: sessions)
           .includes(workout: { workout_exercises: :exercise_sets }).index_by(&:program_session_id)
         render json: {
-          date: Date.current.iso8601, program_name: cycle.training_program.name,
+          date: Date.current.iso8601, program_name: cycle.training_program.name, cycle_id: cycle.id,
           sessions: sessions.map { |session| serialize_scheduled(session, executions[session.id]) }
         }
       end

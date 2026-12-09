@@ -21,6 +21,7 @@
     <section class="today-program-header mb-4">
       <div>
         <%= link_to @program_cycle.training_program.name, @program_cycle.training_program, class: "h5 text-decoration-none" %>
+        <%= link_to "Cycle history", program_cycle_path(@program_cycle), class: "small ms-2" %>
         <div class="small text-muted mt-1">
           <% if @program_cycle.week_number_on(@date) %>
             Week <%= @program_cycle.week_number_on(@date) %> of <%= @program_cycle.weeks_count %>

@@ -19,9 +19,9 @@ features:
     paths: ['app/models/{gym,machine,exercise}.rb', 'app/services/{exercise_history,mobile_exercise_history,private_photo_image}.rb']
   programs:
     status: partial
-    evidence: Native template editing, reordering, archive and exercise restore, program schedules and cycles, and Today’s Session with adjustments and skip or restore. Saving a template from a workout and showing completed-workout adherence are available. The full cycle history and adherence dashboard remain open.
-    review: Template creation and adherence use the same Rails records and calculations. Both clients snapshot the template name in the notes of newly started workouts.
-    web_controllers: [workout_templates, template_exercises, template_blocks, training_programs, program_sessions, todays_sessions]
+    evidence: Native template editing, reordering, archive and exercise restore, program schedules and cycles, and Today’s Session with adjustments and skip or restore. Program history includes archived cycles, weekly entries, completion and adherence, saved prescriptions and linked workouts.
+    review: Both clients use the same cycle history and adherence calculations. Cycles save the calendar when they close, and launched or skipped sessions retain their prescriptions after template edits. Older cycles show recorded sessions when no calendar was saved.
+    web_controllers: [workout_templates, template_exercises, template_blocks, training_programs, program_sessions, program_cycles, todays_sessions]
     paths: ['app/models/{workout_template,template_*,training_program,program_*}.rb', 'app/services/{workout_template_*,program_*,todays_prescription,planning_payload}.rb']
   progress:
     status: partial
@@ -55,7 +55,7 @@ features:
     evidence: The native API and web app share Rails domain rules. Unmapped web changes require a shared compatibility review.
     web_controllers: []
     paths: ['config/routes.rb', 'config/initializers/**', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
-    review: Both clients share workout formatting and account-scoped Apple Health receipts. Exercise history and equipment photos add authenticated API v1 routes. Equipment photo images are served from an authenticated website route.
+    review: Both clients share workout formatting and account-scoped Apple Health receipts. Program cycle history adds owner-scoped routes and a nullable schedule snapshot. Today’s Session exposes its cycle ID as an optional response field.
 required_ios_tests:
   - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
   - MobileAPITests/testPathCannotEscapeTheVersionedAPI()

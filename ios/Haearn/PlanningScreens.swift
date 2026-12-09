@@ -86,9 +86,14 @@ struct PlanningScreen: View {
                     Label("Workout templates", systemImage: "list.clipboard")
                 }
                 NavigationLink {
-                    ProgramLibraryScreen(model: model)
+                    ProgramLibraryScreen(model: model, openWorkout: showWorkout)
                 } label: {
                     Label("Training programs", systemImage: "calendar.badge.clock")
+                }
+                NavigationLink {
+                    ProgramCycleHistoryScreen(model: model, openWorkout: showWorkout)
+                } label: {
+                    Label("Program history", systemImage: "calendar.badge.checkmark")
                 }
             }
             .navigationTitle("Planning")

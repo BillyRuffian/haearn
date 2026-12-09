@@ -183,6 +183,7 @@ Rails.application.routes.draw do
           delete 'sessions/:session_id', action: :delete_session
         end
       end
+      resources :program_cycles, only: %i[index show], path: 'program-cycles'
       get 'today', to: 'today#show'
       post 'today/:session_id/start', to: 'today#start'
       post 'today/:session_id/skip', to: 'today#skip'
@@ -308,6 +309,7 @@ Rails.application.routes.draw do
     end
     resources :program_sessions, path: 'sessions', except: %i[index show]
   end
+  resources :program_cycles, only: %i[index show], path: 'program-cycles'
   get 'today', to: 'todays_sessions#show', as: :today_session
   post 'today/sessions/:program_session_id/start', to: 'todays_sessions#start', as: :start_today_session
   post 'today/sessions/:program_session_id/skip', to: 'todays_sessions#skip', as: :skip_today_session
