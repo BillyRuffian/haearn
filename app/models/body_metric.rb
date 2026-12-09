@@ -35,6 +35,7 @@ class BodyMetric < ApplicationRecord
   ANALYTICS_UPDATE_COLUMNS = %w[weight_kg measured_at user_id].freeze
 
   belongs_to :user
+  has_one :apple_health_weight_import
 
   after_commit :invalidate_strength_analytics_cache_after_create_destroy, on: %i[create destroy]
   after_commit :invalidate_strength_analytics_cache_after_update, on: :update

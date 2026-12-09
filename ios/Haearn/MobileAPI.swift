@@ -106,7 +106,7 @@ struct MobileProfile: Codable {
     let id: Int
     let name: String
     let preferredUnit: String
-    let defaultRestSeconds: Int?
+    var defaultRestSeconds: Int?
     let restAlerts: Bool?
     var admin: Bool? = nil
 }
@@ -520,6 +520,7 @@ extension MobileAPI {
     }
 
     private struct StartResult: Decodable { let workoutId: Int }
+    private struct RestPreference: Encodable { let defaultRestSeconds: Int }
     private struct BlockOrder: Encodable { let blockIds: [Int] }
     private struct CycleStart: Encodable { let startsOn: String }
 
@@ -529,6 +530,12 @@ extension MobileAPI {
 
     func updatePreferences(_ values: AccountPreferences) async throws -> AccountPreferences {
         try await authorized(["preferences"], method: "PATCH", body: PlanningRequest(field: .preferences, value: values))
+    }
+
+    func updateRestDefault(_ seconds: Int) async throws -> Int {
+        let updated: AccountPreferences = try await authorized(["preferences"], method: "PATCH",
+            body: PlanningRequest(field: .preferences, value: RestPreference(defaultRestSeconds: seconds)))
+        return updated.defaultRestSeconds
     }
 
     func templates() async throws -> [TrainingTemplate] { try await authorized(["templates"]) }
@@ -628,6 +635,17 @@ extension MobileAPI {
 extension MobileAPI {
     func bodyMetrics() async throws -> BodyMetricsFeed {
         try await authorized(["body-metrics"])
+    }
+
+    func importAppleHealthWeights(accountID: Int, weights: [AppleHealthWeight]) async throws -> Int {
+        struct Request: Encodable {
+            let accountId: Int
+            let appleHealthWeights: [AppleHealthWeight]
+        }
+        struct Result: Decodable { let imported: Int }
+        let result: Result = try await authorized(["body-metrics", "apple-health-import"], method: "POST",
+            body: Request(accountId: accountID, appleHealthWeights: weights))
+        return result.imported
     }
 
     func saveBodyMetric(id: Int?, edit: BodyMetricEdit) async throws -> BodyMetricEntry {

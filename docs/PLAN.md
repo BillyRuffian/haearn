@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 1, 2026
+> Last Updated: December 9, 2026
 
 ## Overview
 
@@ -15,12 +15,18 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Obtain review of the working native client and authorization to continue.
 - [x] Add the native rest timer and notification read state, protected offline workout replay, notes, and native share preview.
 - [x] Add native account preferences, workout templates, program schedules and cycles, and Today’s Session with adjustments and skip or restore.
+- [x] Record the template name in the notes of workouts started from a template or a scheduled program session.
 - [x] Add the native Progress tab with body metrics and a bodyweight chart.
+- [x] Let users opt in to importing Apple Health weight readings into their Haearn account.
 - [x] Add native progress photo selection, upload, browsing, comparison and deletion.
 - [x] Pin the iOS rest timer to active workouts with manual start, animated countdown and progress, final-second cues and completion feedback.
+- [x] Use and save the account rest default from the native timer, allow independent Live Activity dismissal, and keep native set field labels visible while editing.
 - [x] Show the active workout, working sets and rest countdown on the Lock Screen and Dynamic Island.
 - [x] Add the native training dashboard using the website’s analytics calculations and unit preferences.
 - [x] Separate the iOS workout summary from focused exercise screens and support the full set recording fields.
+- [x] Show RPE and RIR in the main native set form and keep the last entered measure.
+- [x] Give the native workout summary, set editor, and rest timer clearer visual hierarchy and add Reduce Motion-aware feedback when sets change.
+- [x] Let the native rest timer expand into a large countdown with larger controls.
 - [x] Add paginated workout history and calendar filtering, repeat and resume, workout notes and deletion, gym changes, exercise block reordering, session adherence, and save as template.
 - [x] Add native coach reviews with version history and notification links, account security and data exports, and the gym, equipment and exercise library.
 - [x] Add native training density, muscle load and strength analytics, camera capture, app icon badge reconciliation, and an audited administrator dashboard with account search and key administration actions.
@@ -33,6 +39,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 ## Engineering Improvements
 
 ### Current Refactor Track
+- [x] Update Rack and websocket-driver to patched versions after the GitHub dependency scan flagged new advisories.
 - [x] Commit, push and deploy the exercise-classification fix and dependency refresh as `683e2ae0ceebb4f4f9bcd6c4ef2860f34a4ad5b2` via Kamal on October 15, 2026; live `/up` and sign-in return 200, HTTP redirects to HTTPS, and anonymous home redirects to sign-in
 - [x] Verify the live Rails 8.1.4 / JSON 3.1.0 / SQLite 2.10.0 runtime, JSON keyword decoding, blank/valid/invalid lift classifications and clearing a classification without saving test records; Solid Queue supervisor, dispatcher, worker and scheduler have current heartbeats
 - Deployment handoff: live release is `683e2ae0ceebb4f4f9bcd6c4ef2860f34a4ad5b2`; previous healthy release is `94536a1782afc0826f000930f5ef002e8d36fb05` (`bin/kamal rollback 94536a1782afc0826f000930f5ef002e8d36fb05` if required). No schema changes. The documentation-only follow-up commit does not need deployment. Hosted CI status could not be checked because `gh` returned HTTP 401 (invalid credentials); local verification below passed.

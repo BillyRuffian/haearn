@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_090000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -63,6 +63,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
     t.index ["expires_at"], name: "index_app_presences_on_expires_at"
     t.index ["session_id", "client_id"], name: "index_app_presences_on_session_id_and_client_id", unique: true
     t.index ["session_id"], name: "index_app_presences_on_session_id"
+  end
+
+  create_table "apple_health_weight_imports", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "body_metric_id"
+    t.string "sample_digest", limit: 64, null: false
+    t.index ["body_metric_id"], name: "index_apple_health_weight_imports_on_body_metric_id", unique: true
+    t.index ["user_id", "sample_digest"], name: "index_apple_health_weight_imports_on_user_id_and_sample_digest", unique: true
+    t.index ["user_id"], name: "index_apple_health_weight_imports_on_user_id"
   end
 
   create_table "body_metrics", force: :cascade do |t|
@@ -523,6 +532,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
   add_foreign_key "admin_audit_logs", "users", column: "admin_user_id"
   add_foreign_key "admin_audit_logs", "users", column: "target_user_id"
   add_foreign_key "app_presences", "sessions"
+  add_foreign_key "apple_health_weight_imports", "body_metrics", on_delete: :nullify
+  add_foreign_key "apple_health_weight_imports", "users"
   add_foreign_key "body_metrics", "users"
   add_foreign_key "exercise_sets", "workout_exercises"
   add_foreign_key "exercises", "users"

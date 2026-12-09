@@ -36,12 +36,12 @@ final class MobileAPITests: XCTestCase {
                        PendingWorkoutSet(id: UUID(), workoutId: 8, exerciseId: 1, input: SetInput(reps: 9))]
         let deadline = now.addingTimeInterval(90)
         let rest = RestTimer.Countdown(startedAt: now, deadline: deadline)
-        let active = WorkoutLiveActivity.Snapshot(workout: workout, pendingSets: pending, rest: rest, now: now)
+        let active = WorkoutLiveActivity.Snapshot(accountID: 42, workout: workout, pendingSets: pending, rest: rest, now: now)
 
         XCTAssertEqual(active.content.workingSets, 1)
         XCTAssertEqual(active.content.queuedSets, 1)
         XCTAssertEqual(active.content.restInterval, now...deadline)
-        let expired = WorkoutLiveActivity.Snapshot(workout: workout, pendingSets: [], rest: rest, now: deadline)
+        let expired = WorkoutLiveActivity.Snapshot(accountID: 42, workout: workout, pendingSets: [], rest: rest, now: deadline)
         XCTAssertNil(expired.content.restInterval)
         XCTAssertEqual(expired.content.workingSets, 1)
     }

@@ -30,6 +30,7 @@ struct WorkoutExerciseScreen: View {
     @State private var showingWarmups = false
     @State private var removal: SetRemoval?
     @State private var duplicateIds: [Int: UUID] = [:]
+    @State private var recentSetID: Int?
 
     private enum SetRemoval {
         case logged(Int)
@@ -55,10 +56,21 @@ struct WorkoutExerciseScreen: View {
                let exercise = block.exercises.first(where: { $0.id == exerciseId }) {
                 let logging = workout.finishedAt == nil && model.pendingFinishId != workoutId
                 List {
-                    setup(exercise, blockRest: block.restSeconds)
                     sets(exercise, logging: logging)
+                    setup(exercise)
                     history(exercise)
                 }
+                .onChange(of: exercise.sets.map(\.id)) { previous, current in
+                    if let added = current.last(where: { !previous.contains($0) }) {
+                        recentSetID = added
+                    }
+                }
+                .task(id: recentSetID) {
+                    guard recentSetID != nil else { return }
+                    try? await Task.sleep(for: .milliseconds(900))
+                    if !Task.isCancelled { recentSetID = nil }
+                }
+                .sensoryFeedback(.success, trigger: recentSetID) { _, current in current != nil }
                 .navigationTitle(exercise.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -79,7 +91,7 @@ struct WorkoutExerciseScreen: View {
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if logging {
-                        RestTimerDock(timer: model.restTimer, defaultSeconds: block.restSeconds ?? model.defaultRestSeconds)
+                        RestTimerDock(model: model)
                     }
                 }
                 .refreshable {
@@ -125,7 +137,7 @@ struct WorkoutExerciseScreen: View {
         }
     }
 
-    private func setup(_ exercise: WorkoutDetail.Exercise, blockRest: Int?) -> some View {
+    private func setup(_ exercise: WorkoutDetail.Exercise) -> some View {
         Section("Equipment and setup") {
             LabeledContent("Equipment", value: exercise.machine ?? "None")
             if let equipment = exercise.equipmentSetup { Text(equipment).foregroundStyle(.secondary) }
@@ -134,9 +146,6 @@ struct WorkoutExerciseScreen: View {
             }
             if exercise.hasWeight {
                 LabeledContent("Display unit", value: exercise.unit)
-            }
-            if let blockRest {
-                LabeledContent("Rest between sets", value: "\(blockRest) s")
             }
             if let note = exercise.persistentNotes, !note.isEmpty { LabeledContent("Setup notes", value: note) }
             if let note = exercise.sessionNotes, !note.isEmpty { LabeledContent("Session notes", value: note) }
@@ -158,7 +167,7 @@ struct WorkoutExerciseScreen: View {
                     selection = SetSelection(set: set)
                 } label: {
                     SetRow(set: set, number: index + 1, unit: exercise.unit,
-                           isRecord: context?.recordIds.contains(set.id) == true)
+                           isRecord: context?.recordIds.contains(set.id) == true, isRecent: recentSetID == set.id)
                 }
                 .buttonStyle(.plain)
                 .disabled(model.busy)
@@ -249,20 +258,33 @@ struct WorkoutExerciseScreen: View {
 }
 
 private struct SetRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let set: WorkoutDetail.LoggedSet
     let number: Int
     let unit: String
     let isRecord: Bool
+    var isRecent = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Text("\(number)")
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(set.isWarmup ? Color.secondary : Color.orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.orange.opacity(set.isWarmup ? 0.06 : 0.12), in: Capsule())
                     .accessibilityLabel("Set \(number)")
                 Text(set.description.isEmpty ? "Set" : set.description)
+                    .font(.subheadline.weight(.semibold))
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: set.description)
                 Spacer()
                 if let weight = set.weight {
-                    Text("\(weight.formatted()) \(unit)").monospacedDigit()
+                    Text("\(weight.formatted()) \(unit)")
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: weight)
                 }
                 if isRecord {
                     Image(systemName: "trophy.fill").foregroundStyle(.orange)
@@ -277,7 +299,12 @@ private struct SetRow: View {
                 }
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 6)
+        .background {
+            RoundedRectangle(cornerRadius: 10).fill(.orange.opacity(isRecent ? 0.14 : 0))
+                .padding(.horizontal, -5)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: isRecent)
         .contentShape(Rectangle())
     }
 }

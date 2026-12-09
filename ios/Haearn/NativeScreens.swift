@@ -19,13 +19,15 @@ final class HaearnModel: ObservableObject {
     @Published var busy = false
     @Published var error: String?
     @Published private(set) var workoutLinkPending = false
+    @Published private var editedRestDefault: Int?
 
     private let api = MobileAPI()
     private let offlineStore = OfflineWorkouts()
     private var offlineState: OfflineWorkoutState?
     let restTimer = RestTimer()
-    private let workoutActivity = WorkoutLiveActivity()
+    let workoutActivity = WorkoutLiveActivity()
     private var activityWorkoutID: Int?
+    private var restDefaultSave: Task<Void, Never>?
 
     init() {
         restTimer.onChange = { [weak self] in self?.reconcileWorkoutActivity() }
@@ -62,11 +64,73 @@ final class HaearnModel: ObservableObject {
                 fallback: workoutActivity.existingRest(for: active.id))
         }
         restTimer.remember(accountID: state.profile.id, workoutID: active.id)
-        workoutActivity.reconcile(.init(workout: active, pendingSets: state.pending, rest: restTimer.countdown))
+        workoutActivity.reconcile(.init(accountID: state.profile.id, workout: active, pendingSets: state.pending,
+            rest: restTimer.countdown))
     }
+
     var defaultRestSeconds: Int {
-        if case let .signedIn(profile) = screen { return profile.defaultRestSeconds ?? 90 }
-        return 90
+        guard case let .signedIn(profile) = screen else { return RestTimer.fallbackDuration }
+        return editedRestDefault ?? offlineState?.pendingRestDefault ?? profile.defaultRestSeconds ?? RestTimer.fallbackDuration
+    }
+
+    func adjustRestTimer(by seconds: Int) {
+        restTimer.adjust(seconds: seconds)
+        setRestDefault(defaultRestSeconds + seconds)
+    }
+
+    func setRestDefault(_ seconds: Int) {
+        guard case .signedIn = screen else { return }
+        let bounded = min(RestTimer.defaultRange.upperBound, max(RestTimer.defaultRange.lowerBound, seconds))
+        guard bounded != defaultRestSeconds else { return }
+        editedRestDefault = bounded
+        guard restDefaultSave == nil else { return }
+        restDefaultSave = Task {
+            defer {
+                editedRestDefault = nil
+                restDefaultSave = nil
+            }
+            await run(waitForIdle: true) {
+                while let seconds = editedRestDefault {
+                    guard var state = eligibleOfflineState() else { throw OfflineSyncError.workoutUnavailable }
+                    state.pendingRestDefault = seconds
+                    try await writeOfflineState(state)
+                    guard editedRestDefault == seconds else { continue }
+                    editedRestDefault = nil
+                    try await syncRestDefault()
+                }
+            }
+        }
+    }
+
+    private func syncRestDefault() async throws {
+        guard let seconds = offlineState?.pendingRestDefault, case .signedIn(var profile) = screen else { return }
+        do {
+            profile.defaultRestSeconds = try await api.updateRestDefault(seconds)
+            try await persistVerified {
+                $0.profile = profile
+                $0.pendingRestDefault = nil
+            }
+            screen = .signedIn(profile)
+        } catch let error as URLError where error.permitsOfflineUse {
+            // Keep the account-bound change available offline and retry on the next foreground session.
+        }
+    }
+
+    private func refreshRestDefault() async {
+        await run(waitForIdle: true) {
+            if offlineState?.pendingRestDefault != nil {
+                try await syncRestDefault()
+            } else if case .signedIn(let current) = screen {
+                do {
+                    let profile = try await api.profile()
+                    guard profile.defaultRestSeconds != current.defaultRestSeconds else { return }
+                    try await persistVerified { $0.profile = profile }
+                    screen = .signedIn(profile)
+                } catch let error as URLError where error.permitsOfflineUse {
+                    // Continue to use the account default from the offline cache.
+                }
+            }
+        }
     }
 
     func restore() async {
@@ -138,6 +202,7 @@ final class HaearnModel: ObservableObject {
                     if state.activeWorkout?.id != index.activeId { state.activeWorkout = nil }
                 }
                 try await flushPendingWorkoutChanges()
+                try await syncRestDefault()
             } catch let error as URLError where error.permitsOfflineUse {
                 guard let snapshot = eligibleOfflineState() else { throw error }
                 usingOfflineData = true
@@ -184,6 +249,7 @@ final class HaearnModel: ObservableObject {
                 workout = detail
                 try await persistVerified { updateCachedWorkout(&$0, detail: detail) }
                 try await flushPendingWorkoutChanges()
+                try await syncRestDefault()
             } catch let error as URLError where error.permitsOfflineUse {
                 guard let cached = eligibleOfflineState()?.activeWorkout, cached.id == id else { throw error }
                 usingOfflineData = true
@@ -306,9 +372,8 @@ final class HaearnModel: ObservableObject {
                     try await discardQueuedSet(requestId)
                     throw error
                 }
-                if let active = workout, active.finishedAt == nil {
-                    let block = active.blocks.first { $0.exercises.contains { $0.id == exerciseId } }
-                    restTimer.start(seconds: block?.restSeconds ?? state.profile.defaultRestSeconds ?? 90)
+                if workout?.id == workoutId, workout?.finishedAt == nil {
+                    restTimer.start(seconds: defaultRestSeconds)
                 }
             }
         }
@@ -339,6 +404,7 @@ final class HaearnModel: ObservableObject {
             let detail = try await api.duplicateSet(workoutId, exerciseId: exerciseId, setId: setId, requestId: requestId)
             workout = detail
             try await persistVerified { updateCachedWorkout(&$0, detail: detail) }
+            if detail.finishedAt == nil { restTimer.start(seconds: defaultRestSeconds) }
         }
     }
 
@@ -365,6 +431,7 @@ final class HaearnModel: ObservableObject {
 
     func resumeWorkoutActivity() async {
         await syncOnResume()
+        await refreshRestDefault()
         if let id = activityWorkoutID {
             if workout?.id == id {
                 await loadWorkout(id)
@@ -404,6 +471,7 @@ final class HaearnModel: ObservableObject {
         try await writeOfflineState(state)
         usingOfflineData = false
         await displaySession(profile)
+        try await syncRestDefault()
     }
 
     private func displaySession(_ profile: MobileProfile) async {
@@ -508,7 +576,10 @@ final class HaearnModel: ObservableObject {
         await run {
             let updated = try await api.updatePreferences(input)
             let profile = try await api.profile()
-            try await persistVerified { $0.profile = profile }
+            try await persistVerified {
+                $0.profile = profile
+                $0.pendingRestDefault = nil
+            }
             await displaySession(profile)
             result = updated
         }
@@ -785,6 +856,7 @@ struct WorkoutScreen: View {
     @State private var confirmingFinish = false
     @State private var targetBlock: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editMode: EditMode = .inactive
     @State private var exerciseToRemove: WorkoutDetail.Exercise?
     @State private var confirmingFinishCancellation = false
@@ -838,7 +910,7 @@ struct WorkoutScreen: View {
         .refreshable { await model.loadWorkout(id) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if workout.finishedAt == nil && model.pendingFinishId != workout.id {
-                RestTimerDock(timer: model.restTimer, defaultSeconds: model.defaultRestSeconds)
+                RestTimerDock(model: model)
             }
         }
     }
@@ -945,15 +1017,25 @@ struct WorkoutScreen: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 if workout.finishedAt != nil {
                     Button("Share workout", systemImage: "square.and.arrow.up", action: shareWorkout)
+                        .labelStyle(.iconOnly)
                         .disabled(model.busy)
                 } else if model.pendingFinishId != id {
+                    if !editMode.isEditing {
+                        Button("Add exercise", systemImage: "plus") { openExercises() }
+                            .labelStyle(.iconOnly)
+                            .accessibilityLabel("Add exercise")
+                            .disabled(model.busy)
+                    }
                     if workout.blocks.contains(where: { !$0.exercises.isEmpty }) {
-                        Button(editMode.isEditing ? "Done editing" : "Edit exercises", action: toggleExerciseEditing)
+                        Button(editMode.isEditing ? "Done editing" : "Edit exercises",
+                               systemImage: editMode.isEditing ? "checkmark" : "pencil",
+                               action: toggleExerciseEditing)
+                            .labelStyle(.iconOnly)
                             .disabled(model.busy)
                     }
                     if !editMode.isEditing {
-                        Button("Finish") { confirmingFinish = true }
-                            .accessibilityLabel("Finish workout")
+                        Button("Finish workout", systemImage: "flag.checkered") { confirmingFinish = true }
+                            .labelStyle(.iconOnly)
                             .accessibilityIdentifier("finish-workout")
                             .disabled(model.busy)
                     }
@@ -974,19 +1056,82 @@ struct WorkoutScreen: View {
         }
     }
 
+    @ViewBuilder
     private func overview(_ workout: WorkoutDetail) -> some View {
         Section {
-            LabeledContent("Gym", value: workout.gym)
-            let sets = workout.blocks.flatMap(\.exercises).flatMap(\.sets)
-            LabeledContent("Exercises", value: "\(workout.blocks.reduce(0) { $0 + $1.exercises.count })")
-            LabeledContent("Working sets", value: "\(sets.filter { !$0.isWarmup }.count)")
-            if let finished = workout.finishedAt {
-                let time = max(0, Int(finished.timeIntervalSince(workout.startedAt)))
-                LabeledContent("Duration", value: Duration.seconds(time).formatted(.units(allowed: [.hours, .minutes])))
-            }
-            LabeledContent("Status", value: workout.finishedAt == nil ? "In progress" : "Completed")
-                .accessibilityIdentifier("workout-status")
+            workoutOverviewCard(workout)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
+        if workout.finishedAt == nil && model.pendingFinishId != workout.id {
+            Section {
+                WorkoutLiveActivityControl(activity: model.workoutActivity)
+            }
+        }
+    }
+
+    private func workoutOverviewCard(_ workout: WorkoutDetail) -> some View {
+        let exercises = workout.blocks.flatMap(\.exercises)
+        let workingSets = exercises.flatMap(\.sets).filter { !$0.isWarmup }.count
+        let completed = workout.finishedAt != nil
+        let accent: Color = completed ? .mint : .orange
+        let shape = RoundedRectangle(cornerRadius: 28)
+        let statsLayout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        return VStack(alignment: .leading, spacing: 17) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: completed ? "checkmark.circle.fill" : "circle.fill")
+                        .accessibilityHidden(true)
+                    Text(completed ? "Completed" : "In progress")
+                        .accessibilityIdentifier("workout-status")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(accent)
+                Text(workout.gym)
+                    .font(.system(.title, design: .rounded, weight: .bold))
+                    .foregroundStyle(.primary)
+                Text(workout.startedAt, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            statsLayout {
+                workoutStat("\(exercises.count)", label: "Exercises")
+                workoutStat("\(workingSets)", label: "Working sets")
+                if let finished = workout.finishedAt {
+                    let duration = Duration.seconds(max(0, Int(finished.timeIntervalSince(workout.startedAt))))
+                    workoutStat(duration.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)), label: "Duration")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(17)
+        .background {
+            shape.fill(.regularMaterial)
+                .overlay {
+                    shape.fill(RadialGradient(colors: [accent.opacity(0.24), .clear], center: .topLeading,
+                                              startRadius: 0, endRadius: 290))
+                }
+        }
+        .overlay { shape.strokeBorder(accent.opacity(0.25)) }
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.84), value: completed)
+    }
+
+    private func workoutStat(_ value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value)
+                .font(.system(.title2, design: .rounded, weight: .semibold))
+                .monospacedDigit()
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: value)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -1042,12 +1187,9 @@ struct WorkoutScreen: View {
                 if block.exercises.count > 1 { Text("Superset \(index + 1)") }
             }
         }
-        if logging && !editMode.isEditing {
+        if logging && !editMode.isEditing && workout.blocks.count > 1 {
             Section {
-                Button("Add exercise", systemImage: "plus.circle") { openExercises() }
-                if workout.blocks.count > 1 {
-                    Button("Reorder exercises", systemImage: "arrow.up.arrow.down") { reordering = true }
-                }
+                Button("Reorder exercises", systemImage: "arrow.up.arrow.down") { reordering = true }
             }
         }
     }
@@ -1105,6 +1247,8 @@ struct WorkoutScreen: View {
                 } else {
                     Text(warmups > 0 ? "\(working) working · \(warmups) warm-up" : "\(working) working")
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: working)
                 }
             }
             ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
@@ -1115,7 +1259,7 @@ struct WorkoutScreen: View {
                          value: entry.input.summary(unit: exercise.unit), qualifier: "Pending")
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 7)
     }
 
     private func setRecap(_ set: WorkoutDetail.LoggedSet, number: Int, unit: String) -> some View {
@@ -1137,6 +1281,9 @@ struct WorkoutScreen: View {
     private func recapRow(_ title: String, value: String, qualifier: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title).foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(.primary.opacity(0.065), in: Capsule())
             VStack(alignment: .leading, spacing: 2) {
                 if !value.isEmpty { Text(value).foregroundStyle(.primary) }
                 if !qualifier.isEmpty { Text(qualifier).foregroundStyle(.secondary) }

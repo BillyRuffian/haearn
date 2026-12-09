@@ -84,6 +84,9 @@ extension SetInput {
 
 struct SetEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: HaearnModel
     let workoutId: Int
     let exercise: WorkoutDetail.Exercise
@@ -93,6 +96,8 @@ struct SetEditor: View {
     let estimatedMax: Double?
     @State private var weight = ""
     @State private var metric = ""
+    @State private var exertion = ""
+    @State private var reserve = ""
     @State private var warmup = false
     @State private var tracking = SetTrackingDetails()
     @State private var requestId = UUID()
@@ -100,6 +105,15 @@ struct SetEditor: View {
     @State private var percentage = 70
     @State private var advanced = false
     @State private var populated = false
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable { case weight, metric, exertion, reserve }
+
+    private var fieldPair: AnyLayout {
+        typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+    }
 
     private var metricLabel: String {
         switch exercise.exerciseType {
@@ -112,7 +126,6 @@ struct SetEditor: View {
     private var values: SetInput? {
         var input = SetInput()
         input.isWarmup = warmup
-        input.details = tracking
         if let set { input.preservesWeight = weight == weightText(set.weight) }
         if !weight.isEmpty {
             guard let value = SetNumber.decimal(weight), value >= 0 else { return nil }
@@ -130,14 +143,20 @@ struct SetEditor: View {
             input.reps = value
         }
 
+        let rpe = SetNumber.decimal(effortNumber(exertion))
+        let rir = Int(effortNumber(reserve))
         let tempos = [tracking.tempoEccentric, tracking.tempoPauseBottom, tracking.tempoConcentric, tracking.tempoPauseTop]
-        guard tracking.rpe.map({ (1...10).contains($0) }) ?? true,
-              tracking.rir.map({ (0...10).contains($0) }) ?? true,
+        guard exertion.isEmpty || (rpe.map { (1...10).contains($0) } == true),
+              reserve.isEmpty || (rir.map { (0...10).contains($0) } == true),
               tempos.compactMap({ $0 }).allSatisfy({ (0...30).contains($0) }),
               tracking.partialReps.map({ $0 > 0 }) ?? true,
               tracking.bandTensionKg.map({ $0.isFinite && $0 > 0 }) ?? true,
               tracking.chainWeightKg.map({ $0.isFinite && $0 > 0 }) ?? true,
               (tracking.painNote?.unicodeScalars.count ?? 0) <= 255 else { return nil }
+        var details = tracking
+        details.rpe = rpe
+        details.rir = rir
+        input.details = details
         return input
     }
 
@@ -146,14 +165,38 @@ struct SetEditor: View {
             Form {
                 Section(exercise.name) {
                     if let machine = exercise.machine { LabeledContent("Equipment", value: machine) }
-                    if exercise.hasWeight {
-                        TextField("Weight (\(exercise.unit))", text: $weight)
-                            .keyboardType(.decimalPad)
-                            .accessibilityIdentifier("set-weight")
+                    fieldPair {
+                        if exercise.hasWeight {
+                            setField("Weight (\(exercise.unit))", field: .weight) {
+                                TextField("", text: $weight)
+                                    .keyboardType(.decimalPad)
+                                    .accessibilityIdentifier("set-weight")
+                            }
+                        }
+                        setField(metricLabel, field: .metric) {
+                            TextField("", text: $metric)
+                                .keyboardType(exercise.exerciseType == "distance" ? .decimalPad : .numberPad)
+                                .accessibilityIdentifier("set-metric")
+                        }
                     }
-                    TextField(metricLabel, text: $metric)
-                        .keyboardType(exercise.exerciseType == "distance" ? .decimalPad : .numberPad)
-                        .accessibilityIdentifier("set-metric")
+                    fieldPair {
+                        setField("RPE (1–10)", field: .exertion) {
+                            TextField("", text: Binding(get: { exertion }, set: { text in
+                                exertion = text
+                                if !text.isEmpty { reserve = "" }
+                            }))
+                            .keyboardType(.decimalPad)
+                            .accessibilityIdentifier("set-rpe")
+                        }
+                        setField("RIR (0–10)", accessibilityTitle: "RIR · Reps in reserve (0–10)", field: .reserve) {
+                            TextField("", text: Binding(get: { reserve }, set: { text in
+                                reserve = text
+                                if !text.isEmpty { exertion = "" }
+                            }))
+                            .keyboardType(.numberPad)
+                            .accessibilityIdentifier("set-rir")
+                        }
+                    }
                     Toggle("Warmup", isOn: $warmup)
                         .onChange(of: warmup) { _, value in if value { tracking.isAmrap = false } }
                     Toggle("AMRAP", isOn: $tracking.isAmrap)
@@ -212,31 +255,72 @@ struct SetEditor: View {
                     Text(item.label).tag(item.rawValue)
                 }
             }
-            TextField("RPE (1–10)", value: $tracking.rpe, format: .number).keyboardType(.decimalPad)
-            TextField("Reps in reserve (0–10)", value: $tracking.rir, format: .number).keyboardType(.numberPad)
             DisclosureGroup("Tempo") {
-                TextField("Lowering (sec)", value: $tracking.tempoEccentric, format: .number).keyboardType(.numberPad)
-                TextField("Bottom pause (sec)", value: $tracking.tempoPauseBottom, format: .number).keyboardType(.numberPad)
-                TextField("Lifting (sec)", value: $tracking.tempoConcentric, format: .number).keyboardType(.numberPad)
-                TextField("Top pause (sec)", value: $tracking.tempoPauseTop, format: .number).keyboardType(.numberPad)
+                setField("Lowering (sec)") {
+                    TextField("", value: $tracking.tempoEccentric, format: .number).keyboardType(.numberPad)
+                }
+                setField("Bottom pause (sec)") {
+                    TextField("", value: $tracking.tempoPauseBottom, format: .number).keyboardType(.numberPad)
+                }
+                setField("Lifting (sec)") {
+                    TextField("", value: $tracking.tempoConcentric, format: .number).keyboardType(.numberPad)
+                }
+                setField("Top pause (sec)") {
+                    TextField("", value: $tracking.tempoPauseTop, format: .number).keyboardType(.numberPad)
+                }
             }
             DisclosureGroup("Equipment and resistance") {
                 Toggle("Belt", isOn: $tracking.belt)
                 Toggle("Knee sleeves", isOn: $tracking.kneeSleeves)
                 Toggle("Wrist wraps", isOn: $tracking.wristWraps)
                 Toggle("Straps", isOn: $tracking.straps)
-                TextField("Band tension (kg)", value: $tracking.bandTensionKg, format: .number).keyboardType(.decimalPad)
-                TextField("Chain weight (kg)", value: $tracking.chainWeightKg, format: .number).keyboardType(.decimalPad)
+                setField("Band tension (kg)") {
+                    TextField("", value: $tracking.bandTensionKg, format: .number).keyboardType(.decimalPad)
+                }
+                setField("Chain weight (kg)") {
+                    TextField("", value: $tracking.chainWeightKg, format: .number).keyboardType(.decimalPad)
+                }
             }
             DisclosureGroup("Set outcome") {
                 Toggle("Failed", isOn: $tracking.isFailed)
                 Toggle("Spotter assisted", isOn: $tracking.spotterAssisted)
                 Toggle("Blood flow restriction", isOn: $tracking.isBfr)
                 Toggle("Pain or discomfort", isOn: $tracking.painFlag)
-                TextField("Partial reps", value: $tracking.partialReps, format: .number).keyboardType(.numberPad)
-                TextField("Pain note", text: Binding(get: { tracking.painNote ?? "" }, set: { tracking.painNote = $0 }))
+                setField("Partial reps") {
+                    TextField("", value: $tracking.partialReps, format: .number).keyboardType(.numberPad)
+                }
+                setField("Pain note") {
+                    TextField("", text: Binding(get: { tracking.painNote ?? "" }, set: { tracking.painNote = $0 }))
+                }
             }
         }
+    }
+
+    private func setField(_ title: String, accessibilityTitle: String? = nil, field: Field? = nil,
+                          @ViewBuilder input: () -> some View) -> some View {
+        let focused = field.map { focusedField == $0 } ?? false
+        let shape = RoundedRectangle(cornerRadius: 12)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(focused ? Color.orange : .secondary)
+                .accessibilityHidden(true)
+            Group {
+                if let field { input().focused($focusedField, equals: field) }
+                else { input() }
+            }
+            .textFieldStyle(.plain)
+            .font(.system(.body, design: .rounded, weight: .medium))
+            .monospacedDigit()
+            .accessibilityLabel(accessibilityTitle ?? title)
+            .padding(.horizontal, 11)
+            .frame(minHeight: 44)
+            .background(.primary.opacity(focused ? 0.085 : 0.055), in: shape)
+            .overlay { shape.strokeBorder(focused ? .orange.opacity(0.78) : .primary.opacity(0.09)) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 3)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: focused)
     }
 
     @ViewBuilder
@@ -266,6 +350,14 @@ struct SetEditor: View {
         }
         warmup = source.isWarmup
         tracking = source.details ?? SetTrackingDetails()
+        exertion = tracking.rpe.map { $0.formatted(.number.locale(locale).grouping(.never)) } ?? ""
+        // New sets can inherit one measure from an older set that recorded both.
+        reserve = set == nil && tracking.rpe != nil ? "" : tracking.rir.map { $0.formatted(.number.locale(locale)) } ?? ""
+    }
+
+    private func effortNumber(_ text: String) -> String {
+        let digits = text.map { $0.wholeNumberValue.map(String.init) ?? String($0) }.joined()
+        return digits.replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
     }
 
     private func weightText(_ value: Double?) -> String {

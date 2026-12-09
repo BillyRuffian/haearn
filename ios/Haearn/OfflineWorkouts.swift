@@ -37,6 +37,7 @@ struct OfflineWorkoutState: Codable {
     var activeWorkout: WorkoutDetail?
     var pending: [PendingWorkoutSet] = []
     var pendingFinishId: Int?
+    var pendingRestDefault: Int?
 
     func canRestore(binding: Data, at now: Date) -> Bool {
         credentialBinding == binding && verifiedAt <= now && now.timeIntervalSince(verifiedAt) <= Self.accessWindow

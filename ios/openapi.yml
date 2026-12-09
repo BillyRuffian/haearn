@@ -954,6 +954,24 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /body-metrics/apple-health-import:
+    post:
+      operationId: importAppleHealthWeights
+      description: Import authorized weight samples into the specified signed-in account. Repeated samples are ignored, including samples previously removed from Haearn.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppleHealthWeightBatch" }
+      responses:
+        "200":
+          description: Count of newly imported entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppleHealthWeightImportResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /body-metrics/{id}:
     parameters:
       - name: id
@@ -1945,6 +1963,27 @@ components:
           type: array
           maxItems: 100
           items: { $ref: "#/components/schemas/BodyMetricEntry" }
+    AppleHealthWeightBatch:
+      type: object
+      required: [account_id, apple_health_weights]
+      properties:
+        account_id: { type: integer }
+        apple_health_weights:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [sample_id, kilograms, measured_at]
+            properties:
+              sample_id: { type: string, format: uuid }
+              kilograms: { type: number, exclusiveMinimum: 0, exclusiveMaximum: 500 }
+              measured_at: { type: string, format: date-time }
+    AppleHealthWeightImportResult:
+      type: object
+      required: [imported]
+      properties:
+        imported: { type: integer, minimum: 0 }
     BodyMetricEntry:
       type: object
       required: [id, measured_at, notes, weight, chest_cm, waist_cm, hips_cm, left_arm_cm, right_arm_cm, left_leg_cm, right_leg_cm]
@@ -1953,6 +1992,7 @@ components:
         measured_at: { type: string, format: date-time }
         notes: { type: [string, 'null'] }
         weight: { type: [number, 'null'] }
+        from_apple_health: { type: boolean }
         chest_cm: { type: [number, 'null'] }
         waist_cm: { type: [number, 'null'] }
         hips_cm: { type: [number, 'null'] }

@@ -1,4 +1,5 @@
 import Charts
+import HealthKit
 import SwiftUI
 
 struct BodyMetricsFeed: Decodable {
@@ -27,6 +28,7 @@ struct BodyMetricEntry: Decodable, Identifiable {
     let measuredAt: Date
     let notes: String?
     let weight: Double?
+    let fromAppleHealth: Bool
     let measurements: [BodyMeasurement: Double]
 
     init(from decoder: Decoder) throws {
@@ -35,6 +37,7 @@ struct BodyMetricEntry: Decodable, Identifiable {
         measuredAt = try values.decode(Date.self, forKey: .measuredAt)
         notes = try values.decodeIfPresent(String.self, forKey: .notes)
         weight = try values.decodeIfPresent(Double.self, forKey: .weight)
+        fromAppleHealth = try values.decodeIfPresent(Bool.self, forKey: .fromAppleHealth) ?? false
 
         let fields = try decoder.container(keyedBy: BodyMeasurement.self)
         measurements = try BodyMeasurement.allCases.reduce(into: [:]) { result, field in
@@ -42,7 +45,7 @@ struct BodyMetricEntry: Decodable, Identifiable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, measuredAt, notes, weight }
+    private enum CodingKeys: String, CodingKey { case id, measuredAt, notes, weight, fromAppleHealth }
 }
 
 struct BodyMetricEdit: Encodable {
@@ -81,15 +84,58 @@ struct BodyMetricEdit: Encodable {
     private enum CodingKeys: String, CodingKey { case measuredAt, notes, weight, weightUnit }
 }
 
+struct AppleHealthWeight: Encodable {
+    let sampleId: UUID
+    let kilograms: Double
+    let measuredAt: String
+}
+
+private struct AppleHealthBodyWeight {
+    private let store = HKHealthStore()
+    private let weightType = HKQuantityType(.bodyMass)
+
+    func requestReadAccess() async throws {
+        try await store.requestAuthorization(toShare: [], read: [weightType])
+    }
+
+    func recentWeights(now: Date = .now) async throws -> [AppleHealthWeight] {
+        let start = Calendar.current.date(byAdding: .day, value: -90, to: now) ?? now
+        let period = HKQuery.predicateForSamples(withStart: start, end: now, options: .strictStartDate)
+        let query = HKSampleQueryDescriptor(predicates: [.quantitySample(type: weightType, predicate: period)],
+                                            sortDescriptors: [SortDescriptor(\.startDate)])
+        let weights = try await query.result(for: store)
+        return weights.compactMap { sample in
+            let kilograms = sample.quantity.doubleValue(for: .gramUnit(with: .kilo))
+            guard kilograms.isFinite, kilograms > 0, kilograms < 500 else { return nil }
+            return AppleHealthWeight(sampleId: sample.uuid, kilograms: kilograms,
+                                     measuredAt: sample.startDate.formatted(.iso8601))
+        }
+    }
+}
+
 struct BodyMetricsScreen: View {
     @ObservedObject var model: HaearnModel
     @State private var feed: BodyMetricsFeed?
     @State private var deleting: BodyMetricEntry?
+    @State private var confirmingHealthSync = false
+    @State private var syncingHealth = false
+    @State private var healthSyncStatus: String?
+    @AppStorage("appleHealthWeightAccountID") private var healthAccountID = 0
+
+    private var account: MobileProfile? {
+        guard case let .signedIn(profile) = model.screen else { return nil }
+        return profile
+    }
+
+    private var accountID: Int? { account?.id }
 
     var body: some View {
         NavigationStack {
             List {
                 NavigationLink("Progress photos") { ProgressPhotosScreen(model: model) }
+                if let accountID, HKHealthStore.isHealthDataAvailable() {
+                    appleHealthControls(accountID: accountID)
+                }
                 if let feed {
                     let weights = feed.entries.reversed().compactMap { entry in
                         entry.weight.map { WeighIn(id: entry.id, date: entry.measuredAt, weight: $0) }
@@ -139,8 +185,29 @@ struct BodyMetricsScreen: View {
                     }
                 }
             }
-            .task { await load() }
-            .refreshable { await load() }
+            .task(id: accountID) {
+                healthSyncStatus = nil
+                await load()
+                if let accountID, healthAccountID == accountID {
+                    await syncAppleHealth(accountID: accountID)
+                }
+            }
+            .refreshable {
+                await load()
+                if let accountID, healthAccountID == accountID {
+                    await syncAppleHealth(accountID: accountID)
+                }
+            }
+            .confirmationDialog("Sync weight from Apple Health?", isPresented: $confirmingHealthSync,
+                                titleVisibility: .visible) {
+                Button("Allow weight sync") {
+                    if let accountID { Task { await syncAppleHealth(accountID: accountID, requestingAccess: true) } }
+                }
+            } message: {
+                if let account {
+                    Text("Haearn copies weight readings from the last 90 days to the Haearn account for \(account.name). You can see them in the app and on the website.")
+                }
+            }
             .alert("Delete this entry?", isPresented: Binding(
                 get: { deleting != nil }, set: { if !$0 { deleting = nil } }
             ), presenting: deleting) { entry in
@@ -154,6 +221,11 @@ struct BodyMetricsScreen: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.measuredAt.formatted(date: .abbreviated, time: .shortened))
             if let weight = entry.weight { Text("\(weight.formatted()) \(unit)") }
+            if entry.fromAppleHealth {
+                Label("Apple Health", systemImage: "heart")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             ForEach(BodyMeasurement.allCases, id: \.self) { field in
                 if let value = entry.measurements[field] {
                     Text("\(field.label) \(value.formatted()) cm").foregroundStyle(.secondary)
@@ -161,6 +233,74 @@ struct BodyMetricsScreen: View {
             }
             if let notes = entry.notes, !notes.isEmpty {
                 Text(notes).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+    }
+
+    private func appleHealthControls(accountID: Int) -> some View {
+        Section("Apple Health") {
+            if syncingHealth {
+                ProgressView("Syncing weight")
+            } else if healthAccountID == accountID {
+                Button("Sync weight now", systemImage: "arrow.clockwise") {
+                    Task { await syncAppleHealth(accountID: accountID) }
+                }
+                .disabled(model.busy)
+            } else {
+                Button("Sync weight from Apple Health", systemImage: "heart") {
+                    confirmingHealthSync = true
+                }
+                .disabled(model.busy)
+            }
+            if healthAccountID == accountID {
+                Button("Stop syncing weight") {
+                    healthAccountID = 0
+                    healthSyncStatus = nil
+                }
+            }
+            if let healthSyncStatus {
+                Text(healthSyncStatus).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func syncAppleHealth(accountID: Int, requestingAccess: Bool = false) async {
+        guard !syncingHealth, HKHealthStore.isHealthDataAvailable(), self.accountID == accountID else { return }
+        guard requestingAccess || healthAccountID == accountID else { return }
+        syncingHealth = true
+        healthSyncStatus = nil
+        defer { syncingHealth = false }
+
+        do {
+            let health = AppleHealthBodyWeight()
+            if requestingAccess {
+                try await health.requestReadAccess()
+                guard self.accountID == accountID else { return }
+                healthAccountID = accountID
+            }
+            let weights = try await health.recentWeights()
+            try Task.checkCancellation()
+            guard self.accountID == accountID, healthAccountID == accountID else { return }
+            if weights.isEmpty {
+                healthSyncStatus = "No readable weight entries were found in the last 90 days."
+            } else if let imported = await model.loadScreen({ api in
+                var total = 0
+                for start in stride(from: 0, to: weights.count, by: 100) {
+                    try Task.checkCancellation()
+                    guard self.accountID == accountID, healthAccountID == accountID else { throw CancellationError() }
+                    let batch = weights[start..<min(start + 100, weights.count)]
+                    total += try await api.importAppleHealthWeights(accountID: accountID, weights: Array(batch))
+                }
+                return total
+            }), self.accountID == accountID, healthAccountID == accountID {
+                healthSyncStatus = imported == 0 ? "Weight is up to date." : "New weight readings imported."
+                if imported > 0 { await load() }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            if self.accountID == accountID {
+                healthSyncStatus = "Couldn’t read weight from Apple Health. Try again when your device is unlocked."
             }
         }
     }

@@ -55,6 +55,8 @@ jobs:
         run: bash ios/TestSupport/run_ci.sh "$RUNNER_TEMP/ios-tests.xcresult"
       - name: Save Xcode results
         if: always()
+        # Preserve the native test verdict if artifact storage is unavailable.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ios-tests

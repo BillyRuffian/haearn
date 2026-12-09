@@ -30,16 +30,32 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Baseline')
       base = git(root, 'rev-parse', 'HEAD').strip
 
+      File.write(File.join(root, 'ios/Haearn.swift'), "// Native client change\n")
+      git(root, 'add', '.')
+      git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Native change')
+      check = IOSParityCheck.new(root, base)
+      assert_empty check.review_errors
+
       File.write(File.join(root, 'app/controllers/workouts_controller.rb'), "# changed\n")
       git(root, 'add', '.')
       git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Web change')
-      check = IOSParityCheck.new(root, base)
       assert_includes check.review_errors.join, 'for workouts'
       assert_empty check.compatibility_errors
 
       manifest_path = File.join(root, 'ios/parity.yml')
       manifest = YAML.safe_load_file(manifest_path)
-      manifest.fetch('features').fetch('workouts')['review'] = 'Confirmed both clients share the same behavior.'
+      features = manifest.fetch('features')
+      workouts = features.delete('workouts')
+      File.write(manifest_path, YAML.dump(manifest))
+      assert_includes check.review_errors.join, 'Keep workouts in ios/parity.yml'
+
+      features['workouts'] = workouts
+      workouts.fetch('web_controllers').delete('workouts')
+      features.fetch('shared')['review'] = 'Reviewed the shared files.'
+      File.write(manifest_path, YAML.dump(manifest))
+      assert_includes check.review_errors.join, 'for workouts'
+
+      workouts['review'] = 'Confirmed both clients share the same behavior.'
       File.write(manifest_path, YAML.dump(manifest))
       assert_empty check.review_errors
 

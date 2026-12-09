@@ -55,6 +55,64 @@ class MobileBodyMetricsTest < ActionDispatch::IntegrationTest
     assert_not BodyMetric.exists?(entry.id)
   end
 
+  test 'Apple Health import is account scoped and remembers intentionally removed samples' do
+    user = users(:system)
+    other = users(:one)
+    measured_at = Time.current.change(usec: 0)
+    sample = { sample_id: SecureRandom.uuid, kilograms: 84.75, measured_at: measured_at.iso8601 }
+    input = { account_id: user.id, apple_health_weights: [ sample, sample ] }
+    url = '/api/v1/body-metrics/apple-health-import'
+    headers = bearer(user)
+
+    post url, params: input, as: :json
+    assert_response :unauthorized
+    assert_no_difference [ 'BodyMetric.count', 'AppleHealthWeightImport.count' ] do
+      post url, params: input, as: :json, headers: bearer(other)
+      assert_response :not_found
+    end
+
+    assert_difference [ 'BodyMetric.count', 'AppleHealthWeightImport.count' ], 1 do
+      post url, params: input, as: :json, headers: headers
+      assert_response :ok
+      assert schema('AppleHealthWeightImportResult').valid?(response.parsed_body)
+      assert_equal 1, response.parsed_body.fetch('imported')
+    end
+    entry = user.apple_health_weight_imports.last.body_metric
+    assert_equal 84.75, entry.weight_kg
+    assert_equal measured_at, entry.measured_at
+
+    get '/api/v1/body-metrics', headers: headers
+    imported = response.parsed_body.fetch('entries').find { |row| row.fetch('id') == entry.id }
+    assert imported.fetch('from_apple_health')
+
+    assert_no_difference [ 'BodyMetric.count', 'AppleHealthWeightImport.count' ] do
+      post url, params: { account_id: user.id, apple_health_weights: [ sample.merge(sample_id: sample[:sample_id].upcase) ] },
+        as: :json, headers: headers
+      assert_response :ok
+      assert_equal 0, response.parsed_body.fetch('imported')
+    end
+
+    delete "/api/v1/body-metrics/#{entry.id}", headers: headers
+    assert_response :no_content
+    assert_nil user.apple_health_weight_imports.last.body_metric_id
+    assert_no_difference 'BodyMetric.count' do
+      post url, params: input, as: :json, headers: headers
+      assert_response :ok
+      assert_equal 0, response.parsed_body.fetch('imported')
+    end
+  end
+
+  test 'Apple Health import rejects invalid batches without saving any samples' do
+    user = users(:system)
+    valid = { sample_id: SecureRandom.uuid, kilograms: 80, measured_at: Time.current.iso8601 }
+    invalid = valid.merge(kilograms: 500, sample_id: SecureRandom.uuid)
+    assert_no_difference [ 'BodyMetric.count', 'AppleHealthWeightImport.count' ] do
+      post '/api/v1/body-metrics/apple-health-import', params: { account_id: user.id, apple_health_weights: [ valid, invalid ] },
+        as: :json, headers: bearer(user)
+      assert_response :bad_request
+    end
+  end
+
   private
 
   def bearer(user)

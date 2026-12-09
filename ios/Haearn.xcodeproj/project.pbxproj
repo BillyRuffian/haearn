@@ -9,6 +9,13 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					000000000000000000000004 = {
+						SystemCapabilities = {
+							com.apple.HealthKit = { enabled = 1; };
+						};
+					};
+				};
 			};
 			buildConfigurationList = 000000000000000000000001;
 			compatibilityVersion = "Xcode 14.0";
@@ -505,6 +512,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios;
+				CODE_SIGN_ENTITLEMENTS = Haearn/Haearn.entitlements;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				CODE_SIGN_STYLE = Automatic;
 				MARKETING_VERSION = 1.0;
@@ -521,6 +529,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios;
+				CODE_SIGN_ENTITLEMENTS = Haearn/Haearn.entitlements;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				CODE_SIGN_STYLE = Automatic;
 				MARKETING_VERSION = 1.0;
@@ -537,6 +546,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios.fixture;
+				CODE_SIGN_ENTITLEMENTS = Haearn/Haearn.entitlements;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				CODE_SIGN_STYLE = Automatic;
 				MARKETING_VERSION = 1.0;
