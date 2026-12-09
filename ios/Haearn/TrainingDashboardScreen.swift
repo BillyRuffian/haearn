@@ -11,6 +11,7 @@ struct TrainingDashboard: Decodable {
     let periods: [TrainingPeriod]
     let repRanges: [CountPoint]
     let records: [Record]
+    let personalRecordTimeline: [Record]?
     let recentWorkouts: [WorkoutSummary]
     let advanced: Advanced?
 
@@ -20,6 +21,32 @@ struct TrainingDashboard: Decodable {
         let strengthCurves: [StrengthCurve]
         let liftRatios: LiftRatios
         let strengthScores: StrengthScores
+        let historySignals: HistorySignals?
+    }
+
+    struct HistorySignals: Decodable {
+        let weeks: [CountPoint]
+        let weekdays: [CountPoint]
+        let exerciseFrequency: [CountPoint]
+        let sessionDurations: [SessionDuration]
+        let muscleRecency: [MuscleRecency]
+        let muscleBalance: [MuscleBalance]
+    }
+
+    struct SessionDuration: Decodable {
+        let date: String
+        let duration: Int
+        let gym: String
+    }
+
+    struct MuscleRecency: Decodable {
+        let muscle: String
+        let daysSince: Int
+    }
+
+    struct MuscleBalance: Decodable {
+        let muscle: String
+        let value: Double
     }
 
     struct DensityPoint: Decodable {
@@ -101,12 +128,42 @@ struct TrainingDashboard: Decodable {
     }
 
     struct Record: Decodable {
+        enum Kind: String, CaseIterable, Decodable {
+            case weight
+            case volume
+
+            var title: String {
+                switch self {
+                case .weight: "Heavier set"
+                case .volume: "Set load"
+                }
+            }
+        }
+
         let context: String
+        let exerciseId: Int?
+        let machineId: Int?
         let date: String
-        let type: String
+        let type: Kind
         let weight: Double
         let reps: Int
         let setLoadVolume: Int
+
+        var contextID: String {
+            guard let exerciseId else { return context }
+            return "\(exerciseId):\(machineId ?? 0)"
+        }
+
+        func workingSet(unit: String) -> String {
+            "\(weight.formatted()) \(unit) × \(reps)"
+        }
+
+        func detail(unit: String) -> String {
+            switch type {
+            case .weight: workingSet(unit: unit)
+            case .volume: "\(setLoadVolume.formatted()) \(unit)·reps"
+            }
+        }
     }
 }
 
@@ -129,6 +186,14 @@ struct TrainingDashboardScreen: View {
             if let dashboard {
                 week(dashboard)
                 trends(dashboard)
+                if let signals = dashboard.advanced?.historySignals {
+                    Section {
+                        NavigationLink("Training history and muscle balance") {
+                            TrainingHistoryAnalyticsScreen(signals: signals)
+                        }
+                        .accessibilityIdentifier("training-history-analytics")
+                    }
+                }
                 if dashboard.repRanges.contains(where: { $0.count > 0 }) {
                     reps(dashboard)
                 }
@@ -242,13 +307,19 @@ struct TrainingDashboardScreen: View {
 
     private func records(_ dashboard: TrainingDashboard) -> some View {
         Section("Recent personal records") {
+            if let timeline = dashboard.personalRecordTimeline {
+                NavigationLink("Personal record timeline") {
+                    PersonalRecordTimelineScreen(records: timeline, unit: dashboard.unit)
+                }
+                .accessibilityIdentifier("personal-record-timeline")
+            }
             if dashboard.records.isEmpty {
                 Text("No personal records yet").foregroundStyle(.secondary)
             }
             ForEach(Array(dashboard.records.enumerated()), id: \.offset) { _, record in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.context).font(.subheadline.weight(.semibold))
-                    Text(recordDetail(record, unit: dashboard.unit)).foregroundStyle(.secondary)
+                    Text("\(record.type.title) · \(record.detail(unit: dashboard.unit))").foregroundStyle(.secondary)
                     Text(record.date).font(.caption).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
@@ -274,15 +345,6 @@ struct TrainingDashboardScreen: View {
 
     private func weeks(_ count: Int) -> String { "\(count) \(count == 1 ? "week" : "weeks")" }
 
-    private func recordDetail(_ record: TrainingDashboard.Record, unit: String) -> String {
-        switch record.type {
-        case "volume":
-            return "Set load record · \(record.setLoadVolume.formatted()) \(unit)·reps"
-        default:
-            return "Weight record · \(record.weight.formatted()) \(unit) × \(record.reps)"
-        }
-    }
-
     private func loadWhenReady() async {
         guard !model.busy, !requested else { return }
         requested = true
@@ -293,6 +355,228 @@ struct TrainingDashboardScreen: View {
         if let result = await model.performPlanning({ try await $0.trainingDashboard() }) {
             dashboard = result
         }
+    }
+}
+
+private struct PersonalRecordTimelineScreen: View {
+    let records: [TrainingDashboard.Record]
+    let unit: String
+    @State private var contextID: String?
+    @State private var kind: TrainingDashboard.Record.Kind?
+    @State private var showChart = true
+
+    private var contextLabels: [String: String] {
+        records.reduce(into: [:]) { $0[$1.contextID] = $1.context }
+    }
+
+    private var matchingRecords: [TrainingDashboard.Record] {
+        records.filter { (contextID == nil || $0.contextID == contextID) && (kind == nil || $0.type == kind) }
+    }
+
+    var body: some View {
+        let labels = contextLabels
+        let selected = matchingRecords
+        List {
+            if records.isEmpty {
+                ContentUnavailableView("No personal records yet", systemImage: "trophy",
+                    description: Text("Set records in completed workouts to build a timeline."))
+            } else {
+                Section {
+                    Picker("Exercise and equipment", selection: $contextID) {
+                        Text("All contexts").tag(String?.none)
+                        ForEach(labels.sorted { ($0.value, $0.key) < ($1.value, $1.key) }, id: \.key) { context in
+                            Text(context.value).tag(Optional(context.key))
+                        }
+                    }
+                    .accessibilityIdentifier("personal-record-context")
+                    Picker("Record type", selection: $kind) {
+                        Text("All records").tag(TrainingDashboard.Record.Kind?.none)
+                        ForEach(TrainingDashboard.Record.Kind.allCases, id: \.self) { type in
+                            Text(type.title).tag(Optional(type))
+                        }
+                    }
+                    .accessibilityIdentifier("personal-record-type")
+                } footer: {
+                    Text("Up to 100 records from the last 12 months.")
+                }
+
+                if selected.isEmpty {
+                    Text("No records match these filters.").foregroundStyle(.secondary)
+                } else {
+                    Section {
+                        DisclosureGroup("Timeline chart", isExpanded: $showChart) {
+                            chart(selected, labels: labels)
+                        }
+                    }
+                    Section("Record details") {
+                        ForEach(Array(selected.enumerated().reversed()), id: \.offset) { _, record in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(record.context).font(.subheadline.weight(.semibold))
+                                Text("\(record.type.title) · \(record.detail(unit: unit))")
+                                if record.type == .volume {
+                                    Text(record.workingSet(unit: unit)).foregroundStyle(.secondary)
+                                }
+                                Text(ProgramDate.display(record.date)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("personal-record-event")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Personal records")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func chart(_ records: [TrainingDashboard.Record], labels: [String: String]) -> some View {
+        let points = records.enumerated().compactMap { index, record -> (id: Int, day: Date, record: TrainingDashboard.Record)? in
+            guard let day = ProgramDate.date(record.date) else { return nil }
+            return (index, day, record)
+        }
+        if let first = points.map(\.day).min(), let last = points.map(\.day).max() {
+            let padding = max(last.timeIntervalSince(first) * 0.04, 86_400)
+            let contextCount = Set(points.map(\.record.contextID)).count
+            Chart(points, id: \.id) { point in
+                let record = point.record
+                PointMark(x: .value("Day", point.day), y: .value("Context", record.contextID))
+                    .symbol(by: .value("Record type", record.type.title))
+                    .foregroundStyle(by: .value("Record type", record.type.title))
+                    .symbolSize(50)
+                    .position(by: .value("Record type", record.type.title), axis: .vertical)
+                    .accessibilityLabel("\(record.context), \(ProgramDate.display(record.date)), \(record.type.title)")
+                    .accessibilityValue(record.detail(unit: unit))
+            }
+            .chartForegroundStyleScale(["Heavier set": Color.orange, "Set load": Color.yellow])
+            .chartXScale(domain: first.addingTimeInterval(-padding)...last.addingTimeInterval(padding))
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 3)) {
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading) { value in
+                    if let id = value.as(String.self), let label = labels[id] {
+                        AxisValueLabel {
+                            Text(label).lineLimit(1).frame(width: 96, alignment: .trailing)
+                        }
+                    }
+                }
+            }
+            .frame(height: max(142, 60 + CGFloat(contextCount) * 36))
+            .accessibilityLabel("Personal records by date and equipment")
+        }
+    }
+}
+
+private struct TrainingHistoryAnalyticsScreen: View {
+    let signals: TrainingDashboard.HistorySignals
+
+    var body: some View {
+        List {
+            cadence
+            sessionDurations
+            exerciseFrequency
+            muscleRecency
+            muscleBalance
+        }
+        .navigationTitle("Training history")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private var cadence: some View {
+        Section("Training cadence") {
+            if signals.weeks.contains(where: { $0.count > 0 }) {
+                Chart(signals.weeks) { row in
+                    BarMark(x: .value("Week", row.label), y: .value("Completed workouts", row.count))
+                        .foregroundStyle(.orange.gradient)
+                        .accessibilityLabel("Week of \(row.label)")
+                        .accessibilityValue(row.count.formatted())
+                }
+                .chartXAxis(.hidden)
+                .frame(height: 148)
+                .accessibilityLabel("Completed workouts over 12 calendar weeks")
+                if let first = signals.weeks.first, let last = signals.weeks.last {
+                    LabeledContent("Weeks of", value: "\(first.label) – \(last.label)")
+                }
+            } else {
+                Text("No completed workouts in the last 12 calendar weeks.").foregroundStyle(.secondary)
+            }
+        }
+
+        Section("Training days · last 90 days") {
+            ForEach(signals.weekdays) { row in
+                LabeledContent(row.label, value: row.count.formatted())
+            }
+        }
+    }
+
+    private var sessionDurations: some View {
+        Section("Session duration") {
+            if signals.sessionDurations.isEmpty {
+                Text("No completed sessions to compare.").foregroundStyle(.secondary)
+            } else {
+                Chart(Array(signals.sessionDurations.enumerated()), id: \.offset) { index, row in
+                    BarMark(x: .value("Session", index + 1), y: .value("Minutes", row.duration))
+                        .foregroundStyle(.orange.gradient)
+                        .accessibilityLabel("\(row.date), \(row.gym)")
+                        .accessibilityValue("\(row.duration.formatted()) minutes")
+                }
+                .frame(height: 150)
+                .chartYAxisLabel("Minutes")
+                .accessibilityLabel("Start-to-finish duration by session")
+                if let last = signals.sessionDurations.last {
+                    LabeledContent("Latest · \(last.gym)", value: "\(last.duration.formatted()) min")
+                }
+            }
+        }
+    }
+
+    private var exerciseFrequency: some View {
+        Section {
+            if signals.exerciseFrequency.isEmpty {
+                Text("No logged exercises in the last 90 days.").foregroundStyle(.secondary)
+            }
+            ForEach(signals.exerciseFrequency) { row in
+                LabeledContent(row.label, value: row.count.formatted())
+            }
+        } header: {
+            Text("Most frequently logged exercises")
+        } footer: {
+            Text("Exercise occurrences with at least one set in the last 90 days.")
+        }
+    }
+
+    private var muscleRecency: some View {
+        Section("Primary-muscle training recency") {
+            if signals.muscleRecency.isEmpty {
+                Text("No recent working sets with an assigned primary muscle.").foregroundStyle(.secondary)
+            }
+            ForEach(signals.muscleRecency.sorted { ($0.daysSince, $0.muscle) < ($1.daysSince, $1.muscle) }, id: \.muscle) { row in
+                LabeledContent(row.muscle, value: recencyLabel(row.daysSince))
+            }
+        }
+    }
+
+    private var muscleBalance: some View {
+        Section {
+            if signals.muscleBalance.isEmpty {
+                Text("No weighted working sets with an assigned primary muscle.").foregroundStyle(.secondary)
+            }
+            ForEach(signals.muscleBalance.sorted { (-$0.value, $0.muscle) < (-$1.value, $1.muscle) }, id: \.muscle) { row in
+                LabeledContent(row.muscle, value: (row.value / 100).formatted(.percent.precision(.fractionLength(0...1))))
+            }
+        } header: {
+            Text("Share of assigned load")
+        } footer: {
+            Text("Working load over the last 30 days, grouped by each exercise’s primary muscle.")
+        }
+    }
+
+    private func recencyLabel(_ days: Int) -> String {
+        if days == 0 { return "Today" }
+        return days == 1 ? "1 day ago" : "\(days.formatted()) days ago"
     }
 }
 

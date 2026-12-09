@@ -181,11 +181,15 @@ enum ProgramDate {
 
     static let weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
-    static func display(_ day: String) -> String {
+    static func date(_ day: String) -> Date? {
         let parts = day.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return day }
+        guard parts.count == 3 else { return nil }
         let components = DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)
-        guard let date = Calendar(identifier: .gregorian).date(from: components) else { return day }
+        return Calendar(identifier: .gregorian).date(from: components)
+    }
+
+    static func display(_ day: String) -> String {
+        guard let date = date(day) else { return day }
         return date.formatted(.dateTime.day().month(.abbreviated).year())
     }
 }

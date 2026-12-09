@@ -195,6 +195,7 @@ Rails.application.routes.draw do
         patch :read, on: :member
       end
       get 'workout-history', to: 'workouts#history'
+      get 'coaching-events', to: ActionCable.server, format: false
       resources :workouts, only: %i[index show create destroy] do
         resources :coaching, only: %i[index show create], controller: 'coaching' do
           patch :read, on: :member
@@ -211,9 +212,12 @@ Rails.application.routes.draw do
           get :equipment
           post :add_exercise, path: 'exercises'
           delete 'exercises/:workout_exercise_id', action: :remove_exercise
+          patch 'exercises/:workout_exercise_id/replace', action: :replace_exercise
+          patch 'exercises/:workout_exercise_id/block', action: :move_exercise
           get 'exercises/:workout_exercise_id/context', action: :exercise_context
           post 'exercises/:workout_exercise_id/warmups', action: :generate_warmups
           patch 'exercises/:workout_exercise_id/notes', action: :update_exercise_notes
+          patch 'exercises/:workout_exercise_id/variations', action: :update_variations
           post 'exercises/:workout_exercise_id/sets', action: :create_set
           patch 'exercises/:workout_exercise_id/sets/:set_id', action: :update_set
           delete 'exercises/:workout_exercise_id/sets/:set_id', action: :delete_set

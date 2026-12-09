@@ -37,7 +37,13 @@
 class WorkoutExercise < ApplicationRecord
   GRIP_WIDTHS = %w[close normal wide].freeze
   STANCES = %w[narrow normal wide sumo].freeze
-  BAR_TYPES = %w[straight ez_curl ssb trap_bar cambered safety_squat].freeze
+  BAR_TYPE_LABELS = {
+    'straight' => 'Straight Bar', 'ez_curl' => 'EZ-Curl', 'ssb' => 'SSB',
+    'trap_bar' => 'Trap Bar', 'cambered' => 'Cambered', 'safety_squat' => 'Safety Squat'
+  }.freeze
+  BAR_TYPES = BAR_TYPE_LABELS.keys.freeze
+  INCLINE_ANGLES = (-90..90).freeze
+  VARIATION_FIELDS = %i[grip_width stance incline_angle bar_type].freeze
   ANALYTICS_KEYS = %w[
     pr_timeline
     exercise_frequency
@@ -62,7 +68,7 @@ class WorkoutExercise < ApplicationRecord
   validates :grip_width, inclusion: { in: GRIP_WIDTHS }, allow_nil: true, allow_blank: true
   validates :stance, inclusion: { in: STANCES }, allow_nil: true, allow_blank: true
   validates :bar_type, inclusion: { in: BAR_TYPES }, allow_nil: true, allow_blank: true
-  validates :incline_angle, numericality: { greater_than_or_equal_to: -90, less_than_or_equal_to: 90, only_integer: true }, allow_nil: true
+  validates :incline_angle, numericality: { greater_than_or_equal_to: INCLINE_ANGLES.min, less_than_or_equal_to: INCLINE_ANGLES.max, only_integer: true }, allow_nil: true
 
   scope :ordered, -> { order(:position) }
   scope :with_recorded_sets, -> { joins(:exercise_sets).distinct }
@@ -82,6 +88,25 @@ class WorkoutExercise < ApplicationRecord
       destroy!
       block.destroy! unless block.workout_exercises.exists?
     end
+  end
+
+  def move_to_block!(target_block_id)
+    self.class.transaction do
+      source = workout_block
+      blocks = source.workout.workout_blocks
+      target = target_block_id ? blocks.find(target_block_id) : blocks.create!
+      unless source.id == target.id
+        update!(workout_block: target, position: target.workout_exercises.maximum(:position).to_i + 1)
+        source.destroy! unless source.workout_exercises.exists?
+      end
+    end
+  end
+
+  def replace_context!(exercise:, machine:)
+    self.exercise = exercise
+    self.machine = machine
+    self.persistent_notes = previous_workout_exercise&.persistent_notes
+    save!
   end
 
   # Whether any variation modifiers are set
@@ -108,10 +133,7 @@ class WorkoutExercise < ApplicationRecord
   end
 
   def bar_type_label
-    {
-      'straight' => 'Straight Bar', 'ez_curl' => 'EZ-Curl', 'ssb' => 'SSB',
-      'trap_bar' => 'Trap Bar', 'cambered' => 'Cambered', 'safety_squat' => 'Safety Squat'
-    }[bar_type]
+    BAR_TYPE_LABELS[bar_type]
   end
 
   # Get only working sets (exclude warmups)

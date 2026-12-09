@@ -40,7 +40,7 @@ class DashboardPageDataBuilder
       workout_frequency: analytics('workout_frequency'),
       consistency_data: analytics('consistency'),
       rep_range_data: analytics('rep_range_distribution'),
-      session_duration_data: session_duration_data,
+      session_duration_data: DashboardAnalyticsCalculator.new(user: @user).session_durations,
       exercise_frequency_data: analytics('exercise_frequency'),
       streak_data: analytics('streaks'),
       week_comparison_data: analytics('week_comparison'),
@@ -82,27 +82,6 @@ class DashboardPageDataBuilder
       .where.not(finished_at: nil)
       .order(finished_at: :desc)
       .limit(5)
-  end
-
-  def session_duration_data
-    @user.workouts
-      .left_joins(:gym)
-      .where.not(finished_at: nil)
-      .where.not(started_at: nil)
-      .order(finished_at: :desc)
-      .limit(20)
-      .pluck(
-        :finished_at,
-        Arel.sql('ROUND((julianday(workouts.finished_at) - julianday(workouts.started_at)) * 1440.0)'),
-        Arel.sql('gyms.name')
-      )
-      .map do |finished_at, duration, gym_name|
-        {
-          date: finished_at.to_date.to_s,
-          duration: duration.to_i,
-          gym: gym_name || 'Unknown'
-        }
-      end.reverse
   end
 
   def today_session_data

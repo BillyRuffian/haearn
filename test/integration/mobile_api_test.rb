@@ -172,9 +172,10 @@ class MobileApiTest < ActionDispatch::IntegrationTest
       item.except('parameters').keys.map { |method| [ method.upcase, "/api/v1#{path}" ] }
     end
     exposed = Rails.application.routes.routes.filter_map do |route|
-      next unless route.defaults[:controller]&.start_with?('api/v1/')
+      pattern = route.path.spec.to_s
+      next unless pattern.start_with?('/api/v1/')
 
-      path = route.path.spec.to_s.delete_suffix('(.:format)').gsub(/:(\w+)/, '{\1}')
+      path = pattern.delete_suffix('(.:format)').gsub(/:(\w+)/, '{\1}')
       [ route.verb, path ]
     end
     assert_equal documented.sort, exposed.sort

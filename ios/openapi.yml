@@ -373,6 +373,28 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Workout" }
         default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/variations:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    patch:
+      operationId: updateWorkoutExerciseVariations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workout_exercise]
+              properties:
+                workout_exercise: { $ref: "#/components/schemas/WorkoutVariations" }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /workouts/{id}/exercises/{workout_exercise_id}/sets:
     parameters:
       - { $ref: "#/components/parameters/WorkoutId" }
@@ -1165,6 +1187,52 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/replace:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    patch:
+      operationId: replaceWorkoutExercise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [exercise_id]
+              properties:
+                exercise_id: { type: integer, minimum: 1 }
+                machine_id: { type: [integer, 'null'], minimum: 1 }
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/block:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    patch:
+      operationId: moveWorkoutExercise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_block_id]
+              properties:
+                target_block_id:
+                  type: [integer, 'null']
+                  minimum: 1
+                  description: Use null to separate the exercise into a new block.
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /workouts/{id}/exercises/{workout_exercise_id}/context:
     parameters:
       - { $ref: "#/components/parameters/WorkoutId" }
@@ -1239,6 +1307,15 @@ paths:
         "400": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
         "422": {"$ref": "#/components/responses/Error"}
+  /coaching-events:
+    get:
+      operationId: connectWorkoutCoachingEvents
+      description: Connect with Action Cable using a mobile bearer and same-origin Origin header. Subscribe to MobileCoachingChannel with a completed workout ID. The stream carries invalidation events for authenticated workouts. Fetch the current review and versions through the coaching API.
+      responses:
+        "101":
+          description: WebSocket protocol upgrade
+        "404":
+          description: Invalid WebSocket handshake
   /workouts/{workout_id}/coaching:
     parameters:
       - {"name": "workout_id", "in": "path", "required": true, "schema": {"type": "integer"}}
@@ -1249,7 +1326,7 @@ paths:
           description: Requested data
           content:
             application/json:
-              schema: {"type": "object", "properties": {"review": {"anyOf": [{"$ref": "#/components/schemas/MobileCoachingReview"}, {"type": "null"}]}, "versions": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string"}, "created_at": {"type": "string", "format": "date-time"}}, "required": ["id", "status", "created_at"]}}}, "required": ["review", "versions"]}
+              schema: {"type": "object", "properties": {"live_updates": {"type": "boolean"}, "review": {"anyOf": [{"$ref": "#/components/schemas/MobileCoachingReview"}, {"type": "null"}]}, "versions": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string"}, "created_at": {"type": "string", "format": "date-time"}}, "required": ["id", "status", "created_at"]}}}, "required": ["review", "versions"]}
         "401": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
     post:
@@ -2059,6 +2136,7 @@ components:
       type: object
       required: [density, muscle_volume, strength_curves, lift_ratios, strength_scores]
       properties:
+        history_signals: { $ref: "#/components/schemas/TrainingHistorySignals" }
         density:
           type: array
           items:
@@ -2108,6 +2186,48 @@ components:
                   wilks: { type: number }
                   dots: { type: number }
             reason: { type: [string, 'null'] }
+    TrainingHistorySignals:
+      type: object
+      required: [weeks, weekdays, exercise_frequency, session_durations, muscle_recency, muscle_balance]
+      properties:
+        weeks:
+          type: array
+          maxItems: 12
+          items: { $ref: "#/components/schemas/TrainingDashboardCount" }
+        weekdays:
+          type: array
+          maxItems: 7
+          items: { $ref: "#/components/schemas/TrainingDashboardCount" }
+        exercise_frequency:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/TrainingDashboardCount" }
+        session_durations:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [date, duration, gym]
+            properties:
+              date: { type: string, format: date }
+              duration: { type: integer }
+              gym: { type: string }
+        muscle_recency:
+          type: array
+          items:
+            type: object
+            required: [muscle, days_since]
+            properties:
+              muscle: { type: string }
+              days_since: { type: integer }
+        muscle_balance:
+          type: array
+          items:
+            type: object
+            required: [muscle, value]
+            properties:
+              muscle: { type: string }
+              value: { type: number }
     TrainingDashboard:
       type: object
       required: [unit, current_weight, week_comparison, streak, workout_frequency, load_volume, periods, rep_ranges, records, recent_workouts]
@@ -2165,10 +2285,26 @@ components:
               weight: { type: number }
               reps: { type: integer }
               set_load_volume: { type: integer }
+        personal_record_timeline:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/TrainingDashboardTimelineRecord" }
         recent_workouts:
           type: array
           maxItems: 5
           items: { $ref: "#/components/schemas/WorkoutSummary" }
+    TrainingDashboardTimelineRecord:
+      type: object
+      required: [context, date, type, weight, reps, set_load_volume, exercise_id, machine_id]
+      properties:
+        context: { type: string }
+        date: { type: string, format: date }
+        type: { enum: [weight, volume] }
+        weight: { type: number }
+        reps: { type: integer }
+        set_load_volume: { type: integer }
+        exercise_id: { type: integer }
+        machine_id: { type: [integer, 'null'] }
     TrainingDashboardWeek:
       type: object
       required: [volume, workouts, sets, range_label]
@@ -2624,6 +2760,19 @@ components:
         gym: { type: string }
         started_at: { type: string, format: date-time }
         finished_at: { type: [string, "null"], format: date-time }
+        supports_exercise_editing:
+          type: boolean
+          description: Present on workout details when the server supports replacing and moving entries.
+        variation_options:
+          description: The shared technique choices and angle range on workout detail responses.
+          type: object
+          required: [grip_widths, stances, bar_types, min_angle, max_angle]
+          properties:
+            grip_widths: { type: array, items: { $ref: "#/components/schemas/WorkoutVariationOption" } }
+            stances: { type: array, items: { $ref: "#/components/schemas/WorkoutVariationOption" } }
+            bar_types: { type: array, items: { $ref: "#/components/schemas/WorkoutVariationOption" } }
+            min_angle: { type: integer }
+            max_angle: { type: integer }
     WorkoutDetail:
       allOf:
         - { $ref: "#/components/schemas/WorkoutSummary" }
@@ -2651,6 +2800,19 @@ components:
                   exercises:
                     type: array
                     items: { $ref: "#/components/schemas/WorkoutExercise" }
+    WorkoutVariationOption:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    WorkoutVariations:
+      type: object
+      properties:
+        grip_width: { type: [string, 'null'] }
+        stance: { type: [string, 'null'] }
+        incline_angle: { type: [integer, 'null'] }
+        bar_type: { type: [string, 'null'] }
     WorkoutExercise:
       type: object
       required: [id, name, exercise_type, has_weight, machine, unit, sets]
@@ -2664,6 +2826,8 @@ components:
         session_notes: { type: [string, "null"] }
         persistent_notes: { type: [string, "null"] }
         equipment_setup: { type: [string, "null"] }
+        variations: { $ref: "#/components/schemas/WorkoutVariations" }
+        variation_summary: { type: [string, 'null'] }
         plate_loaded: { type: boolean }
         prescription:
           oneOf:

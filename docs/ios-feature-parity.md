@@ -24,7 +24,7 @@ Build the entire app UI in SwiftUI, with native lists, forms, navigation, workou
 | Exercise library, body metrics and progress photos | Native browsing, search, editing, equipment-specific exercise history, comparison and media pickers. Verify authorization for records, uploaded files and downloaded exports. |
 | Analytics and AI reviews | Native charts and accessible summaries using Rails-calculated metrics. Support review states, retry/history and notification read status. Verify units, exact equipment, refresh behavior and chart accessibility. |
 | Offline, timers, notifications and badges | Verify reconnect and replay exactly once, account switching, timer adjustments, notification tap routing and badge refresh. Verify signed APNs delivery on a real iPhone. |
-| Administration | Inventory admin routes and expose their supported workflows only to authorized administrators. Require recent authentication for sensitive actions. Verify role enforcement, audit logging and impersonation boundaries before claiming admin parity. |
+| Administration | Outside the member-workflow parity requirement. The existing native administration tools require administrator authorization and separate checks for sensitive changes. |
 
 ### Controls for future website changes
 
@@ -55,6 +55,8 @@ The native app now covers notification read state, a rest timer with opt-in loca
 ### Account preferences and training plans
 
 Account preferences cover display name, weight unit, default gym, rest duration, strength scoring and update opt-ins. The Planning tab supports creating and editing templates, changing block order, archiving and restoring template exercises, and launching templates into workouts. It also supports program schedules, cycle activation and completion, and Today’s Session with prescription adjustments, skip and restore. Both clients use the same Rails service to write Today’s Session and preserve its execution history.
+
+The iOS Preferences screen has a device-local option to keep the display awake during a foreground workout. It defaults to off. Haearn restores the system idle timer when there is no active workout, when the workout is marked finished offline, or when the app leaves the foreground.
 
 The Rails suite verifies that account preferences and templates reject other accounts’ gyms and equipment. It also checks that an offline set is rejected if its exercise, machine, weight unit or ratio changed after it was queued, while a duplicate of an already processed set remains idempotent.
 
@@ -101,17 +103,21 @@ Rails encrypts APNs tokens at rest and binds each registration to the authentica
 
 The Workouts tab links to a native dashboard for week-to-date comparison, workout frequency, load volume, rep ranges, streaks, recent personal records and completed workout history. The web and iOS clients use the same Rails analytics calculator and cache. The comparison uses the same elapsed portion of the preceding week, and load volume is expressed as weight × reps in the selected unit. Unit changes invalidate converted values. The Live Activity uses the Haearn workout symbol in both workout and rest states.
 
+Training history and muscle balance shows 12 weeks of training cadence, weekday counts and exercise frequency over 90 days, start-to-finish durations for up to 20 sessions, and primary-muscle recency and 30-day load share. The API uses the website's account-scoped calculations. Older Rails responses still show the existing native dashboard.
+
+The personal-record timeline uses the same bounded set of up to 100 records from the last 12 months as the website. Each exercise and equipment combination has its own row, including equipment-free work. Equal-sized markers use separate colors and symbols for heavier sets and higher single-set load. The native detail list and filters preserve each event's workout date, load, reps, and display units.
+
 
 ### Workout summary and exercise logging
 
-The native workout summary lists its exercises and supersets with a compact recap of every set. It also supports adding and removing whole exercises. Each exercise opens a focused logging screen with equipment setup, current and previous sets, progression and load assistance. Swipe right to duplicate a set or left to delete it. Done returns to the session summary. Set recording supports reps, time, distance, effort, technique, equipment and outcomes. Rails supplies history for the exact exercise and equipment and uses the same set and warm-up rules as the website. New sets preserve advanced fields when queued offline. Focused logging uses the workout’s pinned, tinted glass rest timer, and set animations respect Reduce Motion.
+The native workout summary lists its exercises and supersets with a compact recap of every set. It also supports adding and removing whole exercises. Open Edit exercises and use the exercise’s menu to replace its exercise and equipment or move it into another block. Moving and separating an exercise preserves its logged sets. Replacing it also preserves session notes and loads setup notes from the latest recorded session for the replacement exercise and equipment. Both clients apply the same Rails rules. Each exercise opens a focused logging screen with equipment setup, current and previous sets, progression and load assistance. The focused screen can edit grip, stance, incline angle, and bar type using the website’s choices. Saved variations appear in the workout summary. Swipe right to duplicate a set or left to delete it. Done returns to the session summary. Set recording supports reps, time, distance, effort, technique, equipment and outcomes. Rails supplies history for the exact exercise and equipment and uses the same set and warm-up rules as the website. New sets preserve advanced fields when queued offline. Focused logging uses the workout’s pinned, tinted glass rest timer, and set animations respect Reduce Motion.
 
 
 ### Workout history, training library and coaching
 
 Completed workouts appear in a dedicated history screen with a calendar filter and an older-workouts cursor. A completed session can be saved as a template or repeated with fresh sets, or resumed within one hour when there is no other active workout. The summary shows program adherence where the workout has a prescription. It also supports changing the gym and moving exercise blocks without separating supersets. The native training library supports editing owned gyms, equipment and exercises. A gym in workout history is retained. The advanced dashboard shows muscle load volume, training density, best loads by rep range, lift-to-bodyweight ratios, and Wilks and DOTS scores from the shared Rails calculator.
 
-The coaching screen shows completed reviews and previous versions. Users can request a review or refresh its status. Notification links open the exact version and mark it read after it appears. The mobile payload excludes internal prompts, input snapshots and token usage. The app reconciles the unread badge on foreground, read and sign-out.
+The coaching screen shows completed reviews and previous versions. Users can request a review or refresh its status. While the screen is in the foreground, it subscribes to an authorized workout stream. A change signal reloads coaching through the mobile API and preserves any selected historical review. Returning to the app or reconnecting reloads missed changes. Notification links open the exact version and mark it read after it appears. The mobile payload excludes internal prompts, input snapshots and token usage. The app reconciles the unread badge on foreground, read and sign-out.
 
 ### Account security and administration
 

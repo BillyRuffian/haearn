@@ -31,6 +31,27 @@ struct MobileEndpoint: Sendable {
         return url
     }
 
+    func coachingSocketRequest() throws -> URLRequest {
+        let endpoint = try url(["coaching-events"])
+        guard var socket = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
+              var origin = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
+            throw APIError.invalidResponse
+        }
+        switch socket.scheme {
+        case "https": socket.scheme = "wss"
+        #if IOS_FIXTURE && targetEnvironment(simulator)
+        case "http" where socket.host == "127.0.0.1": socket.scheme = "ws"
+        #endif
+        default: throw APIError.invalidResponse
+        }
+        origin.path = ""
+        guard let url = socket.url, let originValue = origin.string else { throw APIError.invalidResponse }
+        var request = URLRequest(url: url)
+        request.setValue(originValue, forHTTPHeaderField: "Origin")
+        request.setValue("actioncable-v1-json", forHTTPHeaderField: "Sec-WebSocket-Protocol")
+        return request
+    }
+
     private static func isSegmentByte(_ byte: UInt8) -> Bool {
         (48...57).contains(byte) || (65...90).contains(byte) ||
             (97...122).contains(byte) || byte == 45 || byte == 95
@@ -152,6 +173,8 @@ struct WorkoutDetail: Codable, Identifiable {
 
     var notes: String? = nil
     var canContinue: Bool? = nil
+    var supportsExerciseEditing: Bool? = nil
+    var variationOptions: WorkoutVariationOptions? = nil
     var programSession: ProgramSession? = nil
 
     struct ProgramSession: Codable {
@@ -179,6 +202,8 @@ struct WorkoutDetail: Codable, Identifiable {
         let loggingContext: WorkoutLoggingContext?
         let sets: [LoggedSet]
         var equipmentSetup: String? = nil
+        var variations: WorkoutVariations? = nil
+        var variationSummary: String? = nil
         var plateLoaded: Bool? = nil
         var prescription: SetPrescription? = nil
     }
@@ -305,6 +330,16 @@ final class MobileAPI {
     private let keychain = RefreshKeychain()
     private let session: URLSession
     private var accessToken: String?
+
+    private lazy var coachingSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 660
+        return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+    }()
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -437,6 +472,22 @@ final class MobileAPI {
     func addExercise(_ workoutId: Int, exerciseId: Int, machineId: Int?, blockId: Int?) async throws -> WorkoutDetail {
         try await authorized(["workouts", String(workoutId), "exercises"], method: "POST",
             body: ExerciseInput(exerciseId: exerciseId, machineId: machineId, blockId: blockId))
+    }
+
+    func replaceExercise(workoutId: Int, entryId: Int, exerciseId: Int, machineId: Int?) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(workoutId), "exercises", String(entryId), "replace"], method: "PATCH",
+            body: ExerciseInput(exerciseId: exerciseId, machineId: machineId, blockId: nil))
+    }
+
+    func moveExercise(workoutId: Int, entryId: Int, targetBlockId: Int?) async throws -> WorkoutDetail {
+        try await authorized(["workouts", String(workoutId), "exercises", String(entryId), "block"], method: "PATCH",
+            body: ["target_block_id": targetBlockId])
+    }
+
+    func saveVariations(workoutId: Int, exerciseId: Int, variations: WorkoutVariations) async throws -> WorkoutDetail {
+        struct Input: Encodable { let workoutExercise: WorkoutVariations }
+        return try await authorized(["workouts", String(workoutId), "exercises", String(exerciseId), "variations"],
+            method: "PATCH", body: Input(workoutExercise: variations))
     }
 
     func saveSet(_ workoutId: Int, exerciseId: Int, setId: Int?, requestId: UUID, input: SetInput,
@@ -823,6 +874,69 @@ extension MobileAPI {
 
     func coaching(_ id: Int) async throws -> CoachingFeed {
         try await authorized(["workouts", String(id), "coaching"])
+    }
+
+    func observeCoaching(_ id: Int, onChange: () async -> Void) async throws {
+        guard let accessToken else { return }
+        var request = try endpoint.coachingSocketRequest()
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        let socket = coachingSession.webSocketTask(with: request)
+        socket.maximumMessageSize = 8_192
+        let subscription = CoachingSubscription(workoutId: id)
+        defer { socket.cancel(with: .goingAway, reason: nil) }
+
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            socket.resume()
+            var confirmed = false
+            while !Task.isCancelled {
+                let frame = try await socket.receive()
+                guard case .string(let text) = frame else { throw APIError.invalidResponse }
+                let data = Data(text.utf8)
+                let event = try JSONDecoder().decode(CoachingEvent.self, from: data)
+                switch event.type {
+                case "welcome":
+                    let command = try JSONEncoder().encode(subscription)
+                    try await socket.send(.string(String(decoding: command, as: UTF8.self)))
+                case "confirm_subscription" where event.identifier == subscription.identifier:
+                    confirmed = true
+                    await onChange()
+                case "reject_subscription" where event.identifier == subscription.identifier:
+                    return
+                case "disconnect":
+                    if event.reconnect == false { return }
+                    throw URLError(.networkConnectionLost)
+                case nil where confirmed && event.identifier == subscription.identifier:
+                    if try JSONDecoder().decode(CoachingInvalidation.self, from: data).message.changed {
+                        await onChange()
+                    }
+                default:
+                    break
+                }
+            }
+        } onCancel: {
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+    }
+
+    private struct CoachingSubscription: Encodable {
+        let command = "subscribe"
+        let identifier: String
+
+        init(workoutId: Int) {
+            identifier = #"{"channel":"MobileCoachingChannel","workout_id":\#(workoutId)}"#
+        }
+    }
+
+    private struct CoachingEvent: Decodable {
+        let type: String?
+        let identifier: String?
+        let reconnect: Bool?
+    }
+
+    private struct CoachingInvalidation: Decodable {
+        struct Update: Decodable { let changed: Bool }
+        let message: Update
     }
 
     func coachingReview(_ id: Int, reviewId: Int) async throws -> CoachingReview {

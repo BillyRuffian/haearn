@@ -74,6 +74,19 @@ class DashboardAnalyticsCalculator
       .map { |name, count| { exercise: name, count: count } }
   end
 
+  def session_durations
+    @user.workouts
+      .left_joins(:gym)
+      .where.not(finished_at: nil)
+      .where.not(started_at: nil)
+      .order(finished_at: :desc, id: :desc)
+      .limit(20)
+      .pluck(:finished_at, Arel.sql(ROUNDED_DURATION_MINUTES_SQL), Arel.sql('gyms.name'))
+      .map do |finished_at, duration, gym_name|
+        { date: finished_at.to_date.to_s, duration: duration.to_i, gym: gym_name || 'Unknown' }
+      end.reverse
+  end
+
   def pr_timeline
     prs = []
     since = 12.months.ago
@@ -94,7 +107,8 @@ class DashboardAnalyticsCalculator
         :weight_kg,
         :reps,
         :completed_at,
-        :created_at
+        :created_at,
+        :id
       )
 
     historical_weights = historical_best_weights(since:)
@@ -104,7 +118,7 @@ class DashboardAnalyticsCalculator
       exercise_name = sets_for_combo.first[2]
       machine_name = sets_for_combo.first[3]
       context_label = machine_name ? "#{exercise_name} — #{machine_name}" : "#{exercise_name} — No equipment"
-      all_sets = sets_for_combo.sort_by { |row| row[6] || row[7] }
+      all_sets = sets_for_combo.sort_by { |row| [ row[6] || row[7], row[8] ] }
 
       next if all_sets.empty?
 
@@ -112,11 +126,12 @@ class DashboardAnalyticsCalculator
       best_volume = historical_volumes.fetch(combo, 0)
       has_previous_set = best_weight.positive? || best_volume.positive?
 
-      all_sets.each do |_exercise_id, machine_id, _name, _machine_name, weight, reps, completed_at, created_at|
+      all_sets.each do |exercise_id, machine_id, _name, _machine_name, weight, reps, completed_at, created_at|
         date = (completed_at || created_at).to_date
         volume = weight * reps
         common = {
           exercise: exercise_name,
+          exercise_id: exercise_id,
           context: context_label,
           machine_id: machine_id,
           date: date.to_s,

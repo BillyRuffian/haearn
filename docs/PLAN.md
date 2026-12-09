@@ -23,10 +23,13 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Use and save the account rest default from the native timer, allow independent Live Activity dismissal, and keep native set field labels visible while editing.
 - [x] Show the active workout, working sets and rest countdown on the Lock Screen and Dynamic Island.
 - [x] Add the native training dashboard using the website’s analytics calculations and unit preferences.
+- [x] Add native training cadence, weekday counts, session duration, exercise frequency, muscle recency and load share using shared Rails analytics.
+- [x] Add the full native personal-record timeline with exercise, equipment and record-type filters.
 - [x] Separate the iOS workout summary from focused exercise screens and support the full set recording fields.
 - [x] Show RPE and RIR in the main native set form and keep the last entered measure.
 - [x] Give the native workout summary, set editor, and rest timer clearer visual hierarchy and add Reduce Motion-aware feedback when sets change.
 - [x] Let the native rest timer expand into a large countdown with larger controls.
+- [x] Add a device preference that keeps the iPhone display awake during an active workout in the foreground.
 - [x] Add paginated workout history and calendar filtering, repeat and resume, workout notes and deletion, gym changes, exercise block reordering, session adherence, and save as template.
 - [x] Add native coach reviews with version history and notification links, account security and data exports, and the gym, equipment and exercise library.
 - [x] Add native training density, muscle load and strength analytics, camera capture, app icon badge reconciliation, and an audited administrator dashboard with account search and key administration actions.
@@ -35,8 +38,11 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add private native equipment photo viewing, camera and Photos selection, upload and removal, with previews in workout setup.
 - [x] Add shared program cycle history with weekly sessions, archived cycles, completion and adherence, and saved prescriptions linked to workouts.
 - [x] Add encrypted, session-bound APNs registrations and native delivery for review and eligible server rest alerts, with exact review routing.
+- [x] Add native exercise replacement and moving existing exercises between workout blocks while preserving logged sets.
+- [x] Add live workout coaching refresh and preserve the selected historical review.
+- [x] Edit grip, stance, incline angle, and bar type in the native focused exercise screen.
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
-- [ ] Complete the remaining workflows in the parity inventory, including APNs, and verify signed-device behavior.
+- [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.
 

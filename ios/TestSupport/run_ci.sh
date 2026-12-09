@@ -17,6 +17,9 @@ bin/rails db:prepare db:fixtures:load
 bin/rails runner ios/TestSupport/seed_photo_fixtures.rb
 bin/rails runner ios/TestSupport/seed_cycle_history.rb
 bin/rails runner ios/TestSupport/seed_offline_workout.rb
+bin/rails runner ios/TestSupport/seed_record_timeline.rb
+bin/rails runner ios/TestSupport/seed_workout_editing.rb
+bin/rails runner ios/TestSupport/seed_live_coaching.rb
 bundle exec puma -b "tcp://127.0.0.1:$port" ios/TestSupport/rails_fixture.ru > "$fixture_root/rails.log" 2>&1 &
 fixture_pid=$!
 trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
@@ -41,6 +44,7 @@ device="${HAEARN_SIMULATOR_ID:-$(xcrun simctl list devices available --json | ru
 ')}"
 xcrun simctl bootstatus "$device" -b
 export TEST_RUNNER_HAEARN_FIXTURE_PORT="$port"
+export TEST_RUNNER_HAEARN_LIVE_COACHING="$(cat "$fixture_root/coaching.json")"
 export TEST_RUNNER_HAEARN_OFFLINE_WORKOUT="$(cat "$fixture_root/offline-workout.json")"
 rm "$fixture_root/offline-workout.json"
 xcodebuild -project ios/Haearn.xcodeproj -scheme Haearn \

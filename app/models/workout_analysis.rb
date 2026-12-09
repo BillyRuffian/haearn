@@ -39,7 +39,7 @@ class WorkoutAnalysis < ApplicationRecord
   enum :status, %w[pending processing completed failed].index_with(&:itself), validate: true
   validates :request_key, :model, :prompt_version, :workout_finished_at, presence: true
 
-  after_create_commit :broadcast_coaching_change
+  after_create_commit { broadcast_coaching_change }
   after_update_commit :broadcast_coaching_change, if: :saved_change_to_status?
 
   # Job ownership checks use atomic SQL updates, which bypass model callbacks.
@@ -57,6 +57,8 @@ class WorkoutAnalysis < ApplicationRecord
   def self.broadcast_coaching_change_for(workout_id)
     workout = Workout.find_by(id: workout_id)
     return unless workout&.completed?
+
+    MobileCoachingChannel.notify_change(workout)
 
     # Send only an invalidation marker. The frame fetches fresh, owner-authorized
     # HTML, including correct form tokens, rather than broadcasting private advice.

@@ -368,6 +368,7 @@ export default class extends Controller {
 - Stylesheets: `app/assets/stylesheets/`
 - Tests: `test/`
 - iOS: `ios/`. Build native SwiftUI screens backed by the versioned Rails API and keep loopback transport in the simulator-only fixture build. Keep the workout summary and exercise logging on separate screens. Show a recap of every set and add or remove entire exercises on the summary. The exercise screen owns its set editor, swipe actions, equipment details, and exact-equipment history. Track feature coverage in `docs/ios-feature-parity.md`.
+  Keep the workout screen-awake setting device-local and restore the iOS idle timer outside foreground workouts, including after a workout is marked finished offline.
 
 ## Remember
 
