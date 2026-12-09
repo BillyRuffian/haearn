@@ -188,7 +188,9 @@ Rails.application.routes.draw do
       post 'today/:session_id/start', to: 'today#start'
       post 'today/:session_id/skip', to: 'today#skip'
       delete 'today/:session_id/restore', to: 'today#restore'
-      resources :notifications, only: :index do
+      put 'notifications/installation', to: 'push_registrations#update'
+      delete 'notifications/installation', to: 'push_registrations#destroy'
+      resources :notifications, only: %i[index show] do
         patch :mark_all_read, on: :collection
         patch :read, on: :member
       end

@@ -125,6 +125,7 @@ User
 
 7. **Notifications Pattern**: Persist rest-timer alerts and completed AI workout reviews in `notifications`. Legacy readiness, plateau, streak-risk, and volume-drop alerts are retired: never generate or deliver them, and exclude existing records from notification feeds, pages, and unread counts. Rest timer completion should also persist to this same notification pipeline (`/notifications/rest_timer_expired`) so browser push and in-app notifications stay consistent. Alert delivery must honor user notification preferences from Settings. The notification center and PWA badge count unread AI reviews, excluding transient rest-timer alerts.
    Keep the active-workout rest timer runtime mounted at the layout level while an active workout exists so timers survive navigation and expired timers can still complete on reconnect.
+   Bind native APNs registrations to mobile sessions, encrypt device tokens and retire registrations on revocation. Deliver generic alerts and resolve private details through the authenticated API after a tap. Preserve the local iOS rest timer and use the existing push preferences and browser presence check for Rails delivery.
    When a live page handles a rest-timer completion itself, persist the notification with push suppressed to avoid duplicate local-notification + web-push alerts on the same device.
    On phone widths, navbar notification dropdowns should use viewport-safe positioning rather than container-relative sizing/alignment so the panel cannot render off-screen on iPhone.
 

@@ -13,6 +13,11 @@ final class HaearnModel: ObservableObject {
     @Published var exercises: [CatalogItem] = []
     @Published var equipment: [CatalogItem] = []
     @Published var notificationFeed: MobileNotificationFeed?
+    @Published private(set) var nativePushSelection: MobileNotification?
+    @Published private(set) var nativePushStatus: String?
+    @Published private var nativePushPreference = NativePushPreference.load() {
+        didSet { NativePushPreference.save(nativePushPreference) }
+    }
     @Published private(set) var pendingSets: [PendingWorkoutSet] = []
     @Published private(set) var pendingFinishId: Int?
     @Published private(set) var pendingFinishIssue: WorkoutSyncIssue?
@@ -29,12 +34,23 @@ final class HaearnModel: ObservableObject {
     let workoutActivity = WorkoutLiveActivity()
     private var activityWorkoutID: Int?
     private var restDefaultSave: Task<Void, Never>?
+    private var pendingNativePushLink: NativePushLink?
+    private var nativePushDeviceToken: Data?
 
     init() {
         restTimer.onChange = { [weak self] in self?.reconcileWorkoutActivity() }
     }
 
     var activeWorkoutID: Int? { (offlineState?.index ?? workouts)?.activeId }
+
+    var signedInAccountId: Int? {
+        if case .signedIn(let profile) = screen { return profile.id }
+        return nil
+    }
+
+    var nativePushEnabled: Bool {
+        nativePushPreference?.accountId == signedInAccountId && nativePushPreference?.enabled == true
+    }
 
     func handleWorkoutLink(_ url: URL) {
         guard url == WorkoutActivityAttributes.workoutURL else { return }
@@ -148,8 +164,7 @@ final class HaearnModel: ObservableObject {
                     try await openSession(profile)
                 } else {
                     try await offlineStore.clear()
-                    restTimer.clear()
-                    screen = .signIn
+                    clearSession()
                 }
             } catch let error as URLError where error.permitsOfflineUse {
                 guard let binding = try await api.offlineBinding(),
@@ -230,6 +245,109 @@ final class HaearnModel: ObservableObject {
 
     func markAllNotificationsRead() async {
         await run { await displayNotifications(try await api.markAllNotificationsRead()) }
+    }
+
+    func setNativePushEnabled(_ enabled: Bool) async {
+        guard NativePushEnvironment.current != nil, let account = signedInAccountId else { return }
+        if enabled {
+            await run(waitForIdle: true) {
+                guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
+                    nativePushStatus = "Notifications are disabled in iOS Settings."
+                    return
+                }
+                nativePushPreference = .init(accountId: account, enabled: true, binding: nil)
+                await restTimer.refreshAuthorization()
+                nativePushStatus = "Registering this iPhone"
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        } else {
+            nativePushPreference = .init(accountId: account, enabled: false, binding: nil)
+            nativePushSelection = nil
+            pendingNativePushLink = nil
+            dismissNativePushAlerts()
+            UIApplication.shared.unregisterForRemoteNotifications()
+            await syncNativePushAuthorization()
+        }
+    }
+
+    func syncNativePushAuthorization() async {
+        guard NativePushEnvironment.current != nil, let account = signedInAccountId,
+              let preference = nativePushPreference, preference.accountId == account else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard preference == nativePushPreference, account == signedInAccountId else { return }
+        if preference.enabled && [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) {
+            UIApplication.shared.registerForRemoteNotifications()
+            return
+        }
+        dismissNativePushAlerts()
+        UIApplication.shared.unregisterForRemoteNotifications()
+        await run(waitForIdle: true) {
+            guard preference == nativePushPreference else { return }
+            do {
+                try await api.deleteNativePushRegistration()
+                nativePushPreference = preference.enabled ? .init(accountId: account, enabled: true, binding: nil) : nil
+                nativePushStatus = preference.enabled ? "Notifications are disabled in iOS Settings." : nil
+            } catch is URLError {
+                nativePushStatus = "Removal from Haearn will retry when online."
+            }
+        }
+    }
+
+    func registerNativePushToken(_ token: Data) async {
+        guard let environment = NativePushEnvironment.current, nativePushEnabled else { return }
+        nativePushDeviceToken = token
+        await run(waitForIdle: true) {
+            guard token == nativePushDeviceToken, nativePushEnabled, let account = signedInAccountId else { return }
+            do {
+                let hex = token.map { String(format: "%02x", $0) }.joined()
+                let binding = try await api.registerForNativePush(token: hex, environment: environment)
+                guard nativePushEnabled, signedInAccountId == account else { return }
+                nativePushPreference = .init(accountId: account, enabled: true, binding: binding)
+                nativePushStatus = nil
+            } catch is URLError {
+                nativePushStatus = "Registration will retry when online."
+            }
+        }
+    }
+
+    func nativePushRegistrationFailed() {
+        guard nativePushEnabled else { return }
+        nativePushStatus = "This iPhone could not register for push alerts."
+    }
+
+    func acceptsNativePush(_ link: NativePushLink) -> Bool {
+        guard let account = signedInAccountId else { return false }
+        return nativePushPreference?.accepts(link, accountId: account) == true
+    }
+
+    func receiveNativePush(_ link: NativePushLink) async {
+        if case .opening = screen {
+            pendingNativePushLink = link
+            return
+        }
+        guard acceptsNativePush(link) else { return }
+        if link.kind == .restTimer {
+            handleWorkoutLink(WorkoutActivityAttributes.workoutURL)
+        } else {
+            await run(waitForIdle: true) {
+                guard acceptsNativePush(link) else { return }
+                nativePushSelection = try await api.notification(link.id)
+            }
+        }
+    }
+
+    func consumeNativePushSelection() -> MobileNotification? {
+        defer { nativePushSelection = nil }
+        return nativePushSelection
+    }
+
+    private func dismissNativePushAlerts() {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let delivered = await center.deliveredNotifications()
+            let remote = delivered.filter { NativePushLink(userInfo: $0.request.content.userInfo) != nil }
+            center.removeDeliveredNotifications(withIdentifiers: remote.map { $0.request.identifier })
+        }
     }
 
     func enableRestAlerts() async {
@@ -445,6 +563,7 @@ final class HaearnModel: ObservableObject {
             }
         }
         await loadNotifications(quietly: true)
+        await syncNativePushAuthorization()
     }
 
     func requestDiscard(_ id: UUID) async {
@@ -484,6 +603,10 @@ final class HaearnModel: ObservableObject {
         restTimer.accountAllowsAlerts = profile.restAlerts == true
         await restTimer.refreshAuthorization()
         screen = .signedIn(profile)
+        if let pendingNativePushLink {
+            self.pendingNativePushLink = nil
+            Task { await receiveNativePush(pendingNativePushLink) }
+        }
     }
 
     private func clearSession() {
@@ -495,6 +618,13 @@ final class HaearnModel: ObservableObject {
         restTimer.clear()
         restTimer.accountAllowsAlerts = false
         notificationFeed = nil
+        nativePushPreference = nil
+        nativePushDeviceToken = nil
+        nativePushSelection = nil
+        nativePushStatus = nil
+        pendingNativePushLink = nil
+        if NativePushEnvironment.current != nil { UIApplication.shared.unregisterForRemoteNotifications() }
+        dismissNativePushAlerts()
         Task { try? await UNUserNotificationCenter.current().setBadgeCount(0) }
         workout = nil
         workouts = nil
@@ -776,6 +906,15 @@ struct SignedInScreen: View {
                         Button("Enable rest alerts") { Task { await model.enableRestAlerts() } }
                             .disabled(model.busy)
                     }
+                    if NativePushEnvironment.current != nil {
+                        Button(model.nativePushEnabled ? "Disable push on this iPhone" : "Enable push on this iPhone") {
+                            Task { await model.setNativePushEnabled(!model.nativePushEnabled) }
+                        }
+                        .disabled(model.busy)
+                        if let status = model.nativePushStatus {
+                            Text(status).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     Button("Sign out", role: .destructive) { Task { await model.signOut() } }
                         .disabled(model.busy)
                 }
@@ -787,6 +926,9 @@ struct SignedInScreen: View {
             if pending { openLinkedWorkout() }
         }
         .onChange(of: model.activeWorkoutID) { _, _ in openLinkedWorkout() }
+        .onChange(of: model.nativePushSelection?.id, initial: true) { _, id in
+            if id != nil { tab = .alerts }
+        }
         .onChange(of: model.busy) { _, busy in
             if !busy { openLinkedWorkout() }
         }

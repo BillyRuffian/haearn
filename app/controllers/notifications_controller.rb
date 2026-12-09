@@ -64,6 +64,7 @@ class NotificationsController < ApplicationController
       }
     )
     if notification.changed?
+      notification.mobile_push_processed_at = Time.current if suppress_push && notification.new_record?
       notification.save!
       WebPushNotificationService.new(user: Current.user).deliver_notification(notification) unless suppress_push
     end

@@ -34,6 +34,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add the native exercise history screen with session sets, notes, equipment filters, records, and progression charts using shared Rails rules.
 - [x] Add private native equipment photo viewing, camera and Photos selection, upload and removal, with previews in workout setup.
 - [x] Add shared program cycle history with weekly sessions, archived cycles, completion and adherence, and saved prescriptions linked to workouts.
+- [x] Add encrypted, session-bound APNs registrations and native delivery for review and eligible server rest alerts, with exact review routing.
+- [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
 - [ ] Complete the remaining workflows in the parity inventory, including APNs, and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.

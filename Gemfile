@@ -27,6 +27,8 @@ gem 'bcrypt', '~> 3.1.7'
 # CSV support (no longer bundled in Ruby 4)
 gem 'csv'
 gem 'webpush'
+gem 'httpx'
+gem 'jwt', '~> 2.10'
 gem 'openai'
 gem 'json_schemer'
 

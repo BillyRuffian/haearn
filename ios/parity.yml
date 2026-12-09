@@ -2,7 +2,7 @@ features:
   accounts:
     status: partial
     evidence: Native email-code sign-in, registration and recovery, account preferences, password and email changes, iOS device revocation and protected export sharing.
-    review: Account changes revoke mobile credentials and pending codes. Registration respects the website’s registration switch. Apple Health import receipts belong to the account and are removed when the account is deleted.
+    review: Account changes revoke mobile credentials, pending codes and push registrations. Registration respects the website’s registration switch. Apple Health import receipts belong to the account and are removed when the account is deleted.
     web_controllers: [sessions, passwords, registrations, settings]
     paths: ['app/models/{user,session,site_setting}.rb', 'app/controllers/concerns/{authentication,human_verification}.rb', 'app/services/turnstile_*.rb', 'app/mailers/*']
   workouts:
@@ -36,9 +36,10 @@ features:
     paths: ['app/{services,models}/ai/**', 'app/jobs/*workout_analysis*.rb', 'app/models/{workout_analysis,weekly_training_review}.rb']
   notifications:
     status: partial
-    evidence: Native notification center with read state and local rest timer alerts. Workout review links open the exact analysis. The app icon badge reconciles on foreground, read and sign-out. APNs and server rest alerts remain open.
+    evidence: Native notification center with read state and local rest timer alerts. The app icon badge reconciles on foreground, read and sign-out. APNs sends account-bound, generic alerts for workout reviews and eligible server rest events, with exact review routing. Live Apple delivery on a signed device remains open.
+    review: Native registrations belong to authenticated sessions and are retired on revocation. Native and browser push share account preferences and website presence suppression. iOS suppresses foreground banners and loads private content through the authenticated API.
     web_controllers: [notifications, push_subscriptions]
-    paths: ['app/models/{notification,app_presence,push_subscription}.rb', 'app/services/*notif*.rb', 'app/jobs/*notif*.rb', 'app/javascript/controllers/{app_notifications,notifications_center,notification_permission,rest_timer,sticky_timer}_controller.js']
+    paths: ['app/models/{notification,app_presence,push_subscription,mobile_push_registration}.rb', 'app/services/{*notif*,apns_client}.rb', 'app/jobs/*notif*.rb', 'app/javascript/controllers/{app_notifications,notifications_center,notification_permission,rest_timer,sticky_timer}_controller.js']
   administration:
     status: partial
     evidence: Native site overview, account search, audit history, and password-protected, audited changes to registration and account status or roles. Exercise moderation, cost reporting and impersonation remain open.
@@ -55,9 +56,10 @@ features:
     evidence: The native API and web app share Rails domain rules. Unmapped web changes require a shared compatibility review.
     web_controllers: []
     paths: ['config/routes.rb', 'config/initializers/**', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
-    review: Both clients share workout formatting and account-scoped Apple Health receipts. Program cycle history adds owner-scoped routes and a nullable schedule snapshot. Today’s Session exposes its cycle ID as an optional response field.
+    review: Both clients share workout formatting and account-scoped Apple Health receipts. The mobile API adds owner-scoped notification lookup and installation registration. The migration skips APNs delivery for existing notifications.
 required_ios_tests:
   - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
+  - MobileAPITests/testNativePushLinksRequireTheCurrentAccountAndRegistration()
   - MobileAPITests/testPathCannotEscapeTheVersionedAPI()
   - MobileAPITests/testSearchUsesAQueryValue()
   - MobileAPITests/testExplicitEmptyWeightCanClearASet()

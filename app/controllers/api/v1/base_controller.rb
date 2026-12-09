@@ -2,7 +2,7 @@ module Api
   module V1
     class BaseController < ActionController::API
       before_action :prevent_caching
-      before_action :require_json, if: -> { request.post? || request.patch? }
+      before_action :require_json, if: -> { request.post? || request.patch? || request.put? }
       before_action :authenticate_mobile
 
       rescue_from ActiveRecord::RecordNotFound do

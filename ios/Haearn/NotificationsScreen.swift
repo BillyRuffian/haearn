@@ -43,6 +43,9 @@ struct NotificationsScreen: View {
             .disabled(model.busy)
             .refreshable { await model.loadNotifications() }
             .task { await model.loadNotifications() }
+            .onChange(of: model.nativePushSelection?.id, initial: true) { _, id in
+                if id != nil { selected = model.consumeNativePushSelection() }
+            }
             .sheet(item: $selected) { notification in
                 if let workout = notification.workoutId, let review = notification.analysisId {
                     NavigationStack {

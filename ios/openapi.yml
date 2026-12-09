@@ -96,6 +96,56 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/NotificationFeed" }
         "401": { $ref: "#/components/responses/Error" }
+  /notifications/installation:
+    put:
+      operationId: registerMobilePushInstallation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registration]
+              properties:
+                registration:
+                  type: object
+                  required: [device_token, environment]
+                  properties:
+                    device_token: {type: string, pattern: '^(?:[0-9a-f]{2}){16,256}$'}
+                    environment: {enum: [development, production]}
+      responses:
+        "200":
+          description: Opaque binding for alerts sent to this installation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [binding]
+                properties:
+                  binding: {type: string, format: uuid}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: removeMobilePushInstallation
+      responses:
+        "204": {description: Push disabled for the authenticated installation}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /notifications/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: getMobileNotification
+      responses:
+        "200":
+          description: Read-only lookup for an alert belonging to this account
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MobileNotificationDetail"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /notifications/mark_all_read:
     patch:
       operationId: markMobileNotificationsRead
@@ -2554,6 +2604,18 @@ components:
               created_at: { type: string, format: date-time }
               workout_id: { type: [integer, 'null'] }
               analysis_id: { type: [integer, 'null'] }
+    MobileNotificationDetail:
+      type: object
+      required: [id, title, message, kind, read, created_at]
+      properties:
+        id: {type: integer}
+        title: {type: string}
+        message: {type: string}
+        kind: {type: string}
+        read: {type: boolean}
+        created_at: {type: string, format: date-time}
+        workout_id: {type: [integer, 'null']}
+        analysis_id: {type: [integer, 'null']}
     WorkoutSummary:
       type: object
       required: [id, gym, started_at, finished_at]

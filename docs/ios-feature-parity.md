@@ -92,6 +92,10 @@ The native workout keeps the timer above the bottom safe area while the list scr
 
 Opening or starting an active workout can start a Live Activity when iOS allows it. The Lock Screen and expanded Dynamic Island show elapsed workout time and working sets, including a separate count for working sets queued offline. During rest, the activity shows the same deadline as the in-app timer. Tapping the activity opens the signed-in account’s active workout and restores its running rest countdown while its deadline is current. Gym names, exercise names, weights and notes stay inside Haearn. Completing the workout, queuing its completion, or signing out ends the activity. The countdown runs locally on iOS and uses ActivityKit’s stale date to return to the workout display when rest expires.
 
+### Native push alerts
+
+Rails encrypts APNs tokens at rest and binds each registration to the authenticated mobile session. Moving the token to a new session removes the previous binding. Online sign-out, remote revocation and account security changes remove registrations. Offline sign-out clears the device binding immediately. The sender uses fixed Apple endpoints and generic alert text. Tapping a review alert loads that notification and its exact review through the authenticated API. The iOS app refreshes its feed while visible, and browser presence still suppresses delivery on Rails. The rest timer still schedules locally on iOS, and eligible server rest events can reach a registered device. The Rails and simulator tests use simulated delivery. [Signed-device setup](../ios/README.md#native-push-alerts)
+
 
 ### Training dashboard
 

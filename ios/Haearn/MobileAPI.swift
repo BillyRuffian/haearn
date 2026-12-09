@@ -369,6 +369,22 @@ final class MobileAPI {
     }
     func gyms() async throws -> [CatalogItem] { try await authorized(["gyms"]) }
     func notifications() async throws -> MobileNotificationFeed { try await authorized(["notifications"]) }
+    func notification(_ id: Int) async throws -> MobileNotification {
+        try await authorized(["notifications", String(id)])
+    }
+
+    func registerForNativePush(token: String, environment: NativePushEnvironment) async throws -> UUID {
+        struct Registration: Encodable { let deviceToken: String; let environment: String }
+        struct Request: Encodable { let registration: Registration }
+        struct Response: Decodable { let binding: UUID }
+        let response: Response = try await authorized(["notifications", "installation"], method: "PUT",
+            body: Request(registration: .init(deviceToken: token, environment: environment.rawValue)))
+        return response.binding
+    }
+
+    func deleteNativePushRegistration() async throws {
+        let _: Empty = try await authorized(["notifications", "installation"], method: "DELETE")
+    }
     func markNotificationRead(_ id: Int) async throws -> MobileNotificationFeed {
         try await authorized(["notifications", String(id), "read"], method: "PATCH", body: Empty())
     }
