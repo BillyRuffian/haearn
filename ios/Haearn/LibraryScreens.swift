@@ -238,6 +238,11 @@ private struct MachineEditor: View {
                     TextField("Notes", text: $draft.notes, axis: .vertical)
                 }
                 if let machine {
+                    NavigationLink {
+                        EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: true)
+                    } label: {
+                        Label("Equipment photos", systemImage: "photo.on.rectangle")
+                    }
                     Button(machine.retired ? "Reactivate equipment" : "Retire equipment") {
                         Task {
                             if await model.performPlanning({ try await $0.setMachineAvailability(gymId, machine.id, retired: !machine.retired) }) != nil {

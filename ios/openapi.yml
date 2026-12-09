@@ -1595,6 +1595,70 @@ paths:
         "400": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
         "422": {"$ref": "#/components/responses/Error"}
+  /library/equipment/{machine_id}/photos:
+    parameters:
+      - {name: machine_id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: listMobileEquipmentPhotos
+      parameters:
+        - {name: before_id, in: query, schema: {type: integer}}
+      responses:
+        "200":
+          description: Newest equipment photos first, with a cursor for older photos
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EquipmentPhotoPage"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: uploadMobileEquipmentPhoto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [equipment_photo]
+              properties:
+                equipment_photo: {$ref: "#/components/schemas/ProgressPhotoImage"}
+      responses:
+        "201":
+          description: Saved equipment photo. Repeating the same normalized image returns the existing photo.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EquipmentPhoto"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /library/equipment/{machine_id}/photos/{id}/image:
+    parameters:
+      - {name: machine_id, in: path, required: true, schema: {type: integer}}
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: showMobileEquipmentPhotoImage
+      responses:
+        "200":
+          description: Private JPEG without embedded metadata
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgressPhotoImage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /library/equipment/{machine_id}/photos/{id}:
+    parameters:
+      - {name: machine_id, in: path, required: true, schema: {type: integer}}
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    delete:
+      operationId: deleteMobileEquipmentPhoto
+      responses:
+        "204":
+          description: Photo removed
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /library/exercises:
     get:
       operationId: listMobileLibraryExercises
@@ -1811,6 +1875,21 @@ components:
         form_cues: {"type": ["string", "null"]}
         strength_lift_key: {"type": ["string", "null"]}
         owned: {"type": "boolean"}
+    EquipmentPhoto:
+      type: object
+      required: [id, created_at]
+      properties:
+        id: {type: integer}
+        created_at: {type: string, format: date-time}
+    EquipmentPhotoPage:
+      type: object
+      required: [photos, next_before_id]
+      properties:
+        photos:
+          type: array
+          maxItems: 25
+          items: {$ref: "#/components/schemas/EquipmentPhoto"}
+        next_before_id: {type: [integer, 'null']}
     MobileExerciseHistory:
       type: object
       required: [exercise, equipment, unit, summary, sessions, next_before_id]

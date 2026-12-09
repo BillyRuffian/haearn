@@ -661,7 +661,11 @@ extension MobileAPI {
 
 extension MobileAPI {
     private struct ProgressPhotoUploadRequest: Encodable { let progressPhoto: ProgressPhotoDraft }
-    private struct ProgressPhotoImageResponse: Decodable { let imageBase64: Data }
+    private struct PrivatePhotoImageResponse: Decodable { let imageBase64: Data }
+    private struct EquipmentPhotoUploadRequest: Encodable {
+        struct Photo: Encodable { let imageBase64: Data }
+        let equipmentPhoto: Photo
+    }
 
     func progressPhotos(category: String?, before: Int?) async throws -> ProgressPhotoPage {
         var query: [URLQueryItem] = []
@@ -675,13 +679,39 @@ extension MobileAPI {
     }
 
     func progressPhotoImage(_ id: Int) async throws -> UIImage {
-        let response: ProgressPhotoImageResponse = try await authorized(["progress-photos", String(id), "image"])
+        try await privatePhotoImage(at: ["progress-photos", String(id), "image"])
+    }
+
+    private func privatePhotoImage(at path: [String]) async throws -> UIImage {
+        let response: PrivatePhotoImageResponse = try await authorized(path)
         guard let image = UIImage(data: response.imageBase64) else { throw APIError.invalidResponse }
         return image
     }
 
     func deleteProgressPhoto(_ id: Int) async throws {
         let _: Empty = try await authorized(["progress-photos", String(id)], method: "DELETE")
+    }
+
+    func equipmentPhotos(machineId: Int, before: Int? = nil) async throws -> EquipmentPhotoPage {
+        let query = before.map { [URLQueryItem(name: "before_id", value: String($0))] } ?? []
+        return try await authorized(equipmentPhotoPath(machineId), query: query)
+    }
+
+    func uploadEquipmentPhoto(machineId: Int, jpeg: Data) async throws -> EquipmentPhoto {
+        try await authorized(equipmentPhotoPath(machineId), method: "POST",
+            body: EquipmentPhotoUploadRequest(equipmentPhoto: .init(imageBase64: jpeg)))
+    }
+
+    func equipmentPhotoImage(machineId: Int, photoId: Int) async throws -> UIImage {
+        try await privatePhotoImage(at: equipmentPhotoPath(machineId) + [String(photoId), "image"])
+    }
+
+    func deleteEquipmentPhoto(machineId: Int, photoId: Int) async throws {
+        let _: Empty = try await authorized(equipmentPhotoPath(machineId) + [String(photoId)], method: "DELETE")
+    }
+
+    private func equipmentPhotoPath(_ machineId: Int) -> [String] {
+        ["library", "equipment", String(machineId), "photos"]
     }
 }
 

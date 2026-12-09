@@ -339,6 +339,7 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(gym.waitForExistence(timeout: 8))
         gym.tap()
         XCTAssertTrue(app.navigationBars["MyString"].waitForExistence(timeout: 8))
+        checkEquipmentPhotos(app)
         app.navigationBars["MyString"].buttons["Gyms"].tap()
         app.navigationBars["Gyms"].buttons["Training library"].tap()
         app.buttons["Exercise library"].tap()
@@ -356,6 +357,38 @@ final class WorkoutFlowTests: XCTestCase {
         app.navigationBars["Custom Squat"].buttons["Exercises"].tap()
         app.navigationBars["Exercises"].buttons["Training library"].tap()
         app.navigationBars["Training library"].buttons["Account"].tap()
+    }
+
+    @MainActor
+    private func checkEquipmentPhotos(_ app: XCUIApplication) {
+        let machine = app.staticTexts["Cable stack"]
+        XCTAssertTrue(machine.waitForExistence(timeout: 10))
+        machine.tap()
+        let gallery = app.navigationBars["Equipment photos"]
+        let link = app.buttons["Equipment photos"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(gallery.waitForExistence(timeout: 8))
+        let image = app.images["equipment-photo-image"]
+        XCTAssertTrue(image.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Photo 1 of 2"].exists)
+        app.buttons["Next photo"].tap()
+        XCTAssertTrue(app.staticTexts["Photo 2 of 2"].waitForExistence(timeout: 8))
+        XCTAssertTrue(image.waitForExistence(timeout: 10))
+        attachScreenshot(app, named: "Native equipment gallery")
+
+        gallery.buttons["Add photo"].tap()
+        let upload = app.navigationBars["Add equipment photo"]
+        XCTAssertTrue(app.buttons["Choose from Photos"].waitForExistence(timeout: 8))
+        XCTAssertFalse(upload.buttons["Save"].isEnabled)
+        upload.buttons["Cancel"].tap()
+        gallery.buttons["Delete photo"].tap()
+        app.alerts["Delete this equipment photo?"].buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Photo 2 of 2"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(image.waitForExistence(timeout: 10))
+        gallery.buttons["Equipment details"].tap()
+        app.navigationBars["Equipment details"].buttons["Cancel"].tap()
     }
 
     @MainActor

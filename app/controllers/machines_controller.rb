@@ -3,7 +3,7 @@
 # Display units allow tracking what the machine shows vs what weight is actually lifted
 class MachinesController < ApplicationController
   before_action :set_gym
-  before_action :set_machine, only: %i[show edit update destroy delete_photo retire reactivate]
+  before_action :set_machine, only: %i[show edit update destroy photo delete_photo retire reactivate]
 
   # Redirects to gym show page (machines are displayed there)
   def index
@@ -54,8 +54,15 @@ class MachinesController < ApplicationController
   end
 
   def update
+    input = machine_params
+    uploads = input.delete(:photos)&.compact_blank
+    saved = @machine.with_lock do
+      @machine.assign_attributes(input)
+      @machine.photos = @machine.photos.blobs.to_a + uploads if uploads.present?
+      @machine.save
+    end
     respond_to do |format|
-      if @machine.update(machine_params)
+      if saved
         format.turbo_stream { render turbo_stream: turbo_stream.replace(@machine, partial: 'machines/machine', locals: { machine: @machine, gym: @gym }) }
         format.html { redirect_to gym_path(@gym), notice: 'Equipment updated successfully.' }
       else
@@ -63,6 +70,15 @@ class MachinesController < ApplicationController
         format.html { render :edit, status: :unprocessable_entity }
       end
     end
+  end
+
+  def photo
+    response.headers['Cache-Control'] = 'no-store'
+    attachment = @machine.photos_attachments.find(params[:photo_id])
+    bytes = PrivatePhotoImage.for_display(attachment, thumbnail: params[:size] == 'thumbnail', max_pixels: Machine::MAX_PHOTO_PIXELS)
+    send_data bytes, type: 'image/jpeg', disposition: 'inline'
+  rescue PrivatePhotoImage::InvalidImage, ActiveStorage::FileNotFoundError
+    head :not_found
   end
 
   def destroy
@@ -119,8 +135,7 @@ class MachinesController < ApplicationController
   # DELETE /gyms/:gym_id/machines/:id/delete_photo?photo_id=X
   # Removes a specific photo attachment from the machine
   def delete_photo
-    photo = @machine.photos.find(params[:photo_id])
-    photo.purge
+    @machine.with_lock { @machine.photos.find(params[:photo_id]).purge_later }
 
     respond_to do |format|
       format.turbo_stream { render turbo_stream: turbo_stream.remove("photo_#{params[:photo_id]}") }

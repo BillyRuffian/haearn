@@ -65,6 +65,10 @@ The feature inventory tracks the workflows and validation that are still open.
 Open an exercise from the Training Library for all-equipment history, or open Full Exercise History while viewing a workout exercise to begin on its exact equipment. The iOS view includes paginated sessions, working sets in the equipment's display unit, session notes, personal records, and recent weight, volume and estimated 1RM trends. Both clients use the same recorded-set scope and Rails calculation rules. Equipment-free logs are a separate option, and retired equipment stays in historical results. Rails scopes every history request and pagination cursor to the signed-in account.
 
 
+### Equipment photos
+
+Open Equipment Photos from the training library to browse, add or remove photos for a machine. The workout equipment picker and exercise setup also link to the gallery. Both clients use the machine's Rails attachments, including for retired equipment. The website now serves these images from an authenticated route, and both clients return metadata-stripped images with no-store cache headers. Previously issued Active Storage links remain subject to their original settings.
+
 ### Body metrics
 
 The native Progress tab shows recent body measurements and a bodyweight chart. Users can log, edit and delete bodyweight, measurements and notes through the shared Rails records. Rails scopes each request to the signed-in account and converts weights using the unit selected when the edit began. The parity inventory tracks advanced analytics.

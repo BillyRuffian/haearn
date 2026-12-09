@@ -148,6 +148,10 @@ Rails.application.routes.draw do
         patch 'gyms/:gym_id/machines/:id', to: 'library#update_machine'
         patch 'gyms/:gym_id/machines/:id/availability', to: 'library#machine_availability'
         delete 'gyms/:gym_id/machines/:id', to: 'library#delete_machine'
+        get 'equipment/:machine_id/photos', to: 'equipment_photos#index'
+        post 'equipment/:machine_id/photos', to: 'equipment_photos#create'
+        get 'equipment/:machine_id/photos/:id/image', to: 'equipment_photos#image'
+        delete 'equipment/:machine_id/photos/:id', to: 'equipment_photos#destroy'
         get 'exercises', to: 'library#exercises'
         get 'exercises/:id/history', to: 'library#exercise_history'
         post 'exercises', to: 'library#create_exercise'
@@ -256,6 +260,7 @@ Rails.application.routes.draw do
     end
     resources :machines do
       member do
+        get 'photos/:photo_id', action: :photo, as: :photo
         delete :delete_photo
         patch :retire
         patch :reactivate

@@ -150,6 +150,13 @@ struct WorkoutExerciseScreen: View {
     private func setup(_ exercise: WorkoutDetail.Exercise) -> some View {
         Section("Equipment and setup") {
             LabeledContent("Equipment", value: exercise.machine ?? "None")
+            if let machineId = exercise.loggingContext?.machineId, let name = exercise.machine, !model.usingOfflineData {
+                NavigationLink {
+                    EquipmentPhotosScreen(model: model, machineId: machineId, machineName: name, canEdit: false)
+                } label: {
+                    Label("Equipment photos", systemImage: "photo.on.rectangle")
+                }
+            }
             if let equipment = exercise.equipmentSetup { Text(equipment).foregroundStyle(.secondary) }
             if let ratio = exercise.loggingContext?.weightRatio, ratio != 1 {
                 LabeledContent("Load ratio", value: ratio.formatted())

@@ -49,6 +49,7 @@ class Machine < ApplicationRecord
   ].freeze
 
   UNITS = %w[kg lbs].freeze
+  MAX_PHOTO_PIXELS = 50_000_000
 
   validates :name, presence: true
   validates :equipment_type, presence: true, inclusion: { in: EQUIPMENT_TYPES }

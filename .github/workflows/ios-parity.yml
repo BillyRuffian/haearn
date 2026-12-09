@@ -27,7 +27,8 @@ jobs:
           SKIP_CSS_BUILD: "1"
         run: |
           bin/rails db:prepare
-          bin/rails test test/integration/mobile_api_test.rb test/integration/mobile_planning_test.rb test/integration/mobile_body_metrics_test.rb test/integration/mobile_dashboard_test.rb test/integration/mobile_workout_sets_test.rb test/integration/mobile_progress_photos_test.rb test/integration/mobile_extended_workflows_test.rb test/integration/ios_parity_test.rb
+          bin/rails test test/integration/mobile_api_test.rb test/integration/mobile_planning_test.rb test/integration/mobile_body_metrics_test.rb test/integration/mobile_dashboard_test.rb test/integration/mobile_workout_sets_test.rb test/integration/mobile_progress_photos_test.rb test/integration/mobile_equipment_photos_test.rb test/integration/mobile_extended_workflows_test.rb test/integration/ios_parity_test.rb
+          bundle exec rspec spec/requests/equipment_photo_storage_spec.rb
       - name: Require compatibility and parity review
         if: github.event_name == 'pull_request'
         env:

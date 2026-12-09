@@ -1559,6 +1559,13 @@ struct ExercisePicker: View {
                                 Text(machine.name).tag(Optional(machine.id))
                             }
                         }
+                        if let machine = model.equipment.first(where: { $0.id == machineId }) {
+                            NavigationLink {
+                                EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: false)
+                            } label: {
+                                Label("Equipment photos", systemImage: "photo.on.rectangle")
+                            }
+                        }
                         Button("Add to workout") {
                             Task {
                                 if await model.addExercise(workoutId: workoutId, exerciseId: exercise.id,

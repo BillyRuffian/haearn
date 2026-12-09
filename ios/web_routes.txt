@@ -43,6 +43,7 @@ GET /gyms(.:format) gyms#index
 GET /gyms/:gym_id/machines(.:format) machines#index
 GET /gyms/:gym_id/machines/:id(.:format) machines#show
 GET /gyms/:gym_id/machines/:id/edit(.:format) machines#edit
+GET /gyms/:gym_id/machines/:id/photos/:photo_id(.:format) machines#photo
 GET /gyms/:gym_id/machines/new(.:format) machines#new
 GET /gyms/:id(.:format) gyms#show
 GET /gyms/:id/edit(.:format) gyms#edit

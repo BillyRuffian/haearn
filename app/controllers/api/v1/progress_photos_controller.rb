@@ -1,7 +1,7 @@
 module Api
   module V1
     class ProgressPhotosController < BaseController
-      rescue_from ProgressPhotoImage::InvalidImage do
+      rescue_from PrivatePhotoImage::InvalidImage do
         render_error(:unprocessable_entity, 'invalid_progress_photo')
       end
       rescue_from ActiveStorage::FileNotFoundError do
@@ -33,7 +33,7 @@ module Api
         end
 
         taken_at = parse_taken_at(input[:taken_at])
-        bytes = ProgressPhotoImage.from_upload(input[:image_base64])
+        bytes = PrivatePhotoImage.from_upload(input[:image_base64])
         photo = mobile_user.progress_photos.create!(input.slice(:category, :notes).merge(
           taken_at: taken_at, photo: { io: StringIO.new(bytes), filename: 'progress.jpg', content_type: 'image/jpeg' }
         ))
@@ -42,7 +42,7 @@ module Api
 
       def image
         photo = mobile_user.progress_photos.find(params[:id])
-        bytes = ProgressPhotoImage.for_display(photo)
+        bytes = PrivatePhotoImage.for_display(photo.photo)
         return render_error(:not_found, 'not_found') unless bytes
 
         render json: { image_base64: Base64.strict_encode64(bytes) }
