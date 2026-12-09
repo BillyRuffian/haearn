@@ -47,7 +47,7 @@ features:
     paths: ['app/{controllers,views}/admin/**', 'app/policies/**', 'app/models/admin_audit_log.rb']
   web_platform:
     status: partial
-    evidence: Native account-bound offline set logging and queued workout completion. Broader conflict recovery remains open. The install manifest, service worker and Web Push are browser interfaces.
+    evidence: Native account-bound offline set logging and queued workout completion. Rejected changes remain available from the workout list, with their original logging context. Later changes in the same workout wait for explicit retry or discard. The install manifest, service worker and Web Push are browser interfaces.
     web_controllers: [rails/pwa, rails/health, active_storage/*, action_mailbox/*, rails/conductor/*, turbo/native/*]
     paths: ['app/views/pwa/**', 'app/javascript/controllers/{offline*,install_prompt}_controller.js']
   shared:
@@ -66,4 +66,5 @@ required_ios_tests:
   - MobileAPITests/testOfflineStoreRequiresMatchingCredentialsAndCanDiscardQueuedData()
   - WorkoutFlowTests/testNativeSignInRejectsIncorrectCodeAndRestoresSession()
   - WorkoutFlowTests/testNativeWorkoutCanLogASetAndFinish()
+  - WorkoutFlowTests/testNativeOfflineSetSurvivesRemovedExerciseAndUnblocksWorkout()
   - WorkoutFlowTests/testNativePlanningCreatesATemplateAndProgram()

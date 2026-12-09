@@ -15,6 +15,7 @@ final class HaearnModel: ObservableObject {
     @Published var notificationFeed: MobileNotificationFeed?
     @Published private(set) var pendingSets: [PendingWorkoutSet] = []
     @Published private(set) var pendingFinishId: Int?
+    @Published private(set) var pendingFinishIssue: WorkoutSyncIssue?
     @Published private(set) var usingOfflineData = false
     @Published var busy = false
     @Published var error: String?
@@ -156,6 +157,7 @@ final class HaearnModel: ObservableObject {
                 offlineState = saved
                 pendingSets = saved.pending
                 pendingFinishId = saved.pendingFinishId
+                pendingFinishIssue = saved.pendingFinishIssue
                 workouts = saved.index
                 workout = saved.activeWorkout
                 usingOfflineData = true
@@ -300,6 +302,7 @@ final class HaearnModel: ObservableObject {
                 throw OfflineSyncError.workoutUnavailable
             }
             state.pendingFinishId = id
+            state.pendingFinishIssue = nil
             try await writeOfflineState(state)
             do {
                 try await flushPendingWorkoutChanges()
@@ -348,7 +351,7 @@ final class HaearnModel: ObservableObject {
                  loggingContext: WorkoutLoggingContext? = nil) async -> Bool {
         await run {
             if let setId {
-                try await flushPendingWorkoutChanges()
+                try await syncBeforeEditingWorkout(workoutId)
                 let detail = try await api.saveSet(workoutId, exerciseId: exerciseId, setId: setId, requestId: requestId,
                                                    input: input, loggingContext: loggingContext)
                 workout = detail
@@ -357,20 +360,22 @@ final class HaearnModel: ObservableObject {
                 guard var state = eligibleOfflineState(), state.activeWorkout?.id == workoutId,
                       state.pendingFinishId != workoutId,
                       state.pending.count < 250 else { throw OfflineSyncError.workoutUnavailable }
-                if !state.pending.contains(where: { $0.id == requestId }) {
-                    let loggingContext = state.activeWorkout?.blocks.lazy.flatMap(\.exercises)
-                        .first { $0.id == exerciseId }?.loggingContext
+                let isNew = !state.pending.contains { $0.id == requestId }
+                if isNew {
+                    guard let exercise = state.activeWorkout?.blocks.lazy.flatMap(\.exercises).first(where: { $0.id == exerciseId }),
+                          let loggingContext else { throw WorkoutSyncIssue.missingContext }
                     state.pending.append(PendingWorkoutSet(id: requestId, workoutId: workoutId, exerciseId: exerciseId,
-                                                            input: input, loggingContext: loggingContext))
+                                                           input: input, loggingContext: loggingContext, exerciseName: exercise.name))
                     try await writeOfflineState(state)
                 }
                 do {
                     try await flushPendingWorkoutChanges()
                 } catch let error as URLError where error.permitsOfflineUse {
                     usingOfflineData = true
-                } catch let error as APIError where error.isRejectedMutation && pendingSets.first?.id == requestId {
+                }
+                if isNew, let issue = pendingSets.first(where: { $0.id == requestId })?.syncIssue {
                     try await discardQueuedSet(requestId)
-                    throw error
+                    throw issue
                 }
                 if workout?.id == workoutId, workout?.finishedAt == nil {
                     restTimer.start(seconds: defaultRestSeconds)
@@ -381,7 +386,7 @@ final class HaearnModel: ObservableObject {
 
     func removeExercise(workoutId: Int, entryId: Int) async {
         await run {
-            try await flushPendingWorkoutChanges()
+            try await syncBeforeEditingWorkout(workoutId)
             let updated = try await api.removeExercise(workoutId: workoutId, entryId: entryId)
             workout = updated
             try await persistVerified { updateCachedWorkout(&$0, detail: updated) }
@@ -390,7 +395,7 @@ final class HaearnModel: ObservableObject {
 
     func generateWarmups(workoutId: Int, exercise: WorkoutDetail.Exercise, weight: Double, requestId: UUID) async -> Bool {
         await run {
-            try await flushPendingWorkoutChanges()
+            try await syncBeforeEditingWorkout(workoutId)
             let updated = try await api.generateWarmups(workoutId: workoutId, entryId: exercise.id,
                 weight: weight, requestId: requestId, loggingContext: exercise.loggingContext)
             workout = updated
@@ -400,7 +405,7 @@ final class HaearnModel: ObservableObject {
 
     func duplicateSet(workoutId: Int, exerciseId: Int, setId: Int, requestId: UUID) async -> Bool {
         await run {
-            try await flushPendingWorkoutChanges()
+            try await syncBeforeEditingWorkout(workoutId)
             let detail = try await api.duplicateSet(workoutId, exerciseId: exerciseId, setId: setId, requestId: requestId)
             workout = detail
             try await persistVerified { updateCachedWorkout(&$0, detail: detail) }
@@ -410,19 +415,19 @@ final class HaearnModel: ObservableObject {
 
     func deleteSet(workoutId: Int, exerciseId: Int, setId: Int) async -> Bool {
         await run(waitForIdle: true) {
-            try await flushPendingWorkoutChanges()
+            try await syncBeforeEditingWorkout(workoutId)
             let detail = try await api.deleteSet(workoutId, exerciseId: exerciseId, setId: setId)
             workout = detail
             try await persistVerified { updateCachedWorkout(&$0, detail: detail) }
         }
     }
 
-    func syncOnResume() async {
+    func syncPendingWorkouts(retryConflicts: Bool = false) async {
         defer { reconcileWorkoutActivity() }
         guard !pendingSets.isEmpty || pendingFinishId != nil else { return }
         await run {
             do {
-                try await flushPendingWorkoutChanges()
+                try await flushPendingWorkoutChanges(retryConflicts: retryConflicts)
             } catch let error as URLError where error.permitsOfflineUse {
                 usingOfflineData = true
             }
@@ -430,7 +435,7 @@ final class HaearnModel: ObservableObject {
     }
 
     func resumeWorkoutActivity() async {
-        await syncOnResume()
+        await syncPendingWorkouts()
         await refreshRestDefault()
         if let id = activityWorkoutID {
             if workout?.id == id {
@@ -450,6 +455,7 @@ final class HaearnModel: ObservableObject {
         await run {
             guard var state = offlineState else { return }
             state.pendingFinishId = nil
+            state.pendingFinishIssue = nil
             try await writeOfflineState(state)
         }
     }
@@ -485,6 +491,7 @@ final class HaearnModel: ObservableObject {
         offlineState = nil
         pendingSets = []
         pendingFinishId = nil
+        pendingFinishIssue = nil
         restTimer.clear()
         restTimer.accountAllowsAlerts = false
         notificationFeed = nil
@@ -508,6 +515,7 @@ final class HaearnModel: ObservableObject {
         offlineState = state
         pendingSets = state.pending
         pendingFinishId = state.pendingFinishId
+        pendingFinishIssue = state.pendingFinishIssue
     }
 
     private func persistVerified(_ update: (inout OfflineWorkoutState) -> Void) async throws {
@@ -533,24 +541,63 @@ final class HaearnModel: ObservableObject {
         state.index = WorkoutIndex(activeId: activeId, workouts: Array(history.sorted { $0.startedAt > $1.startedAt }.prefix(50)))
     }
 
-    private func flushPendingWorkoutChanges() async throws {
-        while let set = pendingSets.first {
-            let detail = try await api.saveSet(set.workoutId, exerciseId: set.exerciseId, setId: nil,
-                                               requestId: set.id, input: set.input, loggingContext: set.loggingContext)
-            try await persistVerified {
-                updateCachedWorkout(&$0, detail: detail)
-                $0.pending.removeAll { $0.id == set.id }
-            }
-            if workout?.id == set.workoutId { workout = detail }
+    private func syncBeforeEditingWorkout(_ id: Int) async throws {
+        try await flushPendingWorkoutChanges()
+        guard !pendingSets.contains(where: { $0.workoutId == id }), pendingFinishId != id else {
+            throw OfflineSyncError.pendingChanges
         }
-        if let id = pendingFinishId {
+    }
+
+    private func recordSyncIssue(_ issue: WorkoutSyncIssue, forSet id: UUID) async throws {
+        guard var state = offlineState, let index = state.pending.firstIndex(where: { $0.id == id }),
+              state.pending[index].syncIssue != issue else { return }
+        state.pending[index].syncIssue = issue
+        try await writeOfflineState(state)
+    }
+
+    private func flushPendingWorkoutChanges(retryConflicts: Bool = false) async throws {
+        var blockedWorkouts: Set<Int> = []
+        for set in pendingSets {
+            guard !blockedWorkouts.contains(set.workoutId) else { continue }
+            if set.syncIssue != nil && !retryConflicts {
+                blockedWorkouts.insert(set.workoutId)
+                continue
+            }
+            guard let loggingContext = set.loggingContext else {
+                try await recordSyncIssue(.missingContext, forSet: set.id)
+                blockedWorkouts.insert(set.workoutId)
+                continue
+            }
+            do {
+                let detail = try await api.saveSet(set.workoutId, exerciseId: set.exerciseId, setId: nil,
+                                                   requestId: set.id, input: set.input, loggingContext: loggingContext)
+                try await persistVerified {
+                    updateCachedWorkout(&$0, detail: detail)
+                    $0.pending.removeAll { $0.id == set.id }
+                }
+                if workout?.id == set.workoutId { workout = detail }
+            } catch let error as APIError {
+                guard let issue = WorkoutSyncIssue(error) else { throw error }
+                try await recordSyncIssue(issue, forSet: set.id)
+                blockedWorkouts.insert(set.workoutId)
+            }
+        }
+
+        guard let id = pendingFinishId, !blockedWorkouts.contains(id),
+              pendingFinishIssue == nil || retryConflicts else { return }
+        do {
             let detail = try await api.finish(id)
             try await persistVerified {
                 updateCachedWorkout(&$0, detail: detail)
                 $0.pendingFinishId = nil
+                $0.pendingFinishIssue = nil
             }
             workouts = offlineState?.index
             if workout?.id == id { workout = detail }
+        } catch let error as APIError {
+            guard let issue = WorkoutSyncIssue(error), var state = offlineState else { throw error }
+            state.pendingFinishIssue = issue
+            try await writeOfflineState(state)
         }
     }
 
@@ -786,6 +833,11 @@ struct WorkoutListScreen: View {
                         .disabled(model.workouts == nil || model.busy)
                     }
                 }
+                if !model.pendingSets.isEmpty || model.pendingFinishId != nil {
+                    Section("Workout sync") {
+                        NavigationLink("Review pending changes") { PendingWorkoutChangesScreen(model: model) }
+                    }
+                }
                 Section("Recent workouts") {
                     NavigationLink("Workout history and calendar") {
                         WorkoutHistoryScreen(model: model, openWorkout: showWorkout)
@@ -844,6 +896,78 @@ struct WorkoutListScreen: View {
 
     private func showWorkout(_ id: Int) {
         path = [id]
+    }
+}
+
+private struct PendingWorkoutChangesScreen: View {
+    @ObservedObject var model: HaearnModel
+    @State private var removal: Removal?
+
+    private enum Removal {
+        case set(UUID), finish
+    }
+
+    var body: some View {
+        List {
+            if !model.pendingSets.isEmpty {
+                Section {
+                    ForEach(model.pendingSets) { set in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(set.exerciseName ?? "Exercise").font(.headline)
+                            Text("Workout #\(set.workoutId)").font(.caption).foregroundStyle(.secondary)
+                            if !set.summary.isEmpty { Text(set.summary) }
+                            if let issue = set.syncIssue {
+                                Label(issue.localizedDescription, systemImage: "exclamationmark.circle")
+                                    .font(.subheadline).foregroundStyle(.orange)
+                            }
+                            Button("Discard set", role: .destructive) { removal = .set(set.id) }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                } header: {
+                    Text("Pending sets")
+                } footer: {
+                    if model.pendingSets.contains(where: { $0.syncIssue != nil }) {
+                        Text("Later sets in the same workout wait until you resolve the first issue.")
+                    }
+                }
+            }
+            if let id = model.pendingFinishId {
+                Section("Workout completion") {
+                    Text("Finish workout #\(id)")
+                    if let issue = model.pendingFinishIssue {
+                        Label(issue.localizedDescription, systemImage: "exclamationmark.circle")
+                            .font(.subheadline).foregroundStyle(.orange)
+                    }
+                    Button("Cancel queued finish", role: .destructive) { removal = .finish }
+                }
+            }
+            if model.pendingSets.isEmpty && model.pendingFinishId == nil {
+                ContentUnavailableView("No pending workout changes", systemImage: "checkmark.circle")
+            } else {
+                Section {
+                    Button("Sync now", systemImage: "arrow.clockwise") {
+                        Task { await model.syncPendingWorkouts(retryConflicts: true) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Pending workout changes")
+        .navigationBarTitleDisplayMode(.inline)
+        .disabled(model.busy)
+        .alert("Discard pending change?", isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), presenting: removal) { action in
+            Button("Keep queued", role: .cancel) {}
+            Button("Discard", role: .destructive) {
+                Task {
+                    switch action {
+                    case .set(let id): await model.requestDiscard(id)
+                    case .finish: await model.cancelQueuedFinish()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1226,7 +1350,7 @@ struct WorkoutScreen: View {
                     Button("Cancel queued finish", role: .destructive) { confirmingFinishCancellation = true }
                 }
                 if !pending.isEmpty || finishing {
-                    Button("Sync now") { Task { await model.syncOnResume() } }
+                    NavigationLink("Review pending changes") { PendingWorkoutChangesScreen(model: model) }
                 }
             }
         }
@@ -1256,7 +1380,7 @@ struct WorkoutScreen: View {
             }
             ForEach(Array(pending.enumerated()), id: \.element.id) { index, entry in
                 recapRow("Set \(exercise.sets.count + index + 1)",
-                         value: entry.input.summary(unit: exercise.unit), qualifier: "Pending")
+                         value: entry.summary, qualifier: entry.syncIssue == nil ? "Pending" : "Needs review")
             }
         }
         .padding(.vertical, 7)

@@ -206,6 +206,75 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeOfflineSetSurvivesRemovedExerciseAndUnblocksWorkout() async throws {
+        let scenario = try XCTUnwrap(ProcessInfo.processInfo.environment["HAEARN_OFFLINE_WORKOUT"])
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(scenario.utf8)) as? [String: Any])
+        let token = try XCTUnwrap(fixture["access_token"] as? String)
+        let workoutId = try XCTUnwrap(fixture["workout_id"] as? Int)
+        let exerciseId = try XCTUnwrap(fixture["exercise_id"] as? Int)
+
+        let app = launch()
+        submitPassword(app, email: "offline@example.com")
+        verify(app, code: "31415926")
+        openActiveWorkout(app)
+        openExercise(app, named: "Bench Press")
+
+        let fixturePort = app.launchEnvironment["HAEARN_FIXTURE_PORT"]
+        app.terminate()
+        app.launchArguments = []
+        app.launchEnvironment["HAEARN_FIXTURE_PORT"] = "65534"
+        app.launch()
+        openActiveWorkout(app)
+        XCTAssertTrue(app.staticTexts["Offline"].waitForExistence(timeout: 10))
+        openExercise(app, named: "Bench Press")
+        logSet(app, weight: "61", reps: "7")
+        XCTAssertTrue(app.staticTexts["Pending set"].waitForExistence(timeout: 10))
+        app.buttons["finish-exercise"].tap()
+        openExercise(app, named: "Custom Squat")
+        logSet(app, weight: "74", reps: "5")
+        XCTAssertTrue(app.staticTexts["Pending set"].waitForExistence(timeout: 10))
+        app.terminate()
+
+        try await removeFixtureExercise(workoutId: workoutId, exerciseId: exerciseId, token: token)
+        app.launchEnvironment["HAEARN_FIXTURE_PORT"] = fixturePort
+        app.launch()
+        let review = app.buttons["Review pending changes"]
+        XCTAssertTrue(review.waitForExistence(timeout: 15))
+        review.tap()
+        XCTAssertTrue(app.staticTexts["This workout or exercise is unavailable."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["61 lbs · 7 reps"].exists)
+        XCTAssertTrue(app.staticTexts["74 lbs · 5 reps"].exists)
+        attachScreenshot(app, named: "Offline workout conflict recovery")
+
+        app.buttons["Sync now"].tap()
+        XCTAssertTrue(app.staticTexts["This workout or exercise is unavailable."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["74 lbs · 5 reps"].exists)
+        app.buttons["Discard set"].firstMatch.tap()
+        app.alerts["Discard pending change?"].buttons["Discard"].tap()
+        XCTAssertTrue(app.staticTexts["61 lbs · 7 reps"].waitForNonExistence(timeout: 8))
+        app.buttons["Sync now"].tap()
+        XCTAssertTrue(app.staticTexts["No pending workout changes"].waitForExistence(timeout: 10))
+
+        app.navigationBars["Pending workout changes"].buttons["Workouts"].tap()
+        openActiveWorkout(app)
+        openExercise(app, named: "Custom Squat")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "5 reps").count, 1)
+        XCTAssertFalse(app.staticTexts["Pending set"].exists)
+    }
+
+    @MainActor
+    private func removeFixtureExercise(workoutId: Int, exerciseId: Int, token: String) async throws {
+        let port = try XCTUnwrap(UInt16(ProcessInfo.processInfo.environment["HAEARN_FIXTURE_PORT"] ?? ""))
+        let path = "workouts/\(workoutId)/exercises/\(exerciseId)"
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/api/v1/\(path)"))
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
+    @MainActor
     func testNativePlanningCreatesATemplateAndProgram() {
         let app = launch()
         submitPassword(app, email: "one@example.com")
@@ -476,8 +545,9 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func openExercise(_ app: XCUIApplication) {
-        let row = app.buttons["workout-exercise"].firstMatch
+    private func openExercise(_ app: XCUIApplication, named name: String? = nil) {
+        let rows = app.buttons.matching(identifier: "workout-exercise")
+        let row = name.map { rows.matching(NSPredicate(format: "label BEGINSWITH %@", $0)).firstMatch } ?? rows.firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         let handle = app.buttons["rest-timer-size"]
         if !row.isHittable || (handle.exists && row.frame.midY >= handle.frame.minY) {

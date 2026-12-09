@@ -184,8 +184,9 @@ struct WorkoutExerciseScreen: View {
             .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.8), value: exercise.sets.map(\.id))
             ForEach(pending) { set in
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("Pending set", systemImage: "clock.arrow.circlepath")
-                    let label = set.input.summary(unit: exercise.unit)
+                    Label(set.syncIssue == nil ? "Pending set" : "Set needs review",
+                          systemImage: set.syncIssue == nil ? "clock.arrow.circlepath" : "exclamationmark.circle")
+                    let label = set.summary
                     if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
                 }
                 .swipeActions {
