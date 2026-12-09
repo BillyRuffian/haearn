@@ -22,6 +22,7 @@ class WorkoutTemplateInstantiator
     @user.workouts.create!(
       gym: @gym,
       started_at: Time.current,
+      notes: "Started from #{@workout_template.name}",
       program_session_execution: @program_session_execution
     )
   end

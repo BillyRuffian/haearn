@@ -57,14 +57,31 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Add exercise"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["log-set"].exists)
         checkSummarySet(app, value: "42.5 kg · 9 reps")
+        let editExercises = app.buttons["Edit exercises"]
+        XCTAssertTrue(editExercises.isHittable)
+        editExercises.tap()
+        let doneEditing = app.buttons["Done editing"]
+        XCTAssertTrue(doneEditing.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["finish-workout"].exists)
+        doneEditing.tap()
+        XCTAssertTrue(app.buttons["finish-workout"].waitForExistence(timeout: 8))
         checkAddAndRemoveExercise(app)
         attachScreenshot(app, named: "Workout summary")
+        let hideActivity = app.buttons["Hide Live Activity"]
+        let showActivity = app.buttons["Show Live Activity"]
+        if showActivity.exists { showActivity.tap() }
+        XCTAssertTrue(hideActivity.waitForExistence(timeout: 8))
+        hideActivity.tap()
+        XCTAssertTrue(showActivity.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["finish-workout"].exists)
         openExercise(app)
         let startTimer = app.buttons["Start rest timer"]
         XCTAssertTrue(startTimer.waitForExistence(timeout: 8))
+        XCTAssertEqual(startTimer.value as? String, "90 seconds")
         startTimer.tap()
         let clock = app.staticTexts["rest-countdown"]
         XCTAssertTrue(clock.waitForExistence(timeout: 8))
+        checkRestTimerExpansion(app, countdown: clock)
         let subtract = app.buttons["Subtract 15 seconds"]
         for _ in 0..<20 {
             if !subtract.exists { break }
@@ -74,11 +91,51 @@ final class WorkoutFlowTests: XCTestCase {
         attachScreenshot(app, named: "Rest timer complete")
         app.buttons["Dismiss"].tap()
         XCTAssertTrue(startTimer.waitForExistence(timeout: 8))
+        XCTAssertEqual(startTimer.value as? String, "30 seconds")
+
+        let defaultDuration = app.buttons["Default rest duration"]
+        XCTAssertTrue(defaultDuration.waitForExistence(timeout: 8))
+        defaultDuration.tap()
+        let durationEditor = app.navigationBars["Default rest duration"]
+        XCTAssertTrue(durationEditor.waitForExistence(timeout: 8))
+        let configuredDuration = app.steppers.matching(identifier: "rest-default-stepper")
+            .matching(NSPredicate(format: "label == %@", "Rest duration: 0:30")).firstMatch
+        XCTAssertTrue(configuredDuration.waitForExistence(timeout: 8))
+        let increment = app.buttons["rest-default-stepper-Increment"]
+        XCTAssertTrue(increment.waitForExistence(timeout: 8))
+        for _ in 0..<6 { increment.tap() }
+        durationEditor.buttons["Save"].tap()
+        XCTAssertTrue(durationEditor.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(startTimer.value as? String, "120 seconds")
+
+        app.buttons["finish-exercise"].tap()
+        app.launchArguments = []
+        app.terminate()
+        app.launch()
+        openActiveWorkout(app)
+        XCTAssertTrue(showActivity.waitForExistence(timeout: 8))
+        showActivity.tap()
+        XCTAssertTrue(hideActivity.waitForExistence(timeout: 8))
+        openExercise(app)
+        XCTAssertTrue(startTimer.waitForExistence(timeout: 8))
+        XCTAssertEqual(startTimer.value as? String, "120 seconds")
 
         logSet(app, weight: "51", reps: "9", rpe: "8")
         XCTAssertTrue(app.staticTexts["RPE 8"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["9 reps"].waitForExistence(timeout: 10))
+        let automaticRest = try XCTUnwrap(Int(clock.label.split(separator: " ").first ?? ""))
+        XCTAssertGreaterThan(automaticRest, 90)
         checkSetSwipes(app)
+        let loggedSets = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "logged-set-"))
+        loggedSets.element(boundBy: loggedSets.count - 1).tap()
+        let setEditor = app.navigationBars["Edit set"]
+        XCTAssertTrue(setEditor.waitForExistence(timeout: 8))
+        replaceText(in: app.textFields["set-rir"], with: "2")
+        XCTAssertTrue((app.textFields["set-rpe"].value as? String ?? "").isEmpty)
+        app.buttons["save-set"].tap()
+        XCTAssertTrue(setEditor.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["RIR 2"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["RPE 8"].exists)
         attachScreenshot(app, named: "Focused exercise")
         let extensionButton = app.buttons["Add 15 seconds"]
         XCTAssertTrue(extensionButton.waitForExistence(timeout: 8))
@@ -345,6 +402,8 @@ final class WorkoutFlowTests: XCTestCase {
 
         let added = app.buttons.matching(identifier: "workout-exercise").element(boundBy: 1)
         XCTAssertTrue(added.waitForExistence(timeout: 8))
+        app.swipeUp()
+        XCTAssertTrue(added.isHittable)
         added.swipeLeft()
         let confirmation = app.alerts["Remove exercise?"]
         if !confirmation.exists {
@@ -356,6 +415,35 @@ final class WorkoutFlowTests: XCTestCase {
         confirmation.buttons["Remove exercise"].tap()
         XCTAssertTrue(added.waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.buttons["workout-exercise"].firstMatch.exists)
+    }
+
+    @MainActor
+    private func checkRestTimerExpansion(_ app: XCUIApplication, countdown: XCUIElement) {
+        let handle = app.buttons["rest-timer-size"]
+        let addTime = app.buttons["Add 15 seconds"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 8))
+        XCTAssertEqual(handle.label, "Expand rest timer")
+        let compactReadoutHeight = countdown.frame.height
+        let compactControlHeight = addTime.frame.height
+
+        let collapsedHandle = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        collapsedHandle.press(forDuration: 0.08, thenDragTo: collapsedHandle.withOffset(CGVector(dx: 0, dy: -110)))
+        let collapse = app.buttons.matching(identifier: "rest-timer-size")
+            .matching(NSPredicate(format: "label == %@", "Collapse rest timer")).firstMatch
+        XCTAssertTrue(collapse.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(countdown.frame.height, compactReadoutHeight)
+        XCTAssertGreaterThan(addTime.frame.height, compactControlHeight)
+        XCTAssertTrue(app.buttons["Subtract 15 seconds"].isHittable)
+        XCTAssertTrue(app.buttons["Skip"].isHittable)
+        attachScreenshot(app, named: "Expanded rest timer")
+
+        let expandedHandle = collapse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        expandedHandle.press(forDuration: 0.08, thenDragTo: expandedHandle.withOffset(CGVector(dx: 0, dy: 110)))
+        let expand = app.buttons.matching(identifier: "rest-timer-size")
+            .matching(NSPredicate(format: "label == %@", "Expand rest timer")).firstMatch
+        XCTAssertTrue(expand.waitForExistence(timeout: 8))
+        XCTAssertTrue(countdown.exists)
+        XCTAssertEqual(addTime.frame.height, compactControlHeight, accuracy: 1)
     }
 
     @MainActor
@@ -391,6 +479,10 @@ final class WorkoutFlowTests: XCTestCase {
     private func openExercise(_ app: XCUIApplication) {
         let row = app.buttons["workout-exercise"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let handle = app.buttons["rest-timer-size"]
+        if !row.isHittable || (handle.exists && row.frame.midY >= handle.frame.minY) {
+            app.swipeUp()
+        }
         row.tap()
         XCTAssertTrue(app.buttons["finish-exercise"].waitForExistence(timeout: 8))
     }
@@ -406,8 +498,17 @@ final class WorkoutFlowTests: XCTestCase {
         replaceText(in: weight, with: value)
         replaceText(in: app.textFields["set-metric"], with: count)
         if let rpe {
-            app.buttons["Advanced tracking"].tap()
-            replaceText(in: app.textFields["RPE (1–10)"], with: rpe)
+            let exertion = app.textFields["set-rpe"]
+            let reserve = app.textFields["set-rir"]
+            XCTAssertTrue(exertion.waitForExistence(timeout: 8))
+            XCTAssertEqual(exertion.label, "RPE (1–10)")
+            XCTAssertEqual(reserve.label, "RIR · Reps in reserve (0–10)")
+            replaceText(in: reserve, with: "0")
+            XCTAssertTrue((exertion.value as? String ?? "").isEmpty)
+            replaceText(in: exertion, with: rpe)
+            XCTAssertEqual(exertion.label, "RPE (1–10)")
+            XCTAssertTrue((reserve.value as? String ?? "").isEmpty)
+            attachScreenshot(app, named: "Labeled set fields")
         }
         app.buttons["save-set"].tap()
     }

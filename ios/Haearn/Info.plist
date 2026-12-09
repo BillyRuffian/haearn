@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSHealthShareUsageDescription</key>
+    <string>Haearn reads weight readings from Apple Health when you choose to sync them to your Haearn account.</string>
     <key>NSCameraUsageDescription</key>
     <string>Take a progress photo to add to your private Haearn gallery.</string>
     <key>CFBundleDisplayName</key>

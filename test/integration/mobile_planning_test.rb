@@ -120,6 +120,10 @@ class MobilePlanningTest < ActionDispatch::IntegrationTest
       end
       workout = user.workouts.find(response.parsed_body.fetch('workout_id'))
       assert_equal [ 2, 40.0 ], workout.program_session_execution.prescription.sole.values_at('target_sets', 'target_weight_kg')
+      template.update!(name: 'Renamed training')
+      get "/api/v1/workouts/#{workout.id}", headers: headers
+      assert_response :ok
+      assert_equal 'Started from Monday training', response.parsed_body.fetch('notes')
       post "/api/v1/today/#{session_id}/skip", params: { execution: { skip_reason: 'fatigue' } }, headers: headers, as: :json
       assert_response :conflict
       patch "/api/v1/workouts/#{workout.id}/finish", params: {}, headers: headers, as: :json

@@ -27,6 +27,10 @@ DEVELOPMENT_TEAM[sdk=iphoneos*] = YOUR_TEAM_ID
 
 The shared project reads this ignored file for Debug and Release device builds. Select the **Haearn** scheme and your iPhone in Xcode.
 
+## Sync Apple Health weight
+
+In **Progress**, choose **Sync weight from Apple Health** and allow read access to weight. Haearn imports readings from the last 90 days into the selected Haearn account. **Sync weight now** refreshes the imported readings. Returning to Progress also refreshes them while sync is enabled. **Stop syncing weight** stops future imports. Existing entries can be removed in Haearn without being imported again. HealthKit needs the HealthKit capability in the iPhone provisioning profile.
+
 ## Run the tests
 
 Use a fresh fixture database for each UI test run. The workout test finishes the seeded active workout.

@@ -24,7 +24,7 @@ struct AccountPreferencesScreen: View {
                     }
                     Section("Training") {
                         Stepper("Default rest: \(values.defaultRestSeconds.wrappedValue) seconds",
-                            value: values.defaultRestSeconds, in: 30...300)
+                            value: values.defaultRestSeconds, in: RestTimer.defaultRange)
                         Picker("Strength scoring category", selection: values.strengthScoringSex) {
                             Text("Disabled").tag(String?.none)
                             Text("Female").tag(Optional("female"))

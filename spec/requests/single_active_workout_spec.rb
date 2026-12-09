@@ -42,7 +42,7 @@ RSpec.describe 'Single active workout', type: :request do
 
   it 'appends a launched template to the active workout without creating another workout' do
     existing_exercise = exercises(:one)
-    active_workout = user.workouts.create!(gym:, started_at: 30.minutes.ago)
+    active_workout = user.workouts.create!(gym:, started_at: 30.minutes.ago, notes: 'Keep the original session notes')
     existing_block = active_workout.workout_blocks.create!(position: 1, rest_seconds: 60)
     existing_block.workout_exercises.create!(exercise: existing_exercise, position: 1)
 
@@ -68,6 +68,8 @@ RSpec.describe 'Single active workout', type: :request do
       [ [ 1, 60 ], [ 2, 90 ], [ 3, 120 ] ]
     )
 
+    expect(active_workout.notes).to eq('Keep the original session notes')
+
     appended_blocks = active_workout.workout_blocks.ordered.last(2)
     expect(appended_blocks.first.workout_exercises.sole).to have_attributes(
       template_exercise_id: first_template_exercise.id,
@@ -90,6 +92,7 @@ RSpec.describe 'Single active workout', type: :request do
 
     workout = user.workouts.in_progress.sole
     expect(response).to redirect_to(workout_path(workout))
+    expect(workout.notes).to eq('Started from Fresh Template')
     expect(workout.workout_exercises.sole.template_exercise).to eq(template.template_exercises.sole)
   end
 end

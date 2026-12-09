@@ -116,6 +116,7 @@ Rails.application.routes.draw do
         get :image, on: :member
       end
       resources :body_metrics, only: %i[index create destroy], path: 'body-metrics'
+      post 'body-metrics/apple-health-import', to: 'body_metrics#import_apple_health'
       patch 'body-metrics/:id', to: 'body_metrics#update'
       get 'administration', to: 'administration#overview'
       get 'administration/users', to: 'administration#users'

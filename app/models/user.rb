@@ -55,6 +55,7 @@ class User < ApplicationRecord
   has_many :training_programs, dependent: :destroy
   has_many :program_cycles, through: :training_programs
   has_many :body_metrics, dependent: :destroy
+  has_many :apple_health_weight_imports, dependent: :destroy
   has_many :notifications, dependent: :destroy
   has_many :push_subscriptions, dependent: :destroy
   has_many :progress_photos, dependent: :destroy

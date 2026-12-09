@@ -15,12 +15,16 @@ class IOSParityCheck
   def review_errors
     return [] unless @base
 
-    old_manifest = YAML.safe_load(read_git('show', "#{@base}:ios/parity.yml"), aliases: true)
-    current = read_yaml('ios/parity.yml')
-    impacted_features = changed_paths.flat_map { |path| affected_features(path, current.fetch('features')) }.uniq
+    previous_features = YAML.safe_load(read_git('show', "#{@base}:ios/parity.yml"), aliases: true).fetch('features')
+    current_features = read_yaml('ios/parity.yml').fetch('features')
+    impacted_features = changed_web_paths.flat_map do |path|
+      matches = affected_features(path, previous_features) | affected_features(path, current_features)
+      matches.empty? ? [ 'shared' ] : matches
+    end.uniq
     impacted_features.filter_map do |feature|
-      previous = old_manifest.fetch('features').fetch(feature, {})
-      updated = current.fetch('features').fetch(feature)
+      previous = previous_features.fetch(feature, {})
+      updated = current_features[feature]
+      next "Keep #{feature} in ios/parity.yml and record the impact of this change." unless updated
       next unless previous.values_at('status', 'evidence', 'review') == updated.values_at('status', 'evidence', 'review')
 
       "Update status, evidence or review for #{feature} in ios/parity.yml to record the impact of this change."
@@ -41,23 +45,21 @@ class IOSParityCheck
 
   private
 
-  def changed_paths
-    read_git('diff', '--name-only', '--no-renames', '-z', @base, 'HEAD', '--').split("\0")
+  def changed_web_paths
+    read_git('diff', '--name-only', '--no-renames', '-z', @base, 'HEAD', '--').split("\0").select do |path|
+      path.start_with?('app/', 'config/', 'db/') && !path.start_with?('app/controllers/api/')
+    end
   end
 
   def affected_features(path, features)
-    return [] unless path.start_with?('app/', 'config/', 'db/')
-    return [] if path.start_with?('app/controllers/api/')
-
     surface = path[%r{\Aapp/controllers/(.*)_controller\.rb\z}, 1] || path[%r{\Aapp/views/(.*)/[^/]+\z}, 1]
-    matches = features.filter_map do |feature, entry|
+    features.filter_map do |feature, entry|
       matched_controller = surface && entry.fetch('web_controllers').any? do |pattern|
         File.fnmatch?(pattern, surface) || surface.start_with?("#{pattern}/")
       end
       matched_path = entry.fetch('paths').any? { |pattern| File.fnmatch?(pattern, path, File::FNM_EXTGLOB) }
       feature if matched_controller || matched_path
     end
-    matches.empty? ? [ 'shared' ] : matches
   end
 
   def compare(previous, current, path, errors)

@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 1, 2026
+> Last Updated: December 9, 2026
 
 ## Overview
 
@@ -15,12 +15,18 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Obtain review of the working native client and authorization to continue.
 - [x] Add the native rest timer and notification read state, protected offline workout replay, notes, and native share preview.
 - [x] Add native account preferences, workout templates, program schedules and cycles, and Today’s Session with adjustments and skip or restore.
+- [x] Record the template name in the notes of workouts started from a template or a scheduled program session.
 - [x] Add the native Progress tab with body metrics and a bodyweight chart.
+- [x] Let users opt in to importing Apple Health weight readings into their Haearn account.
 - [x] Add native progress photo selection, upload, browsing, comparison and deletion.
 - [x] Pin the iOS rest timer to active workouts with manual start, animated countdown and progress, final-second cues and completion feedback.
+- [x] Use and save the account rest default from the native timer, allow independent Live Activity dismissal, and keep native set field labels visible while editing.
 - [x] Show the active workout, working sets and rest countdown on the Lock Screen and Dynamic Island.
 - [x] Add the native training dashboard using the website’s analytics calculations and unit preferences.
 - [x] Separate the iOS workout summary from focused exercise screens and support the full set recording fields.
+- [x] Show RPE and RIR in the main native set form and keep the last entered measure.
+- [x] Give the native workout summary, set editor, and rest timer clearer visual hierarchy and add Reduce Motion-aware feedback when sets change.
+- [x] Let the native rest timer expand into a large countdown with larger controls.
 - [x] Add paginated workout history and calendar filtering, repeat and resume, workout notes and deletion, gym changes, exercise block reordering, session adherence, and save as template.
 - [x] Add native coach reviews with version history and notification links, account security and data exports, and the gym, equipment and exercise library.
 - [x] Add native training density, muscle load and strength analytics, camera capture, app icon badge reconciliation, and an audited administrator dashboard with account search and key administration actions.

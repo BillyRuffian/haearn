@@ -2,7 +2,7 @@ features:
   accounts:
     status: partial
     evidence: Native email-code sign-in, registration and recovery, account preferences, password and email changes, iOS device revocation and protected export sharing.
-    review: Account changes revoke mobile credentials and pending codes. Registration respects the website’s registration switch.
+    review: Account changes revoke mobile credentials and pending codes. Registration respects the website’s registration switch. Apple Health import receipts belong to the account and are removed when the account is deleted.
     web_controllers: [sessions, passwords, registrations, settings]
     paths: ['app/models/{user,session,site_setting}.rb', 'app/controllers/concerns/{authentication,human_verification}.rb', 'app/services/turnstile_*.rb', 'app/mailers/*']
   workouts:
@@ -20,15 +20,15 @@ features:
   programs:
     status: partial
     evidence: Native template editing, reordering, archive and exercise restore, program schedules and cycles, and Today’s Session with adjustments and skip or restore. Saving a template from a workout and showing completed-workout adherence are available. The full cycle history and adherence dashboard remain open.
-    review: Template creation and adherence use the same Rails records and calculations.
+    review: Template creation and adherence use the same Rails records and calculations. Both clients snapshot the template name in the notes of newly started workouts.
     web_controllers: [workout_templates, template_exercises, template_blocks, training_programs, program_sessions, todays_sessions]
     paths: ['app/models/{workout_template,template_*,training_program,program_*}.rb', 'app/services/{workout_template_*,program_*,todays_prescription,planning_payload}.rb']
   progress:
     status: partial
-    evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals, recent records and workout history. Native body metrics and progress photos. Native strength curves, strength scores, muscle load and density use the website calculations. Camera capture is implemented and awaits signed-device verification. Some website analytics views remain open.
+    evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals, recent records and workout history. Native body metrics, consent-based Apple Health weight import, and progress photos. Native strength curves, strength scores, muscle load and density use the website calculations. Camera capture is implemented and awaits signed-device verification. Some website analytics views remain open.
     review: The mobile dashboard tests confirm the shared calculations and unit conversion.
     web_controllers: [dashboard, body_metrics, progress_photos]
-    paths: ['app/models/{body_metric,progress_photo}.rb', 'app/services/{*analytics*,dashboard_page_data_builder,pr_calculator,progress_photo_image}.rb']
+    paths: ['app/models/{body_metric,apple_health_weight_import,progress_photo}.rb', 'app/services/{*analytics*,dashboard_page_data_builder,pr_calculator,progress_photo_image}.rb']
   coaching:
     status: partial
     evidence: Native completed-workout coaching supports requests, review history, equipment-specific recommendations and versioned notification links. Automatic foreground refresh and live delivery verification remain open.
@@ -55,7 +55,7 @@ features:
     evidence: The native API and web app share Rails domain rules. Unmapped web changes require a shared compatibility review.
     web_controllers: []
     paths: ['config/routes.rb', 'config/initializers/**', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
-    review: Workout sharing uses the same formatter in Rails HTML and the native API.
+    review: Workout sharing uses the same formatter in Rails HTML and the native API. Apple Health weight imports use the account’s existing body metrics records and account-scoped import receipts.
 required_ios_tests:
   - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
   - MobileAPITests/testPathCannotEscapeTheVersionedAPI()

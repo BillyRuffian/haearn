@@ -4,6 +4,9 @@ import UserNotifications
 
 @MainActor
 final class RestTimer: ObservableObject {
+    static let fallbackDuration = 90
+    static let defaultRange = 30...300
+
     struct Countdown: Codable, Equatable {
         let startedAt: Date
         let deadline: Date
@@ -21,6 +24,7 @@ final class RestTimer: ObservableObject {
     @Published private(set) var countdown: Countdown? {
         didSet { if oldValue != countdown { onChange?() } }
     }
+    @Published var isExpanded = false
     var onChange: (() -> Void)?
     var deadline: Date? { countdown?.deadline }
     @Published private(set) var alertsEnabled = false
@@ -87,6 +91,7 @@ final class RestTimer: ObservableObject {
 
     func clear() {
         countdown = nil
+        isExpanded = false
         cancelScheduled()
     }
 
@@ -125,15 +130,26 @@ final class RestTimer: ObservableObject {
 }
 
 struct RestTimerDock: View {
+    @ObservedObject var model: HaearnModel
     @ObservedObject var timer: RestTimer
-    let defaultSeconds: Int
+
+    @State private var editingDefault = false
+    @State private var draftSeconds = RestTimer.fallbackDuration
+    @GestureState private var handleDrag: CGFloat = 0
+    @ScaledMetric(relativeTo: .largeTitle) private var expandedDigitSize = 92.0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private let ember = Color(red: 1, green: 0.48, blue: 0.22)
     private let hot = Color(red: 1, green: 0.68, blue: 0.32)
+
+    init(model: HaearnModel) {
+        self.model = model
+        self.timer = model.restTimer
+    }
 
     var body: some View {
         Group {
@@ -152,49 +168,98 @@ struct RestTimerDock: View {
         .padding(.top, 6)
         .padding(.bottom, 8)
         .frame(maxWidth: 520)
+        .sheet(isPresented: $editingDefault) { defaultEditor }
     }
 
     private var idle: some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            timer.start(seconds: defaultSeconds)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "timer").font(.title3.weight(.semibold))
-                    .foregroundStyle(ember)
-                Text("Start rest timer").font(.subheadline.weight(.semibold))
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                Text(clock(defaultSeconds)).font(.subheadline.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Image(systemName: "play.fill").font(.caption.weight(.bold))
-                    .foregroundStyle(ember)
+        HStack(spacing: 0) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                timer.start(seconds: model.defaultRestSeconds)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "timer").font(.title3.weight(.semibold))
+                        .foregroundStyle(ember)
+                    Text("Start rest timer").font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 4)
+                    Image(systemName: "play.fill").font(.caption.weight(.bold))
+                        .foregroundStyle(ember)
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 8)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 15)
-            .padding(.vertical, 11)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
+            .accessibilityLabel("Start rest timer")
+            .accessibilityValue("\(model.defaultRestSeconds) seconds")
+            Divider().frame(height: 24)
+            Button {
+                editingDefault = true
+            } label: {
+                Label(clock(model.defaultRestSeconds), systemImage: "slider.horizontal.3")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Default rest duration")
+            .accessibilityValue("\(model.defaultRestSeconds) seconds")
         }
         .buttonStyle(WorkoutSpringButtonStyle())
-        .accessibilityLabel("Start rest timer")
-        .accessibilityValue("\(defaultSeconds) seconds")
         .modifier(TimerGlass(color: ember, intensity: 0.10, interactive: !reduceMotion))
+    }
+
+    private var defaultEditor: some View {
+        NavigationStack {
+            Form {
+                Stepper("Rest duration: \(clock(draftSeconds))", value: $draftSeconds,
+                    in: RestTimer.defaultRange, step: 15)
+                    .accessibilityIdentifier("rest-default-stepper")
+            }
+            .navigationTitle("Default rest duration")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { draftSeconds = model.defaultRestSeconds }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editingDefault = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        model.setRestDefault(draftSeconds)
+                        editingDefault = false
+                    }
+                }
+            }
+        }
     }
 
     private func running(_ countdown: RestTimer.Countdown, at date: Date) -> some View {
         let seconds = countdown.remaining(at: date)
         let phase = Phase(seconds: seconds)
         let accent = phase == .resting ? ember : hot
-        return VStack(spacing: 9) {
-            if typeSize.isAccessibilitySize {
+        let fraction = phase == .complete ? 1 : countdown.fractionRemaining(at: date)
+        let expanded = timer.isExpanded
+        let compactHeight = verticalSizeClass == .compact
+        let expandedLayout = compactHeight
+            ? AnyLayout(HStackLayout(spacing: 16))
+            : AnyLayout(VStackLayout(spacing: 8))
+        return VStack(spacing: expanded ? 10 : 6) {
+            expansionHandle
+            if expanded {
+                expandedLayout {
+                    expandedReadout(seconds, phase: phase, accent: accent, compactHeight: compactHeight)
+                    actions(phase: phase, accent: accent, expanded: true)
+                }
+                .frame(maxWidth: .infinity)
+            } else if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 6) {
-                    readout(seconds, phase: phase, accent: accent)
+                    readout(seconds, fraction: fraction, phase: phase, accent: accent)
                     actions(phase: phase, accent: accent)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 HStack(spacing: 10) {
-                    readout(seconds, phase: phase, accent: accent)
+                    readout(seconds, fraction: fraction, phase: phase, accent: accent)
                     Spacer(minLength: 0)
                     actions(phase: phase, accent: accent)
                 }
@@ -208,9 +273,10 @@ struct RestTimerDock: View {
             }
         }
         .padding(.horizontal, 13)
-        .padding(.vertical, 10)
+        .padding(.bottom, 10)
         .modifier(TimerGlass(color: accent, intensity: phase.glow))
         .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.75), value: phase)
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.85), value: expanded)
         .onChange(of: seconds) { previous, current in
             guard scenePhase == .active, previous > current else { return }
             if current == 0 && previous <= 2 {
@@ -222,16 +288,67 @@ struct RestTimerDock: View {
         }
     }
 
-    private func readout(_ seconds: Int, phase: Phase, accent: Color) -> some View {
+    private var expansionHandle: some View {
+        Button {
+            setExpanded(!timer.isExpanded)
+        } label: {
+            Capsule()
+                .fill(.secondary)
+                .frame(width: 36, height: 5)
+                .offset(y: reduceMotion ? 0 : min(6, max(-6, handleDrag / 5)))
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(timer.isExpanded ? "Collapse rest timer" : "Expand rest timer")
+        .accessibilityIdentifier("rest-timer-size")
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                .updating($handleDrag) { value, position, _ in position = value.translation.height }
+                .onEnded { value in
+                    let drag = value.translation
+                    guard abs(drag.height) >= 28, abs(drag.height) > abs(drag.width) else { return }
+                    setExpanded(drag.height < 0)
+                }
+        )
+    }
+
+    private func setExpanded(_ expanded: Bool) {
+        guard expanded != timer.isExpanded else { return }
+        timer.isExpanded = expanded
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    }
+
+    private func expandedReadout(_ seconds: Int, phase: Phase, accent: Color, compactHeight: Bool) -> some View {
+        VStack(spacing: 2) {
+            Text(phase == .complete ? "Rest complete" : phase == .finalSeconds ? "Final seconds" : "Rest timer")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(phase == .resting ? Color.secondary : accent)
+            countdownText(seconds, font: .system(size: min(expandedDigitSize, compactHeight ? 58 : 112),
+                                                 weight: .bold, design: .monospaced))
+                .foregroundStyle(phase == .resting ? Color.primary : accent)
+                .accessibilityHidden(phase == .complete)
+        }
+    }
+
+    private func readout(_ seconds: Int, fraction: Double, phase: Phase, accent: Color) -> some View {
         HStack(spacing: 9) {
-            Image(systemName: phase == .complete ? "checkmark" : "timer")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(accent)
-                .frame(width: 34, height: 34)
-                .background(accent.opacity(0.13), in: Circle())
-                .overlay { Circle().strokeBorder(accent.opacity(0.32), lineWidth: 1) }
-                .symbolEffect(.bounce, value: !reduceMotion && phase != .resting ? seconds + 1 : 0)
-                .accessibilityHidden(true)
+            ZStack {
+                Circle().fill(accent.opacity(phase == .complete ? 0.24 : 0.11))
+                Circle().strokeBorder(accent.opacity(0.20), lineWidth: 2)
+                Circle().inset(by: 1)
+                    .trim(from: 0, to: fraction)
+                    .stroke(accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion || scenePhase != .active ? nil : .linear(duration: 0.2), value: fraction)
+                Image(systemName: phase == .complete ? "checkmark" : "timer")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(accent)
+                    .symbolEffect(.bounce, value: !reduceMotion && phase != .resting ? seconds + 1 : 0)
+            }
+            .frame(width: 38, height: 38)
+            .accessibilityHidden(true)
             if phase == .complete {
                 Text("Rest complete")
                     .font(.headline.weight(.bold))
@@ -242,40 +359,45 @@ struct RestTimerDock: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(phase == .finalSeconds ? accent : .secondary)
                         .accessibilityHidden(true)
-                    Text(clock(seconds))
-                        .font(.system(.largeTitle, design: .monospaced, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                        .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: seconds)
-                        .accessibilityLabel("\(seconds) seconds remaining")
-                        .accessibilityIdentifier("rest-countdown")
+                    countdownText(seconds, font: .system(.largeTitle, design: .monospaced, weight: .bold))
                 }
             }
         }
         .layoutPriority(1)
     }
 
-    private func actions(phase: Phase, accent: Color) -> some View {
-        HStack(spacing: 4) {
+    private func countdownText(_ seconds: Int, font: Font) -> some View {
+        Text(clock(seconds))
+            .font(font)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
+            .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: seconds)
+            .accessibilityLabel("\(seconds) seconds remaining")
+            .accessibilityIdentifier("rest-countdown")
+    }
+
+    private func actions(phase: Phase, accent: Color, expanded: Bool = false) -> some View {
+        HStack(spacing: expanded ? 10 : 4) {
             if phase == .complete {
                 Button("Dismiss") { timer.clear() }
-                    .font(.subheadline.weight(.semibold))
+                    .font((expanded ? Font.headline : .subheadline).weight(.semibold))
                     .foregroundStyle(accent)
-                    .padding(.horizontal, 7)
-                    .frame(minHeight: 44)
+                    .padding(.horizontal, expanded ? 18 : 7)
+                    .frame(minHeight: expanded ? 56 : 44)
+                    .background(accent.opacity(expanded ? 0.10 : 0), in: RoundedRectangle(cornerRadius: 14))
                     .contentShape(Rectangle())
                     .buttonStyle(WorkoutSpringButtonStyle())
             } else {
-                timerButton("Subtract 15 seconds", icon: "gobackward.15", tint: .white) {
+                timerButton("Subtract 15 seconds", icon: "gobackward.15", tint: .white, expanded: expanded) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    timer.adjust(seconds: -15)
+                    model.adjustRestTimer(by: -15)
                 }
-                timerButton("Add 15 seconds", icon: "goforward.15", tint: .white) {
+                timerButton("Add 15 seconds", icon: "goforward.15", tint: .white, expanded: expanded) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    timer.adjust(seconds: 15)
+                    model.adjustRestTimer(by: 15)
                 }
-                timerButton("Skip", icon: "forward.end.fill", tint: accent) {
+                timerButton("Skip", icon: "forward.end.fill", tint: accent, expanded: expanded) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     timer.clear()
                 }
@@ -283,14 +405,16 @@ struct RestTimerDock: View {
         }
     }
 
-    private func timerButton(_ label: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func timerButton(_ label: String, icon: String, tint: Color, expanded: Bool,
+                             action: @escaping () -> Void) -> some View {
+        let size: CGFloat = expanded ? 56 : 44
+        return Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: expanded ? 24 : 17, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 37, height: 37)
-                .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                .frame(width: 44, height: 44)
+                .frame(width: size - 7, height: size - 7)
+                .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: expanded ? 14 : 12))
+                .frame(width: size, height: size)
                 .contentShape(Rectangle())
         }
         .buttonStyle(WorkoutSpringButtonStyle())
