@@ -1,0 +1,76 @@
+<% cycle = @history.fetch(:cycle) %>
+<% summary = @history.fetch(:summary) %>
+<% unit = @history.fetch(:unit) %>
+<% content_for(:title) { "#{cycle.fetch(:program_name)} cycle | Haearn" } %>
+<div class="container py-4">
+  <%= link_to "Program history", program_cycles_path(program_id: cycle.fetch(:program_id)), class: "small text-muted" %>
+  <h1 class="display-heading mt-2"><%= cycle.fetch(:program_name) %></h1>
+  <p><%= cycle.fetch(:status).titleize %> · Starts <%= Date.iso8601(cycle.fetch(:starts_on)).to_fs(:long) %>
+    <% if (ending = cycle.fetch(:ended_on)) %> · Closed <%= Date.iso8601(ending).to_fs(:long) %><% end %>
+  </p>
+  <section class="card card-body mb-4">
+    <h2 class="h5">Cycle progress</h2>
+    <% if summary.fetch(:completion_rate) %>
+      <p class="mb-1"><strong><%= summary.fetch(:completion_rate) %>%</strong> of <%= pluralize(summary.fetch(:due_count), "due session") %> completed</p>
+    <% else %>
+      <p class="text-muted mb-1">This cycle closed before schedules were saved. Recorded sessions are shown below.</p>
+    <% end %>
+    <p class="mb-1"><%= summary.fetch(:completed_count) %> completed · <%= summary.fetch(:skipped_count) %> skipped · <%= summary.fetch(:in_progress_count) %> in progress</p>
+    <% if (score = summary.fetch(:adherence_score)) %><p class="mb-0"><strong><%= score %>%</strong> adherence to saved working-set and load targets</p><% end %>
+  </section>
+  <%= form_with url: program_cycle_path(cycle.fetch(:id)), method: :get, class: "d-flex align-items-end gap-2 mb-3" do |form| %>
+    <div>
+      <%= form.label :week, "Week", class: "form-label" %>
+      <%= form.select :week, @history.fetch(:weeks).map { |week| ["Week #{week}", week] },
+          { selected: @history.fetch(:selected_week) }, class: "form-select" %>
+    </div>
+    <%= form.submit "Show week", class: "btn btn-outline-secondary" %>
+  <% end %>
+  <% if @history.fetch(:sessions).empty? %><p class="text-muted">No sessions in this week.</p><% end %>
+  <% @history.fetch(:sessions).each do |session| %>
+    <% execution = session.fetch(:execution) %>
+    <details class="card mb-2">
+      <summary class="card-header">
+        <strong><%= session.fetch(:name) %></strong>
+        <span class="small text-muted">· <%= Date.iso8601(session.fetch(:scheduled_on)).to_fs(:long) %></span>
+        <span class="badge bg-secondary"><%= session.fetch(:status) == 'unlogged' ? 'No workout logged' : session.fetch(:status).titleize %></span>
+      </summary>
+      <div class="card-body">
+        <p><%= session.fetch(:template_name) %></p>
+        <% if execution %>
+          <% if execution.fetch(:skip_reason) %>
+            <p>Skipped · <%= execution.fetch(:skip_reason).titleize %><% if execution.fetch(:skip_notes).present? %> · <%= execution.fetch(:skip_notes) %><% end %></p>
+          <% elsif (workout_id = execution.fetch(:workout_id)) %>
+            <p><%= execution.fetch(:actual_sets) %> / <%= execution.fetch(:prescribed_sets) %> working sets</p>
+            <% if execution.fetch(:prescribed_volume).positive? || execution.fetch(:actual_volume).positive? %>
+              <p><%= execution.fetch(:actual_volume) %> / <%= execution.fetch(:prescribed_volume) %> <%= unit %>·reps</p>
+            <% end %>
+            <% if (adherence = execution.fetch(:adherence_score)) %><p><%= adherence %>% adherence</p><% end %>
+            <%= link_to "Open workout", workout_path(workout_id), class: "btn btn-outline-secondary mb-2" %>
+          <% elsif session.fetch(:status) == 'completed' %>
+            <p class="text-muted">Workout no longer available.</p>
+          <% end %>
+          <% if execution.fetch(:adjustment_reason) %>
+            <p>Adjusted · <%= execution.fetch(:adjustment_reason).titleize %> · Volume <%= execution.fetch(:volume_percent) %>% · Load <%= execution.fetch(:intensity_percent) %>%</p>
+            <% if execution.fetch(:adjustment_notes).present? %><p><%= execution.fetch(:adjustment_notes) %></p><% end %>
+          <% end %>
+          <% if execution.fetch(:exercises).any? %>
+            <h3 class="h6">Saved prescription</h3>
+            <ul class="mb-0">
+              <% execution.fetch(:exercises).each do |exercise| %>
+                <li>
+                  <strong><%= exercise.fetch(:name) %></strong>
+                  <% if exercise.fetch(:machine) %>· <%= exercise.fetch(:machine) %><% end %>
+                  · <%= exercise.fetch(:actual_sets) %> / <%= exercise.fetch(:target_sets) %> sets
+                  <% if exercise.fetch(:target_reps) %>· <%= exercise.fetch(:target_reps) %> reps planned<% end %>
+                  <% if exercise.fetch(:target_weight).positive? %>· <%= exercise.fetch(:target_weight) %> <%= unit %> planned<% end %>
+                  <% if exercise.fetch(:notes).present? %><div class="small text-muted"><%= exercise.fetch(:notes) %></div><% end %>
+                </li>
+              <% end %>
+            </ul>
+          <% end %>
+        <% end %>
+      </div>
+    </details>
+  <% end %>
+</div>

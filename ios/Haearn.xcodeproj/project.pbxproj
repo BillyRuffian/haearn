@@ -78,6 +78,10 @@
 				00000000000000000000AC23,
 				00000000000000000000AC25,
 				00000000000000000000AD07,
+				00000000000000000000AD09,
+				00000000000000000000AD0B,
+				00000000000000000000AD0D,
+				00000000000000000000AD0F,
 				00000000000000000000AD05,
 				00000000000000000000AD03,
 				00000000000000000000AD01,
@@ -248,6 +252,10 @@
 				00000000000000000000AC24,
 				00000000000000000000AC26,
 				00000000000000000000AD08,
+				00000000000000000000AD0A,
+				00000000000000000000AD0C,
+				00000000000000000000AD0E,
+				00000000000000000000AD10,
 				00000000000000000000AD06,
 				00000000000000000000AD04,
 				00000000000000000000AD02,
@@ -513,6 +521,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios;
 				CODE_SIGN_ENTITLEMENTS = Haearn/Haearn.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(HAEARN_DEVICE_ENTITLEMENTS)";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				CODE_SIGN_STYLE = Automatic;
 				MARKETING_VERSION = 1.0;
@@ -530,6 +539,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.haearn.ios;
 				CODE_SIGN_ENTITLEMENTS = Haearn/Haearn.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(HAEARN_DEVICE_ENTITLEMENTS)";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				CODE_SIGN_STYLE = Automatic;
 				MARKETING_VERSION = 1.0;
@@ -748,9 +758,49 @@
 			path = AdministrationScreen.swift;
 			sourceTree = "<group>";
 		};
+		00000000000000000000AD09 /* ExerciseHistoryScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ExerciseHistoryScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD0A /* build.ExerciseHistoryScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD09;
+		};
 		00000000000000000000AD08 /* build.AdministrationScreen.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 00000000000000000000AD07;
+		};
+		00000000000000000000AD0B /* EquipmentPhotosScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = EquipmentPhotosScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD0C /* build.EquipmentPhotosScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD0B;
+		};
+		00000000000000000000AD0D /* ProgramCycleHistoryScreen.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ProgramCycleHistoryScreen.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD0E /* build.ProgramCycleHistoryScreen.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD0D;
+		};
+		00000000000000000000AD0F /* NativePushNotifications.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = NativePushNotifications.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AD10 /* build.NativePushNotifications.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AD0F;
 		};
 		00000000000000000000AC25 /* SetEditor.swift */ = {
 			isa = PBXFileReference;

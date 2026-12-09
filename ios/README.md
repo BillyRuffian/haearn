@@ -31,6 +31,19 @@ The shared project reads this ignored file for Debug and Release device builds. 
 
 In **Progress**, choose **Sync weight from Apple Health** and allow read access to weight. Haearn imports readings from the last 90 days into the selected Haearn account. **Sync weight now** refreshes the imported readings. Returning to Progress also refreshes them while sync is enabled. **Stop syncing weight** stops future imports. Existing entries can be removed in Haearn without being imported again. HealthKit needs the HealthKit capability in the iPhone provisioning profile.
 
+## Native push alerts
+
+Use an App ID and provisioning profile for `com.haearn.ios` with the Push Notifications capability. In `ios/Signing.local.xcconfig`, select the entitlement file and a value matching that profile:
+
+```xcconfig
+HAEARN_DEVICE_ENTITLEMENTS = Haearn/Haearn.Push.entitlements
+HAEARN_APNS_ENVIRONMENT = development
+```
+
+Use `production` for a distribution profile. Keep the default signing settings for builds that use a profile without Push Notifications. In Rails encrypted credentials, set `apns.development` and/or `apns.production` with `team_id`, `key_id` and the PEM `private_key` scoped to the app's topic and matching environment. Rails also reads the same entries from `storage/apns.yml.enc` using the Rails master key if the environment is absent from the main credentials. Keep this file on the server's persistent storage volume so the provider key stays out of Git, logs and images. Deploy and migrate Rails before opting in under **Account → Enable push on this iPhone**. The existing account alert preferences determine what Rails can send. [Apple's APNs signing and connection guide](https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns)
+
+For a signed-device smoke test, grant notification permission, background Haearn, and complete a test workout review while its website is closed. The lock-screen alert should use generic text. Tap it to open that exact review. Try an eligible browser rest event, then revoke the installation and verify it receives no further alerts. The simulator checks registration boundaries, delivery rules and routing with fixtures and uses local alerts for the native rest timer.
+
 ## Run the tests
 
 Use a fresh fixture database for each UI test run. The workout test finishes the seeded active workout.

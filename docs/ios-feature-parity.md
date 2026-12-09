@@ -21,7 +21,7 @@ Build the entire app UI in SwiftUI, with native lists, forms, navigation, workou
 | Accounts and settings | Sign-in and email verification, registration when enabled, password recovery, preferences, device revocation and export. Verify expired codes, revocation and app relaunch. |
 | Dashboard and workouts | Active sessions, gyms and machines, exercise selection and setup notes, supersets, plate/load assistance, set lifecycle, rest timers, calendar/history and workout sharing. Verify mutations from iOS are reflected in the web client and vice versa. |
 | Templates and programs | Template editing, reordering, archive/restore and launch. Program building, Today’s Session, skip/restore, adjustments and adherence. Verify common Rails rules and historical integrity. |
-| Exercise library, body metrics and progress photos | Native browsing, search, editing, comparison and media pickers. Verify authorization for records, uploaded files and downloaded exports. |
+| Exercise library, body metrics and progress photos | Native browsing, search, editing, equipment-specific exercise history, comparison and media pickers. Verify authorization for records, uploaded files and downloaded exports. |
 | Analytics and AI reviews | Native charts and accessible summaries using Rails-calculated metrics. Support review states, retry/history and notification read status. Verify units, exact equipment, refresh behavior and chart accessibility. |
 | Offline, timers, notifications and badges | Verify reconnect and replay exactly once, account switching, timer adjustments, notification tap routing and badge refresh. Verify signed APNs delivery on a real iPhone. |
 | Administration | Inventory admin routes and expose their supported workflows only to authorized administrators. Require recent authentication for sensitive actions. Verify role enforcement, audit logging and impersonation boundaries before claiming admin parity. |
@@ -44,13 +44,13 @@ The native SwiftUI client and versioned Rails API are implemented for this miles
 
 On an iPhone 18 Pro simulator with iOS 27.2, six Swift and UI tests passed without skips. The native UI tests cover rejection of an incorrect code, successful sign-in, Keychain-backed session restore, sign-out, set logging, and workout completion. Rails tests cover credential rotation and replay, ownership, model revocation, and sets written and seen through both browser and API paths. The full Rails Minitest suite passed 303 tests and 814 assertions. Brakeman reported zero warnings. A Release build compiled unsigned for iPhone hardware.
 
-The simulator uses an isolated Rails database and deterministic email verification. Production API deployment, real email delivery, signed-device testing, remaining website workflows, and CI enforcement are open. The [simulator review instructions](../ios/README.md) explain how to launch the fixture build.
+The simulator uses an isolated Rails database and deterministic email verification. The paired API is deployed. Real email delivery, a smoke test on a signed iPhone and the remaining website workflows are open. The [simulator review instructions](../ios/README.md) explain how to launch the fixture build.
 
 ### Parity controls and native workout extensions
 
-The [feature inventory](../ios/parity.yml) records coverage and open work. The Rails integration suite verifies the [tracked website routes](../ios/web_routes.txt) and the API contract. The [iOS parity workflow](../.github/workflows/ios-parity.yml) checks for compatibility regressions and requires an inventory review when web behavior changes. Its simulator job fails on missing or skipped required tests and uploads the Xcode results. GitHub-hosted execution and required branch checks remain to be verified.
+The [feature inventory](../ios/parity.yml) records coverage and open work. The Rails integration suite verifies the [tracked website routes](../ios/web_routes.txt) and the API contract. The [iOS parity workflow](../.github/workflows/ios-parity.yml) checks for compatibility regressions and requires an inventory review when web behavior changes. Its simulator job fails on missing or skipped required tests and uploads Xcode results when artifact storage is available. Both hosted iOS checks passed for native review PR #95 and the active ruleset requires both on main. The paired Rails API was deployed from the merge and its health and authenticated import boundary were checked. [Native review PR #95](https://github.com/BillyRuffian/haearn/pull/95)
 
-The native app now covers notification read state, a rest timer with opt-in local alerts, offline set logging and queued completion, setup and session notes, and native workout sharing. The offline workout store uses iOS file protection, excludes its files from backup, binds them to the Keychain credential, and limits offline restoration to 24 hours after a successful authenticated API response. A sign-out clears the local state. If offline, it clears the device credentials immediately and leaves the server session subject to expiry or account-level revocation.
+The native app now covers notification read state, a rest timer with opt-in local alerts, offline set logging and queued completion, setup and session notes, and native workout sharing. The offline workout store uses iOS file protection, excludes its files from backup, binds them to the Keychain credential, and limits offline restoration to 24 hours after a successful authenticated API response. A sign-out clears the local state. If offline, it clears the device credentials immediately and leaves the server session subject to expiry or account-level revocation. Rejected changes stay in the account’s queue and can be reviewed from the workout list, including sets whose exercise has been removed. The app preserves the original logging context and waits for explicit retry or discard before sending later changes in that workout.
 
 ### Account preferences and training plans
 
@@ -60,6 +60,18 @@ The Rails suite verifies that account preferences and templates reject other acc
 
 The feature inventory tracks the workflows and validation that are still open.
 
+### Program cycle history
+
+Open Program History in Planning for active, completed and cancelled cycles, including archived programs. The program screen and Today’s Session also link to cycle history. Browse by week and open a session to see its saved targets, working sets, adjustments, skip reason or linked workout. Rails calculates completion from due sessions and adherence from logged working sets and saved volume targets for both clients. Cycles save their schedule when they close. For older cycles with no saved schedule, both clients display recorded sessions and any measurable adherence.
+
+### Exercise history
+
+Open an exercise from the Training Library for all-equipment history, or open Full Exercise History while viewing a workout exercise to begin on its exact equipment. The iOS view includes paginated sessions, working sets in the equipment's display unit, session notes, personal records, and recent weight, volume and estimated 1RM trends. Both clients use the same recorded-set scope and Rails calculation rules. Equipment-free logs are a separate option, and retired equipment stays in historical results. Rails scopes every history request and pagination cursor to the signed-in account.
+
+
+### Equipment photos
+
+Open Equipment Photos from the training library to browse, add or remove photos for a machine. The workout equipment picker and exercise setup also link to the gallery. Both clients use the machine's Rails attachments, including for retired equipment. The website now serves these images from an authenticated route, and both clients return metadata-stripped images with no-store cache headers. Previously issued Active Storage links remain subject to their original settings.
 
 ### Body metrics
 
@@ -79,6 +91,10 @@ The native workout keeps the timer above the bottom safe area while the list scr
 ### Workout Live Activity
 
 Opening or starting an active workout can start a Live Activity when iOS allows it. The Lock Screen and expanded Dynamic Island show elapsed workout time and working sets, including a separate count for working sets queued offline. During rest, the activity shows the same deadline as the in-app timer. Tapping the activity opens the signed-in account’s active workout and restores its running rest countdown while its deadline is current. Gym names, exercise names, weights and notes stay inside Haearn. Completing the workout, queuing its completion, or signing out ends the activity. The countdown runs locally on iOS and uses ActivityKit’s stale date to return to the workout display when rest expires.
+
+### Native push alerts
+
+Rails encrypts APNs tokens at rest and binds each registration to the authenticated mobile session. Moving the token to a new session removes the previous binding. Online sign-out, remote revocation and account security changes remove registrations. Offline sign-out clears the device binding immediately. The sender uses fixed Apple endpoints and generic alert text. Tapping a review alert loads that notification and its exact review through the authenticated API. The iOS app refreshes its feed while visible, and browser presence still suppresses delivery on Rails. The rest timer still schedules locally on iOS, and eligible server rest events can reach a registered device. The Rails and simulator tests use simulated delivery. [Signed-device setup](../ios/README.md#native-push-alerts)
 
 
 ### Training dashboard
@@ -101,4 +117,4 @@ The coaching screen shows completed reviews and previous versions. Users can req
 
 Native account creation and recovery verify an email code before changing data. Changing the account email or password requires the current password, and an email change also verifies the new address. Accounts can revoke other iOS sessions and share exports from a locally protected temporary file. Rails independently enforces role and password checks for native administrator changes and records committed changes in the audit log.
 
-See the [parity inventory](../ios/parity.yml) for outstanding workflows. Signed iPhone validation requires an Apple signing identity and a device. APNs also needs Push Notifications provisioning and server credentials. The repository’s required checks can be verified after the changes run on GitHub. Production use requires deployment of the paired Rails API.
+See the [parity inventory](../ios/parity.yml) for outstanding workflows. Signed iPhone validation requires an Apple signing identity and a device. APNs also needs Push Notifications provisioning and server credentials. Verify changes against the required API contract and simulator checks before deploying the paired Rails API.

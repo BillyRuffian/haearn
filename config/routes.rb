@@ -148,7 +148,12 @@ Rails.application.routes.draw do
         patch 'gyms/:gym_id/machines/:id', to: 'library#update_machine'
         patch 'gyms/:gym_id/machines/:id/availability', to: 'library#machine_availability'
         delete 'gyms/:gym_id/machines/:id', to: 'library#delete_machine'
+        get 'equipment/:machine_id/photos', to: 'equipment_photos#index'
+        post 'equipment/:machine_id/photos', to: 'equipment_photos#create'
+        get 'equipment/:machine_id/photos/:id/image', to: 'equipment_photos#image'
+        delete 'equipment/:machine_id/photos/:id', to: 'equipment_photos#destroy'
         get 'exercises', to: 'library#exercises'
+        get 'exercises/:id/history', to: 'library#exercise_history'
         post 'exercises', to: 'library#create_exercise'
         patch 'exercises/:id', to: 'library#update_exercise'
         delete 'exercises/:id', to: 'library#delete_exercise'
@@ -178,11 +183,14 @@ Rails.application.routes.draw do
           delete 'sessions/:session_id', action: :delete_session
         end
       end
+      resources :program_cycles, only: %i[index show], path: 'program-cycles'
       get 'today', to: 'today#show'
       post 'today/:session_id/start', to: 'today#start'
       post 'today/:session_id/skip', to: 'today#skip'
       delete 'today/:session_id/restore', to: 'today#restore'
-      resources :notifications, only: :index do
+      put 'notifications/installation', to: 'push_registrations#update'
+      delete 'notifications/installation', to: 'push_registrations#destroy'
+      resources :notifications, only: %i[index show] do
         patch :mark_all_read, on: :collection
         patch :read, on: :member
       end
@@ -255,6 +263,7 @@ Rails.application.routes.draw do
     end
     resources :machines do
       member do
+        get 'photos/:photo_id', action: :photo, as: :photo
         delete :delete_photo
         patch :retire
         patch :reactivate
@@ -302,6 +311,7 @@ Rails.application.routes.draw do
     end
     resources :program_sessions, path: 'sessions', except: %i[index show]
   end
+  resources :program_cycles, only: %i[index show], path: 'program-cycles'
   get 'today', to: 'todays_sessions#show', as: :today_session
   post 'today/sessions/:program_session_id/start', to: 'todays_sessions#start', as: :start_today_session
   post 'today/sessions/:program_session_id/skip', to: 'todays_sessions#skip', as: :skip_today_session

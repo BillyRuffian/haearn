@@ -43,6 +43,7 @@ GET /gyms(.:format) gyms#index
 GET /gyms/:gym_id/machines(.:format) machines#index
 GET /gyms/:gym_id/machines/:id(.:format) machines#show
 GET /gyms/:gym_id/machines/:id/edit(.:format) machines#edit
+GET /gyms/:gym_id/machines/:id/photos/:photo_id(.:format) machines#photo
 GET /gyms/:gym_id/machines/new(.:format) machines#new
 GET /gyms/:id(.:format) gyms#show
 GET /gyms/:id/edit(.:format) gyms#edit
@@ -55,6 +56,8 @@ GET /passwords(.:format) passwords#index
 GET /passwords/:token(.:format) passwords#show
 GET /passwords/:token/edit(.:format) passwords#edit
 GET /passwords/new(.:format) passwords#new
+GET /program-cycles(.:format) program_cycles#index
+GET /program-cycles/:id(.:format) program_cycles#show
 GET /programs(.:format) training_programs#index
 GET /programs/:id(.:format) training_programs#show
 GET /programs/:id/edit(.:format) training_programs#edit

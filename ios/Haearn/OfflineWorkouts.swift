@@ -2,9 +2,13 @@ import Foundation
 
 enum OfflineSyncError: LocalizedError {
     case workoutUnavailable
+    case pendingChanges
 
     var errorDescription: String? {
-        "Refresh the active workout before logging more sets."
+        switch self {
+        case .workoutUnavailable: "Refresh the active workout before logging more sets."
+        case .pendingChanges: "Review the pending changes for this workout first."
+        }
     }
 }
 
@@ -19,12 +23,40 @@ extension URLError {
     }
 }
 
+enum WorkoutSyncIssue: String, Codable, LocalizedError {
+    case contextChanged, workoutFinished, unavailable, missingContext, rejected
+
+    init?(_ error: APIError) {
+        guard error.isRejectedMutation else { return nil }
+        switch error {
+        case .rejected(_, "logging_context_changed"): self = .contextChanged
+        case .rejected(_, "workout_finished"): self = .workoutFinished
+        case .rejected(404, _): self = .unavailable
+        default: self = .rejected
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .contextChanged: "The exercise, equipment or weight unit changed."
+        case .workoutFinished: "This workout has already finished."
+        case .unavailable: "This workout or exercise is unavailable."
+        case .missingContext: "The original exercise, equipment or weight unit is unavailable."
+        case .rejected: "Haearn couldn’t save this change."
+        }
+    }
+}
+
 struct PendingWorkoutSet: Codable, Identifiable {
     let id: UUID
     let workoutId: Int
     let exerciseId: Int
     let input: SetInput
     var loggingContext: WorkoutLoggingContext? = nil
+    var exerciseName: String? = nil
+    var syncIssue: WorkoutSyncIssue? = nil
+
+    var summary: String { input.summary(unit: loggingContext?.unit ?? "unknown unit") }
 }
 
 struct OfflineWorkoutState: Codable {
@@ -37,6 +69,7 @@ struct OfflineWorkoutState: Codable {
     var activeWorkout: WorkoutDetail?
     var pending: [PendingWorkoutSet] = []
     var pendingFinishId: Int?
+    var pendingFinishIssue: WorkoutSyncIssue?
     var pendingRestDefault: Int?
 
     func canRestore(binding: Data, at now: Date) -> Bool {

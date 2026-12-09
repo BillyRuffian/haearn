@@ -1,6 +1,7 @@
 class MobileSession < ApplicationRecord
   belongs_to :user
   has_many :mobile_credentials, dependent: :delete_all
+  has_one :mobile_push_registration, dependent: :destroy
 
   LIFETIME = 30.days
 
@@ -10,6 +11,7 @@ class MobileSession < ApplicationRecord
 
   def revoke
     update!(revoked_at: Time.current) unless revoked_at
+    MobilePushRegistration.where(mobile_session_id: id).delete_all
   end
 
   def issue

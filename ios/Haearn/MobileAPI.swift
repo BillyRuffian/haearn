@@ -369,6 +369,22 @@ final class MobileAPI {
     }
     func gyms() async throws -> [CatalogItem] { try await authorized(["gyms"]) }
     func notifications() async throws -> MobileNotificationFeed { try await authorized(["notifications"]) }
+    func notification(_ id: Int) async throws -> MobileNotification {
+        try await authorized(["notifications", String(id)])
+    }
+
+    func registerForNativePush(token: String, environment: NativePushEnvironment) async throws -> UUID {
+        struct Registration: Encodable { let deviceToken: String; let environment: String }
+        struct Request: Encodable { let registration: Registration }
+        struct Response: Decodable { let binding: UUID }
+        let response: Response = try await authorized(["notifications", "installation"], method: "PUT",
+            body: Request(registration: .init(deviceToken: token, environment: environment.rawValue)))
+        return response.binding
+    }
+
+    func deleteNativePushRegistration() async throws {
+        let _: Empty = try await authorized(["notifications", "installation"], method: "DELETE")
+    }
     func markNotificationRead(_ id: Int) async throws -> MobileNotificationFeed {
         try await authorized(["notifications", String(id), "read"], method: "PATCH", body: Empty())
     }
@@ -586,6 +602,18 @@ extension MobileAPI {
 
     func program(_ id: Int) async throws -> TrainingProgram { try await authorized(["programs", String(id)]) }
 
+    func programCycleHistory(programId: Int?, before: Int?) async throws -> ProgramCycleHistoryPage {
+        var query: [URLQueryItem] = []
+        if let programId { query.append(URLQueryItem(name: "program_id", value: String(programId))) }
+        if let before { query.append(URLQueryItem(name: "before_id", value: String(before))) }
+        return try await authorized(["program-cycles"], query: query)
+    }
+
+    func programCycleHistory(_ id: Int, week: Int?) async throws -> ProgramCycleHistoryDetail {
+        let query = week.map { [URLQueryItem(name: "week", value: String($0))] } ?? []
+        return try await authorized(["program-cycles", String(id)], query: query)
+    }
+
     func saveProgram(id: Int?, draft: ProgramDraft) async throws -> TrainingProgram {
         try await authorized(["programs"] + (id.map { [String($0)] } ?? []), method: id == nil ? "POST" : "PATCH",
             body: PlanningRequest(field: .program, value: draft))
@@ -661,7 +689,11 @@ extension MobileAPI {
 
 extension MobileAPI {
     private struct ProgressPhotoUploadRequest: Encodable { let progressPhoto: ProgressPhotoDraft }
-    private struct ProgressPhotoImageResponse: Decodable { let imageBase64: Data }
+    private struct PrivatePhotoImageResponse: Decodable { let imageBase64: Data }
+    private struct EquipmentPhotoUploadRequest: Encodable {
+        struct Photo: Encodable { let imageBase64: Data }
+        let equipmentPhoto: Photo
+    }
 
     func progressPhotos(category: String?, before: Int?) async throws -> ProgressPhotoPage {
         var query: [URLQueryItem] = []
@@ -675,13 +707,39 @@ extension MobileAPI {
     }
 
     func progressPhotoImage(_ id: Int) async throws -> UIImage {
-        let response: ProgressPhotoImageResponse = try await authorized(["progress-photos", String(id), "image"])
+        try await privatePhotoImage(at: ["progress-photos", String(id), "image"])
+    }
+
+    private func privatePhotoImage(at path: [String]) async throws -> UIImage {
+        let response: PrivatePhotoImageResponse = try await authorized(path)
         guard let image = UIImage(data: response.imageBase64) else { throw APIError.invalidResponse }
         return image
     }
 
     func deleteProgressPhoto(_ id: Int) async throws {
         let _: Empty = try await authorized(["progress-photos", String(id)], method: "DELETE")
+    }
+
+    func equipmentPhotos(machineId: Int, before: Int? = nil) async throws -> EquipmentPhotoPage {
+        let query = before.map { [URLQueryItem(name: "before_id", value: String($0))] } ?? []
+        return try await authorized(equipmentPhotoPath(machineId), query: query)
+    }
+
+    func uploadEquipmentPhoto(machineId: Int, jpeg: Data) async throws -> EquipmentPhoto {
+        try await authorized(equipmentPhotoPath(machineId), method: "POST",
+            body: EquipmentPhotoUploadRequest(equipmentPhoto: .init(imageBase64: jpeg)))
+    }
+
+    func equipmentPhotoImage(machineId: Int, photoId: Int) async throws -> UIImage {
+        try await privatePhotoImage(at: equipmentPhotoPath(machineId) + [String(photoId), "image"])
+    }
+
+    func deleteEquipmentPhoto(machineId: Int, photoId: Int) async throws {
+        let _: Empty = try await authorized(equipmentPhotoPath(machineId) + [String(photoId)], method: "DELETE")
+    }
+
+    private func equipmentPhotoPath(_ machineId: Int) -> [String] {
+        ["library", "equipment", String(machineId), "photos"]
     }
 }
 
@@ -868,6 +926,12 @@ extension MobileAPI {
     func libraryExercises(search: String, owned: Bool) async throws -> [ExerciseRecord] {
         try await authorized(["library", "exercises"], query: [URLQueryItem(name: "q", value: search),
                                                                URLQueryItem(name: "owned", value: owned ? "true" : "false")])
+    }
+
+    func exerciseHistory(_ id: Int, equipment: String, before: Int? = nil) async throws -> ExerciseHistoryPage {
+        var query = [URLQueryItem(name: "equipment", value: equipment)]
+        if let before { query.append(URLQueryItem(name: "before_id", value: String(before))) }
+        return try await authorized(["library", "exercises", String(id), "history"], query: query)
     }
 
     func saveLibraryExercise(_ id: Int?, draft: ExerciseDraft) async throws -> ExerciseRecord {

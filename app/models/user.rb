@@ -154,6 +154,7 @@ class User < ApplicationRecord
     now = Time.current
     MobileAccountChallenge.where(user_id: id, consumed_at: nil).update_all(consumed_at: now)
     mobile_sessions.where(revoked_at: nil).update_all(revoked_at: now)
+    MobilePushRegistration.where(mobile_session_id: mobile_sessions.select(:id)).delete_all
     mobile_sign_in_challenges.where(consumed_at: nil).update_all(consumed_at: now)
   end
 
@@ -183,10 +184,12 @@ class User < ApplicationRecord
     respond_to?(column) ? public_send(column) : true
   end
 
-  def web_push_enabled_for?(kind)
+  def push_enabled_for?(kind)
     return notify_rest_timer_push? if kind == 'rest_timer'
     return notify_ai_analysis_push? if kind == 'workout_analysis'
 
     notification_enabled_for?(kind)
   end
+
+  alias_method :web_push_enabled_for?, :push_enabled_for?
 end

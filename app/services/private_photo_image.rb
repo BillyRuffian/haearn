@@ -1,4 +1,4 @@
-class ProgressPhotoImage
+class PrivatePhotoImage
   class InvalidImage < StandardError; end
 
   MAX_UPLOAD_BYTES = 2_500_000
@@ -17,20 +17,19 @@ class ProgressPhotoImage
     raise InvalidImage
   end
 
-  def self.for_display(record, thumbnail: false)
-    return unless record.photo.attached?
-
-    blob = record.photo.blob
+  def self.for_display(attachment, thumbnail: false, max_pixels: MAX_PIXELS)
+    blob = attachment.blob
+    return unless blob
     raise InvalidImage if blob.byte_size > MAX_SOURCE_BYTES
 
-    normalized_jpeg(blob.download, thumbnail: thumbnail)
+    normalized_jpeg(blob.download, thumbnail: thumbnail, max_pixels: max_pixels)
   end
 
-  def self.normalized_jpeg(bytes, thumbnail: false)
+  def self.normalized_jpeg(bytes, thumbnail: false, max_pixels: MAX_PIXELS)
     raise InvalidImage if bytes.bytesize > MAX_SOURCE_BYTES || !SOURCE_TYPES.include?(Marcel::MimeType.for(StringIO.new(bytes)))
 
     image = Vips::Image.new_from_buffer(bytes, '', fail_on: :warning)
-    raise InvalidImage if image.width * image.height > MAX_PIXELS
+    raise InvalidImage if image.width * image.height > max_pixels
 
     limit = thumbnail ? 400 : 1_600
     result = image.autorot.thumbnail_image(limit, height: limit, size: :down).jpegsave_buffer(Q: 82, strip: true)

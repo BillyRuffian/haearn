@@ -45,6 +45,37 @@ RSpec.describe 'AI notification delivery', type: :job do
     expect(delivery).not_to have_received(:deliver_notification)
   end
 
+  it 'delivers one native review alert without changing or repeating browser delivery' do
+    native = instance_double(MobileNotificationDelivery, call: nil)
+    notification = complete_review
+    allow(MobileNotificationDelivery).to receive(:new).with(notification).and_return(native)
+    2.times { DeliverMobileNotificationJob.perform_now(notification.id) }
+    expect(native).to have_received(:call).once
+    expect(notification.reload.mobile_push_processed_at).to be_present
+    expect(notification.push_processed_at).to be_nil
+    DeliverAnalysisNotificationJob.perform_now(notification.id)
+    expect(delivery).to have_received(:deliver_notification).with(notification).once
+  end
+
+  it 'does not send a native review already visible when it completed' do
+    AppPresence.report!(session: user.sessions.create!, client_id: SecureRandom.uuid, sequence: 1, visible: true)
+    notification = complete_review
+    AppPresence.delete_all
+    allow(MobileNotificationDelivery).to receive(:new)
+    DeliverMobileNotificationJob.perform_now(notification.id)
+    expect(MobileNotificationDelivery).not_to have_received(:new)
+  end
+
+  it 'recovers a missed native enqueue and does not enqueue it after delivery was claimed' do
+    notification = complete_review
+    notification.update_columns(created_at: 2.minutes.ago)
+    clear_enqueued_jobs
+    expect { RecoverAnalysisNotificationsJob.perform_now }.to have_enqueued_job(DeliverMobileNotificationJob).with(notification.id)
+    DeliverMobileNotificationJob.perform_now(notification.id)
+    clear_enqueued_jobs
+    expect { RecoverAnalysisNotificationsJob.perform_now }.not_to have_enqueued_job(DeliverMobileNotificationJob)
+  end
+
   it 'suppresses a queued push if the user returns before delivery' do
     notification = complete_review
     AppPresence.report!(session: user.sessions.create!, client_id: SecureRandom.uuid, sequence: 1, visible: true)

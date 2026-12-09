@@ -88,7 +88,7 @@ class ProgramSessionExecution < ApplicationRecord
     return 0 unless workout
 
     sets = loaded_working_sets
-    sets ? sets.size : workout.exercise_sets.where(is_warmup: false).count
+    sets ? sets.size : workout.exercise_sets.where(is_warmup: [ false, nil ]).count
   end
 
   def actual_volume_kg
@@ -97,7 +97,7 @@ class ProgramSessionExecution < ApplicationRecord
     if (sets = loaded_working_sets)
       sets.sum { |set| set.weight_kg.to_d * set.reps.to_i }
     else
-      workout.exercise_sets.where(is_warmup: false).sum('COALESCE(weight_kg, 0) * COALESCE(reps, 0)')
+      workout.exercise_sets.where(is_warmup: [ false, nil ]).sum('COALESCE(weight_kg, 0) * COALESCE(reps, 0)')
     end
   end
 
@@ -112,7 +112,7 @@ class ProgramSessionExecution < ApplicationRecord
 
     prescription.map do |row|
       workout_exercise = exercises[row['template_exercise_id']]
-      actual = workout_exercise&.exercise_sets&.count { |set| set.is_warmup == false }.to_i
+      actual = workout_exercise&.exercise_sets&.count(&:working?).to_i
       target = row['target_sets'].to_i
       row.merge('actual_sets' => actual, 'complete' => target.positive? && actual >= target)
     end
@@ -128,7 +128,7 @@ class ProgramSessionExecution < ApplicationRecord
     return unless workout.workout_exercises.loaded?
     return unless workout.workout_exercises.all? { |exercise| exercise.exercise_sets.loaded? }
 
-    workout.workout_exercises.flat_map(&:exercise_sets).reject(&:is_warmup)
+    workout.workout_exercises.flat_map(&:exercise_sets).select(&:working?)
   end
 
   def ratio_score(actual, planned)

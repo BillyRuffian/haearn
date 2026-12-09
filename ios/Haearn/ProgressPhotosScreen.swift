@@ -248,11 +248,8 @@ private struct ProgressPhotoUpload: View {
     @State private var category: ProgressPhotoCategory
     @State private var takenAt = Date.now
     @State private var notes = ""
-    @State private var selection: PhotosPickerItem?
     @State private var jpeg: Data?
     @State private var processing = false
-    @State private var invalidImage = false
-    @State private var takingPhoto = false
 
     init(model: HaearnModel, category: ProgressPhotoCategory, refresh: @escaping () async -> Void) {
         self.model = model
@@ -262,23 +259,8 @@ private struct ProgressPhotoUpload: View {
 
     var body: some View {
         Form {
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take photo", systemImage: "camera") { takingPhoto = true }
-                    .disabled(model.busy || processing)
-            }
-            PhotosPicker(selection: $selection, matching: .images) {
-                Label("Choose from Photos", systemImage: "photo")
-            }
-            .disabled(model.busy)
-            if processing {
-                ProgressView()
-            } else if let jpeg, let image = UIImage(data: jpeg) {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .frame(maxHeight: 200)
-                    .accessibilityLabel("Selected progress photo")
-            } else if invalidImage {
-                Text("Couldn’t prepare that image. Choose another photo.")
-            }
+            PrivatePhotoSource(jpeg: $jpeg, processing: $processing, label: "Selected progress photo")
+                .disabled(model.busy)
             DatePicker("Taken at", selection: $takenAt)
             Picker("Category", selection: $category) {
                 ForEach(ProgressPhotoCategory.allCases) { item in Text(item.label).tag(item) }
@@ -297,15 +279,56 @@ private struct ProgressPhotoUpload: View {
             }
         }
         .interactiveDismissDisabled(model.busy)
+    }
+
+    private func save() async {
+        guard let jpeg else { return }
+        let draft = ProgressPhotoDraft(takenAt: takenAt.formatted(.iso8601), category: category.rawValue,
+            notes: notes, imageBase64: jpeg)
+        if await model.performPlanning({ try await $0.uploadProgressPhoto(draft) }) != nil {
+            dismiss()
+            await refresh()
+        }
+    }
+}
+
+struct PrivatePhotoSource: View {
+    @Binding var jpeg: Data?
+    @Binding var processing: Bool
+    let label: String
+    @State private var selection: PhotosPickerItem?
+    @State private var invalidImage = false
+    @State private var takingPhoto = false
+
+    var body: some View {
+        Group {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button("Take photo", systemImage: "camera") { takingPhoto = true }
+                    .disabled(processing)
+            }
+            PhotosPicker(selection: $selection, matching: .images) {
+                Label("Choose from Photos", systemImage: "photo")
+            }
+            if processing {
+                ProgressView()
+            } else if let jpeg, let image = UIImage(data: jpeg) {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(maxHeight: 200)
+                    .accessibilityLabel(label)
+            } else if invalidImage {
+                Text("Couldn’t prepare that image. Choose another photo.")
+            }
+        }
         .task(id: selection) {
             if let selection { await prepare(selection) }
         }
         .fullScreenCover(isPresented: $takingPhoto) {
-            ProgressPhotoCamera { image in
+            PrivatePhotoCamera { image in
                 if let image {
                     selection = nil
                     jpeg = Self.normalizeJPEG(image)
                     invalidImage = jpeg == nil
+                    processing = false
                 }
                 takingPhoto = false
             }
@@ -351,18 +374,9 @@ private struct ProgressPhotoUpload: View {
         return jpeg.count <= 2_500_000 ? jpeg : nil
     }
 
-    private func save() async {
-        guard let jpeg else { return }
-        let draft = ProgressPhotoDraft(takenAt: takenAt.formatted(.iso8601), category: category.rawValue,
-            notes: notes, imageBase64: jpeg)
-        if await model.performPlanning({ try await $0.uploadProgressPhoto(draft) }) != nil {
-            dismiss()
-            await refresh()
-        }
-    }
 }
 
-private struct ProgressPhotoCamera: UIViewControllerRepresentable {
+private struct PrivatePhotoCamera: UIViewControllerRepresentable {
     let finish: (UIImage?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {

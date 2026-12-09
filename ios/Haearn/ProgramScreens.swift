@@ -2,12 +2,13 @@ import SwiftUI
 
 struct ProgramLibraryScreen: View {
     @ObservedObject var model: HaearnModel
+    let openWorkout: (Int) -> Void
     @State private var programs: [TrainingProgram] = []
 
     var body: some View {
         List(programs) { program in
             NavigationLink {
-                ProgramDetailScreen(model: model, initial: program)
+                ProgramDetailScreen(model: model, initial: program, openWorkout: openWorkout)
             } label: {
                 VStack(alignment: .leading) {
                     Text(program.name)
@@ -74,9 +75,11 @@ private struct ProgramDetailScreen: View {
     @State private var confirmArchive = false
     @State private var completingCycle: TrainingProgram.Cycle?
     @State private var confirmCompletion = false
+    let openWorkout: (Int) -> Void
 
-    init(model: HaearnModel, initial: TrainingProgram) {
+    init(model: HaearnModel, initial: TrainingProgram, openWorkout: @escaping (Int) -> Void) {
         self.model = model
+        self.openWorkout = openWorkout
         _program = State(initialValue: initial)
     }
 
@@ -113,17 +116,22 @@ private struct ProgramDetailScreen: View {
             }
             if let cycles = program.cycles, !cycles.isEmpty {
                 Section("Cycles") {
+                    NavigationLink("Cycle history") {
+                        ProgramCycleHistoryScreen(model: model, programId: program.id, openWorkout: openWorkout)
+                    }
                     ForEach(cycles) { cycle in
-                        VStack(alignment: .leading) {
-                            Text("\(cycle.startsOn) – \(cycle.endsOn)")
-                            Text(cycle.status.capitalized)
-                            LabeledContent("Sessions completed", value: "\(cycle.completionRate)%")
-                            if let score = cycle.adherenceScore { LabeledContent("Adherence", value: "\(score)%") }
-                            if cycle.status == "active" {
-                                Button("Complete cycle") {
-                                    completingCycle = cycle
-                                    confirmCompletion = true
-                                }
+                        NavigationLink {
+                            ProgramCycleDetailScreen(model: model, cycleId: cycle.id, name: program.name, openWorkout: openWorkout)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text("\(ProgramDate.display(cycle.startsOn)) – \(ProgramDate.display(cycle.endsOn))")
+                                Text(cycle.status.capitalized).foregroundStyle(.secondary)
+                            }
+                        }
+                        if cycle.status == "active" {
+                            Button("Complete cycle") {
+                                completingCycle = cycle
+                                confirmCompletion = true
                             }
                         }
                     }
@@ -262,6 +270,11 @@ struct TodayTrainingScreen: View {
                     Section {
                         LabeledContent(name, value: today.date)
                             .accessibilityIdentifier("today-active-program")
+                        if let cycleId = today.cycleId {
+                            NavigationLink("Cycle history") {
+                                ProgramCycleDetailScreen(model: model, cycleId: cycleId, name: name, openWorkout: openWorkout)
+                            }
+                        }
                     }
                 }
                 if today.sessions.isEmpty {

@@ -3,6 +3,23 @@ import XCTest
 
 final class MobileAPITests: XCTestCase {
     @MainActor
+    func testNativePushLinksRequireTheCurrentAccountAndRegistration() throws {
+        let binding = UUID()
+        let fields: [String: Any] = ["notification_id": 7, "binding": binding.uuidString, "kind": "workout_analysis"]
+        let link = try XCTUnwrap(NativePushLink(userInfo: ["haearn": fields]))
+        let preference = NativePushPreference(accountId: 42, enabled: true, binding: binding)
+        XCTAssertEqual(link.id, 7)
+        XCTAssertEqual(link.kind, .workoutReview)
+        XCTAssertTrue(preference.accepts(link, accountId: 42))
+        XCTAssertFalse(preference.accepts(link, accountId: 21))
+        XCTAssertFalse(NativePushPreference(accountId: 42, enabled: false, binding: binding).accepts(link, accountId: 42))
+        XCTAssertFalse(NativePushPreference(accountId: 42, enabled: true, binding: UUID()).accepts(link, accountId: 42))
+        XCTAssertNil(NativePushLink(userInfo: ["haearn": ["notification_id": 7, "binding": binding.uuidString]]))
+        XCTAssertNil(NativePushLink(userInfo: ["haearn": fields.merging(["notification_id": -1]) { _, new in new }]))
+        XCTAssertNil(NativePushLink(userInfo: ["haearn": fields.merging(["kind": "unrecognized"]) { _, new in new }]))
+    }
+
+    @MainActor
     func testRestTimerUsesAnAbsoluteDeadline() {
         let timer = RestTimer()
         let now = Date(timeIntervalSince1970: 1000)

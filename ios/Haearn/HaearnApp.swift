@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct HaearnApp: App {
+    @UIApplicationDelegateAdaptor(NativePushDelegate.self) private var pushDelegate
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = HaearnModel()
     @State private var presentedError = ""
@@ -34,7 +35,11 @@ struct HaearnApp: App {
             }
             .tint(.orange)
             .preferredColorScheme(.dark)
-            .task { await model.restore() }
+            .task {
+                pushDelegate.attach(model)
+                await model.restore()
+                await model.syncNativePushAuthorization()
+            }
             .onOpenURL { model.handleWorkoutLink($0) }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await model.resumeWorkoutActivity() } }

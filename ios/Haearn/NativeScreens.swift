@@ -13,8 +13,14 @@ final class HaearnModel: ObservableObject {
     @Published var exercises: [CatalogItem] = []
     @Published var equipment: [CatalogItem] = []
     @Published var notificationFeed: MobileNotificationFeed?
+    @Published private(set) var nativePushSelection: MobileNotification?
+    @Published private(set) var nativePushStatus: String?
+    @Published private var nativePushPreference = NativePushPreference.load() {
+        didSet { NativePushPreference.save(nativePushPreference) }
+    }
     @Published private(set) var pendingSets: [PendingWorkoutSet] = []
     @Published private(set) var pendingFinishId: Int?
+    @Published private(set) var pendingFinishIssue: WorkoutSyncIssue?
     @Published private(set) var usingOfflineData = false
     @Published var busy = false
     @Published var error: String?
@@ -28,12 +34,23 @@ final class HaearnModel: ObservableObject {
     let workoutActivity = WorkoutLiveActivity()
     private var activityWorkoutID: Int?
     private var restDefaultSave: Task<Void, Never>?
+    private var pendingNativePushLink: NativePushLink?
+    private var nativePushDeviceToken: Data?
 
     init() {
         restTimer.onChange = { [weak self] in self?.reconcileWorkoutActivity() }
     }
 
     var activeWorkoutID: Int? { (offlineState?.index ?? workouts)?.activeId }
+
+    var signedInAccountId: Int? {
+        if case .signedIn(let profile) = screen { return profile.id }
+        return nil
+    }
+
+    var nativePushEnabled: Bool {
+        nativePushPreference?.accountId == signedInAccountId && nativePushPreference?.enabled == true
+    }
 
     func handleWorkoutLink(_ url: URL) {
         guard url == WorkoutActivityAttributes.workoutURL else { return }
@@ -147,8 +164,7 @@ final class HaearnModel: ObservableObject {
                     try await openSession(profile)
                 } else {
                     try await offlineStore.clear()
-                    restTimer.clear()
-                    screen = .signIn
+                    clearSession()
                 }
             } catch let error as URLError where error.permitsOfflineUse {
                 guard let binding = try await api.offlineBinding(),
@@ -156,6 +172,7 @@ final class HaearnModel: ObservableObject {
                 offlineState = saved
                 pendingSets = saved.pending
                 pendingFinishId = saved.pendingFinishId
+                pendingFinishIssue = saved.pendingFinishIssue
                 workouts = saved.index
                 workout = saved.activeWorkout
                 usingOfflineData = true
@@ -230,6 +247,109 @@ final class HaearnModel: ObservableObject {
         await run { await displayNotifications(try await api.markAllNotificationsRead()) }
     }
 
+    func setNativePushEnabled(_ enabled: Bool) async {
+        guard NativePushEnvironment.current != nil, let account = signedInAccountId else { return }
+        if enabled {
+            await run(waitForIdle: true) {
+                guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
+                    nativePushStatus = "Notifications are disabled in iOS Settings."
+                    return
+                }
+                nativePushPreference = .init(accountId: account, enabled: true, binding: nil)
+                await restTimer.refreshAuthorization()
+                nativePushStatus = "Registering this iPhone"
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        } else {
+            nativePushPreference = .init(accountId: account, enabled: false, binding: nil)
+            nativePushSelection = nil
+            pendingNativePushLink = nil
+            dismissNativePushAlerts()
+            UIApplication.shared.unregisterForRemoteNotifications()
+            await syncNativePushAuthorization()
+        }
+    }
+
+    func syncNativePushAuthorization() async {
+        guard NativePushEnvironment.current != nil, let account = signedInAccountId,
+              let preference = nativePushPreference, preference.accountId == account else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard preference == nativePushPreference, account == signedInAccountId else { return }
+        if preference.enabled && [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) {
+            UIApplication.shared.registerForRemoteNotifications()
+            return
+        }
+        dismissNativePushAlerts()
+        UIApplication.shared.unregisterForRemoteNotifications()
+        await run(waitForIdle: true) {
+            guard preference == nativePushPreference else { return }
+            do {
+                try await api.deleteNativePushRegistration()
+                nativePushPreference = preference.enabled ? .init(accountId: account, enabled: true, binding: nil) : nil
+                nativePushStatus = preference.enabled ? "Notifications are disabled in iOS Settings." : nil
+            } catch is URLError {
+                nativePushStatus = "Removal from Haearn will retry when online."
+            }
+        }
+    }
+
+    func registerNativePushToken(_ token: Data) async {
+        guard let environment = NativePushEnvironment.current, nativePushEnabled else { return }
+        nativePushDeviceToken = token
+        await run(waitForIdle: true) {
+            guard token == nativePushDeviceToken, nativePushEnabled, let account = signedInAccountId else { return }
+            do {
+                let hex = token.map { String(format: "%02x", $0) }.joined()
+                let binding = try await api.registerForNativePush(token: hex, environment: environment)
+                guard nativePushEnabled, signedInAccountId == account else { return }
+                nativePushPreference = .init(accountId: account, enabled: true, binding: binding)
+                nativePushStatus = nil
+            } catch is URLError {
+                nativePushStatus = "Registration will retry when online."
+            }
+        }
+    }
+
+    func nativePushRegistrationFailed() {
+        guard nativePushEnabled else { return }
+        nativePushStatus = "This iPhone could not register for push alerts."
+    }
+
+    func acceptsNativePush(_ link: NativePushLink) -> Bool {
+        guard let account = signedInAccountId else { return false }
+        return nativePushPreference?.accepts(link, accountId: account) == true
+    }
+
+    func receiveNativePush(_ link: NativePushLink) async {
+        if case .opening = screen {
+            pendingNativePushLink = link
+            return
+        }
+        guard acceptsNativePush(link) else { return }
+        if link.kind == .restTimer {
+            handleWorkoutLink(WorkoutActivityAttributes.workoutURL)
+        } else {
+            await run(waitForIdle: true) {
+                guard acceptsNativePush(link) else { return }
+                nativePushSelection = try await api.notification(link.id)
+            }
+        }
+    }
+
+    func consumeNativePushSelection() -> MobileNotification? {
+        defer { nativePushSelection = nil }
+        return nativePushSelection
+    }
+
+    private func dismissNativePushAlerts() {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let delivered = await center.deliveredNotifications()
+            let remote = delivered.filter { NativePushLink(userInfo: $0.request.content.userInfo) != nil }
+            center.removeDeliveredNotifications(withIdentifiers: remote.map { $0.request.identifier })
+        }
+    }
+
     func enableRestAlerts() async {
         await run {
             try await restTimer.enableAlerts()
@@ -300,6 +420,7 @@ final class HaearnModel: ObservableObject {
                 throw OfflineSyncError.workoutUnavailable
             }
             state.pendingFinishId = id
+            state.pendingFinishIssue = nil
             try await writeOfflineState(state)
             do {
                 try await flushPendingWorkoutChanges()
@@ -348,7 +469,7 @@ final class HaearnModel: ObservableObject {
                  loggingContext: WorkoutLoggingContext? = nil) async -> Bool {
         await run {
             if let setId {
-                try await flushPendingWorkoutChanges()
+                try await syncBeforeEditingWorkout(workoutId)
                 let detail = try await api.saveSet(workoutId, exerciseId: exerciseId, setId: setId, requestId: requestId,
                                                    input: input, loggingContext: loggingContext)
                 workout = detail
@@ -357,20 +478,22 @@ final class HaearnModel: ObservableObject {
                 guard var state = eligibleOfflineState(), state.activeWorkout?.id == workoutId,
                       state.pendingFinishId != workoutId,
                       state.pending.count < 250 else { throw OfflineSyncError.workoutUnavailable }
-                if !state.pending.contains(where: { $0.id == requestId }) {
-                    let loggingContext = state.activeWorkout?.blocks.lazy.flatMap(\.exercises)
-                        .first { $0.id == exerciseId }?.loggingContext
+                let isNew = !state.pending.contains { $0.id == requestId }
+                if isNew {
+                    guard let exercise = state.activeWorkout?.blocks.lazy.flatMap(\.exercises).first(where: { $0.id == exerciseId }),
+                          let loggingContext else { throw WorkoutSyncIssue.missingContext }
                     state.pending.append(PendingWorkoutSet(id: requestId, workoutId: workoutId, exerciseId: exerciseId,
-                                                            input: input, loggingContext: loggingContext))
+                                                           input: input, loggingContext: loggingContext, exerciseName: exercise.name))
                     try await writeOfflineState(state)
                 }
                 do {
                     try await flushPendingWorkoutChanges()
                 } catch let error as URLError where error.permitsOfflineUse {
                     usingOfflineData = true
-                } catch let error as APIError where error.isRejectedMutation && pendingSets.first?.id == requestId {
+                }
+                if isNew, let issue = pendingSets.first(where: { $0.id == requestId })?.syncIssue {
                     try await discardQueuedSet(requestId)
-                    throw error
+                    throw issue
                 }
                 if workout?.id == workoutId, workout?.finishedAt == nil {
                     restTimer.start(seconds: defaultRestSeconds)
@@ -381,7 +504,7 @@ final class HaearnModel: ObservableObject {
 
     func removeExercise(workoutId: Int, entryId: Int) async {
         await run {
-            try await flushPendingWorkoutChanges()
+            try await syncBeforeEditingWorkout(workoutId)
             let updated = try await api.removeExercise(workoutId: workoutId, entryId: entryId)
             workout = updated
             try await persistVerified { updateCachedWorkout(&$0, detail: updated) }
@@ -390,7 +513,7 @@ final class HaearnModel: ObservableObject {
 
     func generateWarmups(workoutId: Int, exercise: WorkoutDetail.Exercise, weight: Double, requestId: UUID) async -> Bool {
         await run {
-            try await flushPendingWorkoutChanges()
+            try await syncBeforeEditingWorkout(workoutId)
             let updated = try await api.generateWarmups(workoutId: workoutId, entryId: exercise.id,
                 weight: weight, requestId: requestId, loggingContext: exercise.loggingContext)
             workout = updated
@@ -400,7 +523,7 @@ final class HaearnModel: ObservableObject {
 
     func duplicateSet(workoutId: Int, exerciseId: Int, setId: Int, requestId: UUID) async -> Bool {
         await run {
-            try await flushPendingWorkoutChanges()
+            try await syncBeforeEditingWorkout(workoutId)
             let detail = try await api.duplicateSet(workoutId, exerciseId: exerciseId, setId: setId, requestId: requestId)
             workout = detail
             try await persistVerified { updateCachedWorkout(&$0, detail: detail) }
@@ -410,19 +533,19 @@ final class HaearnModel: ObservableObject {
 
     func deleteSet(workoutId: Int, exerciseId: Int, setId: Int) async -> Bool {
         await run(waitForIdle: true) {
-            try await flushPendingWorkoutChanges()
+            try await syncBeforeEditingWorkout(workoutId)
             let detail = try await api.deleteSet(workoutId, exerciseId: exerciseId, setId: setId)
             workout = detail
             try await persistVerified { updateCachedWorkout(&$0, detail: detail) }
         }
     }
 
-    func syncOnResume() async {
+    func syncPendingWorkouts(retryConflicts: Bool = false) async {
         defer { reconcileWorkoutActivity() }
         guard !pendingSets.isEmpty || pendingFinishId != nil else { return }
         await run {
             do {
-                try await flushPendingWorkoutChanges()
+                try await flushPendingWorkoutChanges(retryConflicts: retryConflicts)
             } catch let error as URLError where error.permitsOfflineUse {
                 usingOfflineData = true
             }
@@ -430,7 +553,7 @@ final class HaearnModel: ObservableObject {
     }
 
     func resumeWorkoutActivity() async {
-        await syncOnResume()
+        await syncPendingWorkouts()
         await refreshRestDefault()
         if let id = activityWorkoutID {
             if workout?.id == id {
@@ -440,6 +563,7 @@ final class HaearnModel: ObservableObject {
             }
         }
         await loadNotifications(quietly: true)
+        await syncNativePushAuthorization()
     }
 
     func requestDiscard(_ id: UUID) async {
@@ -450,6 +574,7 @@ final class HaearnModel: ObservableObject {
         await run {
             guard var state = offlineState else { return }
             state.pendingFinishId = nil
+            state.pendingFinishIssue = nil
             try await writeOfflineState(state)
         }
     }
@@ -478,6 +603,10 @@ final class HaearnModel: ObservableObject {
         restTimer.accountAllowsAlerts = profile.restAlerts == true
         await restTimer.refreshAuthorization()
         screen = .signedIn(profile)
+        if let pendingNativePushLink {
+            self.pendingNativePushLink = nil
+            Task { await receiveNativePush(pendingNativePushLink) }
+        }
     }
 
     private func clearSession() {
@@ -485,9 +614,17 @@ final class HaearnModel: ObservableObject {
         offlineState = nil
         pendingSets = []
         pendingFinishId = nil
+        pendingFinishIssue = nil
         restTimer.clear()
         restTimer.accountAllowsAlerts = false
         notificationFeed = nil
+        nativePushPreference = nil
+        nativePushDeviceToken = nil
+        nativePushSelection = nil
+        nativePushStatus = nil
+        pendingNativePushLink = nil
+        if NativePushEnvironment.current != nil { UIApplication.shared.unregisterForRemoteNotifications() }
+        dismissNativePushAlerts()
         Task { try? await UNUserNotificationCenter.current().setBadgeCount(0) }
         workout = nil
         workouts = nil
@@ -508,6 +645,7 @@ final class HaearnModel: ObservableObject {
         offlineState = state
         pendingSets = state.pending
         pendingFinishId = state.pendingFinishId
+        pendingFinishIssue = state.pendingFinishIssue
     }
 
     private func persistVerified(_ update: (inout OfflineWorkoutState) -> Void) async throws {
@@ -533,24 +671,63 @@ final class HaearnModel: ObservableObject {
         state.index = WorkoutIndex(activeId: activeId, workouts: Array(history.sorted { $0.startedAt > $1.startedAt }.prefix(50)))
     }
 
-    private func flushPendingWorkoutChanges() async throws {
-        while let set = pendingSets.first {
-            let detail = try await api.saveSet(set.workoutId, exerciseId: set.exerciseId, setId: nil,
-                                               requestId: set.id, input: set.input, loggingContext: set.loggingContext)
-            try await persistVerified {
-                updateCachedWorkout(&$0, detail: detail)
-                $0.pending.removeAll { $0.id == set.id }
-            }
-            if workout?.id == set.workoutId { workout = detail }
+    private func syncBeforeEditingWorkout(_ id: Int) async throws {
+        try await flushPendingWorkoutChanges()
+        guard !pendingSets.contains(where: { $0.workoutId == id }), pendingFinishId != id else {
+            throw OfflineSyncError.pendingChanges
         }
-        if let id = pendingFinishId {
+    }
+
+    private func recordSyncIssue(_ issue: WorkoutSyncIssue, forSet id: UUID) async throws {
+        guard var state = offlineState, let index = state.pending.firstIndex(where: { $0.id == id }),
+              state.pending[index].syncIssue != issue else { return }
+        state.pending[index].syncIssue = issue
+        try await writeOfflineState(state)
+    }
+
+    private func flushPendingWorkoutChanges(retryConflicts: Bool = false) async throws {
+        var blockedWorkouts: Set<Int> = []
+        for set in pendingSets {
+            guard !blockedWorkouts.contains(set.workoutId) else { continue }
+            if set.syncIssue != nil && !retryConflicts {
+                blockedWorkouts.insert(set.workoutId)
+                continue
+            }
+            guard let loggingContext = set.loggingContext else {
+                try await recordSyncIssue(.missingContext, forSet: set.id)
+                blockedWorkouts.insert(set.workoutId)
+                continue
+            }
+            do {
+                let detail = try await api.saveSet(set.workoutId, exerciseId: set.exerciseId, setId: nil,
+                                                   requestId: set.id, input: set.input, loggingContext: loggingContext)
+                try await persistVerified {
+                    updateCachedWorkout(&$0, detail: detail)
+                    $0.pending.removeAll { $0.id == set.id }
+                }
+                if workout?.id == set.workoutId { workout = detail }
+            } catch let error as APIError {
+                guard let issue = WorkoutSyncIssue(error) else { throw error }
+                try await recordSyncIssue(issue, forSet: set.id)
+                blockedWorkouts.insert(set.workoutId)
+            }
+        }
+
+        guard let id = pendingFinishId, !blockedWorkouts.contains(id),
+              pendingFinishIssue == nil || retryConflicts else { return }
+        do {
             let detail = try await api.finish(id)
             try await persistVerified {
                 updateCachedWorkout(&$0, detail: detail)
                 $0.pendingFinishId = nil
+                $0.pendingFinishIssue = nil
             }
             workouts = offlineState?.index
             if workout?.id == id { workout = detail }
+        } catch let error as APIError {
+            guard let issue = WorkoutSyncIssue(error), var state = offlineState else { throw error }
+            state.pendingFinishIssue = issue
+            try await writeOfflineState(state)
         }
     }
 
@@ -715,7 +892,12 @@ struct SignedInScreen: View {
                     LabeledContent("Weight unit", value: profile.preferredUnit)
                     NavigationLink("Preferences") { AccountPreferencesScreen(model: model) }
                     NavigationLink("Account security") { AccountSecurityScreen(model: model) }
-                    NavigationLink("Training library") { LibraryScreen(model: model) }
+                    NavigationLink("Training library") {
+                        LibraryScreen(model: model) { id in
+                            workoutPath = [id]
+                            tab = .workouts
+                        }
+                    }
                     NavigationLink("Export data") { DataExportScreen(model: model) }
                     if profile.admin == true && !model.usingOfflineData {
                         NavigationLink("Administration") { AdministrationScreen(model: model, adminID: profile.id) }
@@ -723,6 +905,15 @@ struct SignedInScreen: View {
                     if profile.restAlerts == true {
                         Button("Enable rest alerts") { Task { await model.enableRestAlerts() } }
                             .disabled(model.busy)
+                    }
+                    if NativePushEnvironment.current != nil {
+                        Button(model.nativePushEnabled ? "Disable push on this iPhone" : "Enable push on this iPhone") {
+                            Task { await model.setNativePushEnabled(!model.nativePushEnabled) }
+                        }
+                        .disabled(model.busy)
+                        if let status = model.nativePushStatus {
+                            Text(status).font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                     Button("Sign out", role: .destructive) { Task { await model.signOut() } }
                         .disabled(model.busy)
@@ -735,6 +926,9 @@ struct SignedInScreen: View {
             if pending { openLinkedWorkout() }
         }
         .onChange(of: model.activeWorkoutID) { _, _ in openLinkedWorkout() }
+        .onChange(of: model.nativePushSelection?.id, initial: true) { _, id in
+            if id != nil { tab = .alerts }
+        }
         .onChange(of: model.busy) { _, busy in
             if !busy { openLinkedWorkout() }
         }
@@ -784,6 +978,11 @@ struct WorkoutListScreen: View {
                             Task { choosingGym = await model.loadGyms() }
                         }
                         .disabled(model.workouts == nil || model.busy)
+                    }
+                }
+                if !model.pendingSets.isEmpty || model.pendingFinishId != nil {
+                    Section("Workout sync") {
+                        NavigationLink("Review pending changes") { PendingWorkoutChangesScreen(model: model) }
                     }
                 }
                 Section("Recent workouts") {
@@ -844,6 +1043,78 @@ struct WorkoutListScreen: View {
 
     private func showWorkout(_ id: Int) {
         path = [id]
+    }
+}
+
+private struct PendingWorkoutChangesScreen: View {
+    @ObservedObject var model: HaearnModel
+    @State private var removal: Removal?
+
+    private enum Removal {
+        case set(UUID), finish
+    }
+
+    var body: some View {
+        List {
+            if !model.pendingSets.isEmpty {
+                Section {
+                    ForEach(model.pendingSets) { set in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(set.exerciseName ?? "Exercise").font(.headline)
+                            Text("Workout #\(set.workoutId)").font(.caption).foregroundStyle(.secondary)
+                            if !set.summary.isEmpty { Text(set.summary) }
+                            if let issue = set.syncIssue {
+                                Label(issue.localizedDescription, systemImage: "exclamationmark.circle")
+                                    .font(.subheadline).foregroundStyle(.orange)
+                            }
+                            Button("Discard set", role: .destructive) { removal = .set(set.id) }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                } header: {
+                    Text("Pending sets")
+                } footer: {
+                    if model.pendingSets.contains(where: { $0.syncIssue != nil }) {
+                        Text("Later sets in the same workout wait until you resolve the first issue.")
+                    }
+                }
+            }
+            if let id = model.pendingFinishId {
+                Section("Workout completion") {
+                    Text("Finish workout #\(id)")
+                    if let issue = model.pendingFinishIssue {
+                        Label(issue.localizedDescription, systemImage: "exclamationmark.circle")
+                            .font(.subheadline).foregroundStyle(.orange)
+                    }
+                    Button("Cancel queued finish", role: .destructive) { removal = .finish }
+                }
+            }
+            if model.pendingSets.isEmpty && model.pendingFinishId == nil {
+                ContentUnavailableView("No pending workout changes", systemImage: "checkmark.circle")
+            } else {
+                Section {
+                    Button("Sync now", systemImage: "arrow.clockwise") {
+                        Task { await model.syncPendingWorkouts(retryConflicts: true) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Pending workout changes")
+        .navigationBarTitleDisplayMode(.inline)
+        .disabled(model.busy)
+        .alert("Discard pending change?", isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), presenting: removal) { action in
+            Button("Keep queued", role: .cancel) {}
+            Button("Discard", role: .destructive) {
+                Task {
+                    switch action {
+                    case .set(let id): await model.requestDiscard(id)
+                    case .finish: await model.cancelQueuedFinish()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1171,7 +1442,7 @@ struct WorkoutScreen: View {
             Section {
                 ForEach(block.exercises) { exercise in
                     NavigationLink {
-                        WorkoutExerciseScreen(model: model, workoutId: id, exerciseId: exercise.id)
+                        WorkoutExerciseScreen(model: model, workoutId: id, exerciseId: exercise.id, openWorkout: openWorkout)
                     } label: {
                         exerciseSummary(exercise)
                     }
@@ -1226,7 +1497,7 @@ struct WorkoutScreen: View {
                     Button("Cancel queued finish", role: .destructive) { confirmingFinishCancellation = true }
                 }
                 if !pending.isEmpty || finishing {
-                    Button("Sync now") { Task { await model.syncOnResume() } }
+                    NavigationLink("Review pending changes") { PendingWorkoutChangesScreen(model: model) }
                 }
             }
         }
@@ -1256,7 +1527,7 @@ struct WorkoutScreen: View {
             }
             ForEach(Array(pending.enumerated()), id: \.element.id) { index, entry in
                 recapRow("Set \(exercise.sets.count + index + 1)",
-                         value: entry.input.summary(unit: exercise.unit), qualifier: "Pending")
+                         value: entry.summary, qualifier: entry.syncIssue == nil ? "Pending" : "Needs review")
             }
         }
         .padding(.vertical, 7)
@@ -1428,6 +1699,13 @@ struct ExercisePicker: View {
                             Text("None").tag(Int?.none)
                             ForEach(model.equipment) { machine in
                                 Text(machine.name).tag(Optional(machine.id))
+                            }
+                        }
+                        if let machine = model.equipment.first(where: { $0.id == machineId }) {
+                            NavigationLink {
+                                EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: false)
+                            } label: {
+                                Label("Equipment photos", systemImage: "photo.on.rectangle")
                             }
                         }
                         Button("Add to workout") {

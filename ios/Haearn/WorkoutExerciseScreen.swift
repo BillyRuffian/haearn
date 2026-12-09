@@ -23,6 +23,7 @@ struct WorkoutExerciseScreen: View {
     @ObservedObject var model: HaearnModel
     let workoutId: Int
     let exerciseId: Int
+    let openWorkout: (Int) -> Void
 
     @State private var context: ExerciseSessionContext?
     @State private var selection: SetSelection?
@@ -59,6 +60,15 @@ struct WorkoutExerciseScreen: View {
                     sets(exercise, logging: logging)
                     setup(exercise)
                     history(exercise)
+                    if let context = exercise.loggingContext, !model.usingOfflineData {
+                        NavigationLink {
+                            ExerciseHistoryScreen(model: model, exerciseId: context.exerciseId, exerciseName: exercise.name,
+                                                  initialEquipment: context.machineId.map(String.init) ?? "none",
+                                                  openWorkout: openWorkout)
+                        } label: {
+                            Label("Full exercise history", systemImage: "chart.xyaxis.line")
+                        }
+                    }
                 }
                 .onChange(of: exercise.sets.map(\.id)) { previous, current in
                     if let added = current.last(where: { !previous.contains($0) }) {
@@ -140,6 +150,13 @@ struct WorkoutExerciseScreen: View {
     private func setup(_ exercise: WorkoutDetail.Exercise) -> some View {
         Section("Equipment and setup") {
             LabeledContent("Equipment", value: exercise.machine ?? "None")
+            if let machineId = exercise.loggingContext?.machineId, let name = exercise.machine, !model.usingOfflineData {
+                NavigationLink {
+                    EquipmentPhotosScreen(model: model, machineId: machineId, machineName: name, canEdit: false)
+                } label: {
+                    Label("Equipment photos", systemImage: "photo.on.rectangle")
+                }
+            }
             if let equipment = exercise.equipmentSetup { Text(equipment).foregroundStyle(.secondary) }
             if let ratio = exercise.loggingContext?.weightRatio, ratio != 1 {
                 LabeledContent("Load ratio", value: ratio.formatted())
@@ -184,8 +201,9 @@ struct WorkoutExerciseScreen: View {
             .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.8), value: exercise.sets.map(\.id))
             ForEach(pending) { set in
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("Pending set", systemImage: "clock.arrow.circlepath")
-                    let label = set.input.summary(unit: exercise.unit)
+                    Label(set.syncIssue == nil ? "Pending set" : "Set needs review",
+                          systemImage: set.syncIssue == nil ? "clock.arrow.circlepath" : "exclamationmark.circle")
+                    let label = set.summary
                     if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
                 }
                 .swipeActions {
@@ -257,7 +275,7 @@ struct WorkoutExerciseScreen: View {
     }
 }
 
-private struct SetRow: View {
+struct SetRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let set: WorkoutDetail.LoggedSet
     let number: Int

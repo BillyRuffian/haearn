@@ -40,6 +40,7 @@ class Notification < ApplicationRecord
   validates :workout_analysis, presence: true, if: -> { kind == 'workout_analysis' }
 
   after_create_commit :enqueue_analysis_push, if: -> { kind == 'workout_analysis' && push_processed_at.nil? }
+  after_create_commit :enqueue_mobile_push, if: -> { mobile_push_processed_at.nil? }
 
   validates :kind, presence: true, inclusion: { in: KINDS }
   validates :severity, presence: true, inclusion: { in: SEVERITIES }
@@ -76,5 +77,11 @@ class Notification < ApplicationRecord
     DeliverAnalysisNotificationJob.perform_later(id)
   rescue StandardError => error
     Rails.logger.warn("AI notification enqueue failed notification_id=#{id} error_class=#{error.class.name}")
+  end
+
+  def enqueue_mobile_push
+    DeliverMobileNotificationJob.perform_later(id)
+  rescue StandardError => error
+    Rails.logger.warn("Native notification enqueue failed notification_id=#{id} error_class=#{error.class.name}")
   end
 end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_09_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_140000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -199,6 +199,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_090000) do
     t.index ["refresh_digest"], name: "index_mobile_credentials_on_refresh_digest", unique: true
   end
 
+  create_table "mobile_push_registrations", force: :cascade do |t|
+    t.integer "mobile_session_id", null: false
+    t.string "environment", null: false
+    t.string "token_digest", null: false
+    t.text "encrypted_token", null: false
+    t.string "binding", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["binding"], name: "index_mobile_push_registrations_on_binding", unique: true
+    t.index ["environment", "token_digest"], name: "idx_on_environment_token_digest_fd75d2b693", unique: true
+    t.index ["mobile_session_id"], name: "index_mobile_push_registrations_on_mobile_session_id", unique: true
+  end
+
   create_table "mobile_sessions", force: :cascade do |t|
     t.integer "user_id", null: false
     t.datetime "expires_at", null: false
@@ -235,6 +248,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_090000) do
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
     t.integer "workout_analysis_id"
+    t.datetime "mobile_push_processed_at"
+    t.index ["kind", "mobile_push_processed_at", "created_at"], name: "index_notifications_on_native_push_queue"
     t.index ["kind", "push_processed_at"], name: "index_notifications_on_kind_and_push_processed_at"
     t.index ["user_id", "created_at"], name: "index_notifications_on_user_id_and_created_at"
     t.index ["user_id", "dedupe_key"], name: "index_notifications_on_user_id_and_dedupe_key", unique: true
@@ -251,6 +266,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_090000) do
     t.integer "training_program_id", null: false
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
+    t.json "closed_schedule"
     t.index ["training_program_id", "status"], name: "index_program_cycles_on_training_program_id_and_status"
     t.index ["training_program_id"], name: "index_program_cycles_on_training_program_id"
     t.index ["user_id"], name: "index_program_cycles_on_one_active_user", unique: true, where: "status = 'active'"
@@ -541,6 +557,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_090000) do
   add_foreign_key "machines", "gyms"
   add_foreign_key "mobile_account_challenges", "users", on_delete: :cascade
   add_foreign_key "mobile_credentials", "mobile_sessions"
+  add_foreign_key "mobile_push_registrations", "mobile_sessions"
   add_foreign_key "mobile_sessions", "users"
   add_foreign_key "mobile_sign_in_challenges", "users"
   add_foreign_key "notifications", "users"

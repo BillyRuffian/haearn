@@ -96,6 +96,56 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/NotificationFeed" }
         "401": { $ref: "#/components/responses/Error" }
+  /notifications/installation:
+    put:
+      operationId: registerMobilePushInstallation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registration]
+              properties:
+                registration:
+                  type: object
+                  required: [device_token, environment]
+                  properties:
+                    device_token: {type: string, pattern: '^(?:[0-9a-f]{2}){16,256}$'}
+                    environment: {enum: [development, production]}
+      responses:
+        "200":
+          description: Opaque binding for alerts sent to this installation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [binding]
+                properties:
+                  binding: {type: string, format: uuid}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: removeMobilePushInstallation
+      responses:
+        "204": {description: Push disabled for the authenticated installation}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /notifications/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: getMobileNotification
+      responses:
+        "200":
+          description: Read-only lookup for an alert belonging to this account
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MobileNotificationDetail"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /notifications/mark_all_read:
     patch:
       operationId: markMobileNotificationsRead
@@ -858,6 +908,37 @@ paths:
             "application/json":
               schema: {"$ref":"#/components/schemas/TrainingProgramDetail"}
         default: {"$ref":"#/components/responses/Error"}
+  /program-cycles:
+    get:
+      operationId: listProgramCycleHistory
+      parameters:
+        - {name: program_id, in: query, schema: {type: integer}}
+        - {name: before_id, in: query, schema: {type: integer}}
+      responses:
+        "200":
+          description: Account-owned cycles including archived programs, ordered newest first
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgramCycleHistoryPage"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /program-cycles/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: getProgramCycleHistory
+      parameters:
+        - {name: week, in: query, schema: {type: integer, minimum: 1, maximum: 52}}
+      responses:
+        "200":
+          description: Overall progress with a selected week of schedule and recorded sessions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgramCycleHistoryDetail"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   "/today":
     get:
       operationId: "getTodaysTraining"
@@ -1595,6 +1676,70 @@ paths:
         "400": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
         "422": {"$ref": "#/components/responses/Error"}
+  /library/equipment/{machine_id}/photos:
+    parameters:
+      - {name: machine_id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: listMobileEquipmentPhotos
+      parameters:
+        - {name: before_id, in: query, schema: {type: integer}}
+      responses:
+        "200":
+          description: Newest equipment photos first, with a cursor for older photos
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EquipmentPhotoPage"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: uploadMobileEquipmentPhoto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [equipment_photo]
+              properties:
+                equipment_photo: {$ref: "#/components/schemas/ProgressPhotoImage"}
+      responses:
+        "201":
+          description: Saved equipment photo. Repeating the same normalized image returns the existing photo.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EquipmentPhoto"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /library/equipment/{machine_id}/photos/{id}/image:
+    parameters:
+      - {name: machine_id, in: path, required: true, schema: {type: integer}}
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: showMobileEquipmentPhotoImage
+      responses:
+        "200":
+          description: Private JPEG without embedded metadata
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgressPhotoImage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /library/equipment/{machine_id}/photos/{id}:
+    parameters:
+      - {name: machine_id, in: path, required: true, schema: {type: integer}}
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    delete:
+      operationId: deleteMobileEquipmentPhoto
+      responses:
+        "204":
+          description: Photo removed
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /library/exercises:
     get:
       operationId: listMobileLibraryExercises
@@ -1625,6 +1770,29 @@ paths:
         "401": {"$ref": "#/components/responses/Error"}
         "400": {"$ref": "#/components/responses/Error"}
         "422": {"$ref": "#/components/responses/Error"}
+  /library/exercises/{id}/history:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: showMobileExerciseHistory
+      parameters:
+        - name: equipment
+          in: query
+          description: All equipment, no equipment, or an exact machine owned by the signed-in user.
+          schema: {type: string, pattern: '^(all|none|[1-9][0-9]{0,18})$', default: all}
+        - name: before_id
+          in: query
+          description: Last history entry from the previous page, scoped to the same exercise and equipment.
+          schema: {type: integer}
+      responses:
+        "200":
+          description: Exercise history in descending workout date order. Summary and up to 90 recent trend points accompany the first page.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MobileExerciseHistory"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /library/exercises/{id}:
     parameters:
       - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
@@ -1788,6 +1956,92 @@ components:
         form_cues: {"type": ["string", "null"]}
         strength_lift_key: {"type": ["string", "null"]}
         owned: {"type": "boolean"}
+    EquipmentPhoto:
+      type: object
+      required: [id, created_at]
+      properties:
+        id: {type: integer}
+        created_at: {type: string, format: date-time}
+    EquipmentPhotoPage:
+      type: object
+      required: [photos, next_before_id]
+      properties:
+        photos:
+          type: array
+          maxItems: 25
+          items: {$ref: "#/components/schemas/EquipmentPhoto"}
+        next_before_id: {type: [integer, 'null']}
+    MobileExerciseHistory:
+      type: object
+      required: [exercise, equipment, unit, summary, sessions, next_before_id]
+      properties:
+        exercise: {$ref: "#/components/schemas/MobileLibraryExercise"}
+        equipment: {type: string}
+        unit: {type: string}
+        next_before_id: {type: [integer, 'null']}
+        summary:
+          oneOf:
+            - {$ref: "#/components/schemas/MobileExerciseHistorySummary"}
+            - {type: 'null'}
+        sessions:
+          type: array
+          maxItems: 25
+          items: {$ref: "#/components/schemas/MobileExerciseHistorySession"}
+    MobileExerciseHistorySummary:
+      type: object
+      required: [session_count, working_sets, total_volume, equipment_options, records, trend]
+      properties:
+        session_count: {type: integer}
+        working_sets: {type: integer}
+        total_volume: {type: number}
+        equipment_options:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string}
+              name: {type: string}
+        records:
+          type: array
+          items:
+            type: object
+            required: [id, value]
+            properties:
+              id: {type: string}
+              value: {type: number}
+              date: {type: string, format: date}
+              reps: {type: [integer, 'null']}
+              weight: {type: [number, 'null']}
+              bodyweight: {type: number}
+        trend:
+          type: array
+          maxItems: 90
+          items:
+            type: object
+            required: [id, started_at, weight, volume, estimated_one_rep_max]
+            properties:
+              id: {type: integer}
+              started_at: {type: string, format: date-time}
+              weight: {type: number}
+              volume: {type: number}
+              estimated_one_rep_max: {type: [number, 'null']}
+    MobileExerciseHistorySession:
+      type: object
+      required: [id, workout_id, started_at, finished, gym, machine, unit, volume, notes, sets]
+      properties:
+        id: {type: integer}
+        workout_id: {type: integer}
+        started_at: {type: string, format: date-time}
+        finished: {type: boolean}
+        gym: {type: [string, 'null']}
+        machine: {type: [string, 'null']}
+        unit: {type: string}
+        volume: {type: number}
+        notes: {type: [string, 'null']}
+        sets:
+          type: array
+          items: {$ref: "#/components/schemas/LoggedSet"}
     MobileCoachingReview:
       type: object
       required: ["id", "status", "created_at", "observations", "recommendations", "exercises"]
@@ -2198,6 +2452,88 @@ components:
           type: ["string","null"]
         skip_notes:
           type: ["string","null"]
+    ProgramCycleOverview:
+      type: object
+      required: [id, program_id, program_name, program_archived, status, starts_on, ends_on, ended_on]
+      properties:
+        id: {type: integer}
+        program_id: {type: integer}
+        program_name: {type: string}
+        program_archived: {type: boolean}
+        status: {enum: [active, completed, cancelled]}
+        starts_on: {type: string, format: date}
+        ends_on: {type: [string, 'null'], format: date}
+        ended_on: {type: [string, 'null'], format: date}
+    ProgramCycleHistoryPage:
+      type: object
+      required: [cycles, next_before_id]
+      properties:
+        cycles: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/ProgramCycleOverview"}}
+        next_before_id: {type: [integer, 'null']}
+    ProgramCycleHistoryDetail:
+      type: object
+      required: [cycle, weeks, selected_week, unit, summary, sessions]
+      properties:
+        cycle: {$ref: "#/components/schemas/ProgramCycleOverview"}
+        weeks: {type: array, items: {type: integer}}
+        selected_week: {type: integer}
+        unit: {enum: [kg, lbs]}
+        summary:
+          type: object
+          required: [scheduled_count, due_count, completion_rate, adherence_score, completed_count, skipped_count, in_progress_count]
+          properties:
+            scheduled_count: {type: [integer, 'null']}
+            due_count: {type: [integer, 'null']}
+            completion_rate: {type: [integer, 'null'], minimum: 0, maximum: 100}
+            adherence_score: {type: [integer, 'null'], minimum: 0, maximum: 100}
+            completed_count: {type: integer}
+            skipped_count: {type: integer}
+            in_progress_count: {type: integer}
+        sessions:
+          type: array
+          items:
+            type: object
+            required: [id, scheduled_on, name, template_name, status, execution]
+            properties:
+              id: {type: integer}
+              scheduled_on: {type: string, format: date}
+              name: {type: string}
+              template_name: {type: string}
+              status: {enum: [planned, scheduled, in_progress, completed, skipped, unlogged, not_reached]}
+              execution:
+                oneOf:
+                  - {$ref: "#/components/schemas/ProgramCycleSessionHistory"}
+                  - {type: 'null'}
+    ProgramCycleSessionHistory:
+      type: object
+      required: [workout_id, adherence_score, prescribed_sets, actual_sets, prescribed_volume, actual_volume, volume_percent, intensity_percent, skip_reason, skip_notes, adjustment_reason, adjustment_notes, exercises]
+      properties:
+        workout_id: {type: [integer, 'null']}
+        adherence_score: {type: [integer, 'null']}
+        prescribed_sets: {type: integer}
+        actual_sets: {type: integer}
+        prescribed_volume: {type: number}
+        actual_volume: {type: number}
+        volume_percent: {type: integer}
+        intensity_percent: {type: integer}
+        skip_reason: {type: [string, 'null']}
+        skip_notes: {type: [string, 'null']}
+        adjustment_reason: {type: [string, 'null']}
+        adjustment_notes: {type: [string, 'null']}
+        exercises:
+          type: array
+          items:
+            type: object
+            required: [id, name, machine, target_sets, actual_sets, target_reps, target_weight, notes]
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              machine: {type: [string, 'null']}
+              target_sets: {type: integer}
+              actual_sets: {type: integer}
+              target_reps: {type: [integer, 'null']}
+              target_weight: {type: number}
+              notes: {type: [string, 'null']}
     TodaysTraining:
       type: "object"
       required: ["date","program_name","sessions"]
@@ -2205,6 +2541,7 @@ components:
         date: {"type":"string","format":"date"}
         program_name:
           type: ["string","null"]
+        cycle_id: {type: integer}
         sessions:
           type: "array"
           items:
@@ -2267,6 +2604,18 @@ components:
               created_at: { type: string, format: date-time }
               workout_id: { type: [integer, 'null'] }
               analysis_id: { type: [integer, 'null'] }
+    MobileNotificationDetail:
+      type: object
+      required: [id, title, message, kind, read, created_at]
+      properties:
+        id: {type: integer}
+        title: {type: string}
+        message: {type: string}
+        kind: {type: string}
+        read: {type: boolean}
+        created_at: {type: string, format: date-time}
+        workout_id: {type: [integer, 'null']}
+        analysis_id: {type: [integer, 'null']}
     WorkoutSummary:
       type: object
       required: [id, gym, started_at, finished_at]

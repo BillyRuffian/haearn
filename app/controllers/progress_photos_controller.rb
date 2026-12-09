@@ -36,11 +36,11 @@ class ProgressPhotosController < ApplicationController
 
   def image
     response.headers['Cache-Control'] = 'no-store'
-    bytes = ProgressPhotoImage.for_display(@progress_photo, thumbnail: params[:size] == 'thumbnail')
+    bytes = PrivatePhotoImage.for_display(@progress_photo.photo, thumbnail: params[:size] == 'thumbnail')
     return head :not_found unless bytes
 
     send_data bytes, type: 'image/jpeg', disposition: 'inline'
-  rescue ProgressPhotoImage::InvalidImage, ActiveStorage::FileNotFoundError
+  rescue PrivatePhotoImage::InvalidImage, ActiveStorage::FileNotFoundError
     head :not_found
   end
 

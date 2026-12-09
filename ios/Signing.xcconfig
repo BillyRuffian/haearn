@@ -1,1 +1,3 @@
+HAEARN_DEVICE_ENTITLEMENTS = Haearn/Haearn.entitlements
+HAEARN_APNS_ENVIRONMENT =
 #include? "Signing.local.xcconfig"
