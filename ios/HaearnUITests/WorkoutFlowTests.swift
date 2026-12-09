@@ -88,6 +88,9 @@ final class WorkoutFlowTests: XCTestCase {
     func testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection() async throws {
         let scenario = try XCTUnwrap(ProcessInfo.processInfo.environment["HAEARN_LIVE_COACHING"])
         let fixture = try JSONDecoder().decode(LiveCoachingFixture.self, from: Data(scenario.utf8))
+        let prepare = try coachingRequest("prepare_coaching", fixture: fixture)
+        let (_, response) = try await URLSession.shared.data(for: prepare)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
         let app = launch()
         submitPassword(app, email: "coaching@example.com")
         verify(app, code: "31415926")
@@ -127,14 +130,19 @@ final class WorkoutFlowTests: XCTestCase {
         }
     }
 
-    @MainActor
-    private func publishCoaching(_ fixture: LiveCoachingFixture) async throws -> Int {
-        struct Published: Decodable { let id: Int }
+    private func coachingRequest(_ action: String, fixture: LiveCoachingFixture) throws -> URLRequest {
         let port = try XCTUnwrap(ProcessInfo.processInfo.environment["HAEARN_FIXTURE_PORT"])
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/__haearn_fixture__/publish_coaching"))
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/__haearn_fixture__/\(action)"))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(fixture.secret)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    @MainActor
+    private func publishCoaching(_ fixture: LiveCoachingFixture) async throws -> Int {
+        struct Published: Decodable { let id: Int }
+        let request = try coachingRequest("publish_coaching", fixture: fixture)
         for _ in 0..<40 {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode
@@ -181,7 +189,12 @@ final class WorkoutFlowTests: XCTestCase {
         older.tap()
         XCTAssertTrue(recent.waitForExistence(timeout: 8))
         recent.tap()
-        app.buttons["Save replacement"].tap()
+        let save = replacement.buttons["Save replacement"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true AND hittable == true"),
+                                              object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        save.tap()
+        XCTAssertTrue(replacement.waitForNonExistence(timeout: 8))
 
         let rowActions = app.buttons["Actions for ZZZ Editing Row"]
         XCTAssertTrue(rowActions.waitForExistence(timeout: 8))
@@ -790,7 +803,11 @@ final class WorkoutFlowTests: XCTestCase {
         let result = app.buttons["Bench Press"]
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         result.tap()
-        app.buttons["Add to workout"].tap()
+        let add = app.navigationBars["Choose exercise"].buttons["Add to workout"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true AND hittable == true"),
+                                              object: add)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        add.tap()
 
         let added = app.buttons.matching(identifier: "workout-exercise").element(boundBy: 1)
         XCTAssertTrue(added.waitForExistence(timeout: 8))

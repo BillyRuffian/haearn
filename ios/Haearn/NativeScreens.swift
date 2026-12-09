@@ -1805,26 +1805,65 @@ struct ExercisePicker: View {
     let purpose: Purpose
     @State private var search = ""
     @State private var exercise: CatalogItem?
+    @State private var selectedEquipment: WorkoutEquipment?
+    @State private var equipment: [WorkoutEquipment]?
+    @State private var lookedUpEquipment = false
+    @State private var saving = false
 
     var body: some View {
         NavigationStack {
             Group {
                 if let exercise {
                     Form {
-                        WorkoutEquipmentOptions(model: model, workoutId: workoutId, purpose: purpose, exercise: exercise) { machineId in
-                            await submit(exercise, machineId: machineId)
-                        }
+                        WorkoutEquipmentOptions(model: model, purpose: purpose, exercise: exercise,
+                                                equipment: equipment, loading: !lookedUpEquipment,
+                                                selected: $selectedEquipment) { await loadEquipment(for: exercise) }
                         Section {
-                            Button("Choose another exercise", systemImage: "arrow.left") { self.exercise = nil }
+                            Button("Choose another exercise", systemImage: "arrow.left") {
+                                self.exercise = nil
+                                selectedEquipment = nil
+                                equipment = nil
+                                lookedUpEquipment = false
+                            }
                         }
+                    }
+                    .disabled(saving)
+                    .task(id: exercise.id) {
+                        if !lookedUpEquipment { await loadEquipment(for: exercise) }
                     }
                 } else {
                     ExerciseSearchResults(model: model, search: $search) { exercise = $0 }
                 }
             }
             .navigationTitle(purpose.title)
-            .toolbar { Button("Cancel") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(saving)
+                }
+                if let exercise {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(purpose.action, systemImage: "checkmark") {
+                            saving = true
+                            Task {
+                                await submit(exercise, machineId: selectedEquipment?.id)
+                                saving = false
+                            }
+                        }
+                        .labelStyle(.iconOnly)
+                        .accessibilityLabel(purpose.action)
+                        .disabled(saving || model.busy)
+                    }
+                }
+            }
         }
+    }
+
+    private func loadEquipment(for exercise: CatalogItem) async {
+        lookedUpEquipment = false
+        let items = await model.loadScreen(quietly: true) { try await $0.equipment(workoutId, exerciseId: exercise.id) }
+        guard !Task.isCancelled, self.exercise?.id == exercise.id else { return }
+        equipment = items
+        lookedUpEquipment = true
     }
 
     private func submit(_ exercise: CatalogItem, machineId: Int?) async {
@@ -1899,15 +1938,12 @@ struct ExerciseSearchResults: View {
 
 private struct WorkoutEquipmentOptions: View {
     @ObservedObject var model: HaearnModel
-    let workoutId: Int
     let purpose: ExercisePicker.Purpose
     let exercise: CatalogItem
-    let submit: (Int?) async -> Void
-
-    @State private var equipment: [WorkoutEquipment]?
-    @State private var selected: WorkoutEquipment?
-    @State private var loading = true
-    @State private var saving = false
+    let equipment: [WorkoutEquipment]?
+    let loading: Bool
+    @Binding var selected: WorkoutEquipment?
+    let retry: () async -> Void
 
     private var recent: [WorkoutEquipment] {
         (equipment ?? []).compactMap { item in
@@ -1947,7 +1983,7 @@ private struct WorkoutEquipmentOptions: View {
                 .accessibilityIdentifier("exercise-picker-equipment")
             } else if equipment == nil {
                 Button("Retry equipment lookup", systemImage: "arrow.clockwise") {
-                    Task { await loadEquipment() }
+                    Task { await retry() }
                 }
             }
             if let selected {
@@ -1959,35 +1995,11 @@ private struct WorkoutEquipmentOptions: View {
             }
         } header: {
             Text(exercise.name)
-        }
-
-
-        Section {
-            Button {
-                saving = true
-                Task {
-                    await submit(selected?.id)
-                    saving = false
-                }
-            } label: {
-                Label(purpose.action, systemImage: "checkmark.circle.fill")
-                    .font(.headline)
-            }
-            .disabled(saving || model.busy)
         } footer: {
             if case .replace(let replaced) = purpose, !replaced.sets.isEmpty {
                 Text("The replacement keeps the logged sets and session notes.")
             }
         }
-        .task { await loadEquipment() }
-    }
-
-    private func loadEquipment() async {
-        loading = true
-        let items = await model.loadScreen(quietly: true) { try await $0.equipment(workoutId, exerciseId: exercise.id) }
-        guard !Task.isCancelled else { return }
-        equipment = items
-        loading = false
     }
 
     private func selectionLabel(_ title: String, icon: String, checked: Bool) -> some View {
