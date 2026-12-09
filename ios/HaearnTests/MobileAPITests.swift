@@ -55,6 +55,20 @@ final class MobileAPITests: XCTestCase {
     }
 
     @MainActor
+    func testRestTimerSchedulesFourFinalTicksAndOneCompletionWithoutReplayingOldCues() throws {
+        let deadline = Date(timeIntervalSince1970: 1000)
+        let schedule = RestTimer.cueSchedule(deadline: deadline, after: deadline.addingTimeInterval(-5))
+        XCTAssertEqual(schedule.map(\.date), [-4.0, -3, -2, -1, 0].map { deadline.addingTimeInterval($0) })
+        XCTAssertEqual(schedule.map(\.cue), [.tick, .tick, .tick, .tick, .complete])
+        XCTAssertEqual(RestTimer.cueSchedule(deadline: deadline, after: deadline.addingTimeInterval(-1.5)).map(\.cue),
+                       [.tick, .complete])
+        XCTAssertTrue(RestTimer.cueSchedule(deadline: deadline, after: deadline).isEmpty)
+        for cue in [RestTimer.Cue.tick, .complete] {
+            XCTAssertNotNil(Bundle.main.url(forResource: cue.rawValue, withExtension: "wav"))
+        }
+    }
+
+    @MainActor
     func testWorkoutActivitySummarizesWorkingSetsAndRest() {
         let now = Date(timeIntervalSince1970: 10_000)
         let logged = WorkoutDetail.LoggedSet(id: 1, weight: 75, reps: 10, seconds: nil, meters: nil, isWarmup: false)

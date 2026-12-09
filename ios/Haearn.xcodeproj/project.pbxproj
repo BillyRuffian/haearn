@@ -92,6 +92,8 @@
 				00000000000000000000AB07,
 				00000000000000000000AB09,
 				00000000000000000000AB01,
+				00000000000000000000AA07,
+				00000000000000000000AA09,
 				000000000000000000000011,
 				000000000000000000000012,
 				000000000000000000000013,
@@ -209,6 +211,26 @@
 			isa = PBXBuildFile;
 			fileRef = 00000000000000000000AA05;
 		};
+		00000000000000000000AA07 /* RestTick.wav */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = audio.wav;
+			path = RestTick.wav;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AA08 /* build.RestTick.wav */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AA07;
+		};
+		00000000000000000000AA09 /* RestComplete.wav */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = audio.wav;
+			path = RestComplete.wav;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AA0A /* build.RestComplete.wav */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AA09;
+		};
 		000000000000000000000011 /* file.Assets.xcassets */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = folder.assetcatalog;
@@ -280,6 +302,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000017,
+				00000000000000000000AA08,
+				00000000000000000000AA0A,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

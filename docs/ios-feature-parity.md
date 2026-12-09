@@ -89,6 +89,7 @@ The Progress tab links to the native photo gallery. Users can choose an image fr
 
 The native workout keeps the timer above the bottom safe area while the list scrolls. Start a rest manually or log a set to start it automatically. The timer shows remaining time, transitions into a final-four-second cue, and shows completion until dismissed. The animated progress track and countdown use the same absolute deadline as local notifications. Reduce Motion removes the sweep, spring transitions and rolling digits. The system controls availability of haptics.
 
+Both timer sizes pulse the digits during the final four seconds and play a short chord on each tick, followed by a distinct completion chime. Reduce Motion keeps the final-seconds colour and label. Foreground sounds mix with other audio and respect Silent mode. Background completion uses the same chime when local alerts are enabled.
 
 ### Workout Live Activity
 
@@ -112,6 +113,7 @@ The personal-record timeline uses the same bounded set of up to 100 records from
 
 The native workout summary lists its exercises and supersets with a compact recap of every set. It also supports adding and removing whole exercises. Open Edit exercises and use the exercise’s menu to replace its exercise and equipment or move it into another block. Moving and separating an exercise preserves its logged sets. Replacing it also preserves session notes and loads setup notes from the latest recorded session for the replacement exercise and equipment. Both clients apply the same Rails rules. Each exercise opens a focused logging screen with equipment setup, current and previous sets, progression and load assistance. The focused screen can edit grip, stance, incline angle, and bar type using the website’s choices. Saved variations appear in the workout summary. Swipe right to duplicate a set or left to delete it. Done returns to the session summary. Set recording supports reps, time, distance, effort, technique, equipment and outcomes. Rails supplies history for the exact exercise and equipment and uses the same set and warm-up rules as the website. New sets preserve advanced fields when queued offline. Focused logging uses the workout’s pinned, tinted glass rest timer, and set animations respect Reduce Motion.
 
+The start-workout picker lets users save a gym and immediately choose it for the session. Exercise results update as you type in workouts and templates. The workout picker shows up to three recent machines for the chosen exercise and gym, using the same ranking as the website, and provides a searchable equipment list. The focused exercise screen distinguishes current and previous sets with labelled orange and cyan sections.
 
 ### Workout history, training library and coaching
 

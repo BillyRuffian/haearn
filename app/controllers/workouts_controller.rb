@@ -139,21 +139,8 @@ class WorkoutsController < ApplicationController
         @selected_exercise = Exercise.for_user(Current.user).find(params[:select_exercise])
         @machines = @workout.gym.machines.active.with_attached_photos.ordered
 
-        recent_machine_ids = @workout.gym.machines.active
-          .joins(workout_exercises: { workout_block: :workout })
-          .where(workout_exercises: { exercise_id: @selected_exercise.id })
-          .where(workouts: { user_id: Current.user.id, finished_at: ..Time.current })
-          .group('machines.id')
-          .maximum('workouts.started_at')
-          .sort_by { |_machine_id, last_used_at| last_used_at || Time.at(0) }
-          .reverse
-          .map(&:first)
-          .first(3)
-
-        @recent_machines = @workout.gym.machines.active
-          .where(id: recent_machine_ids)
-          .with_attached_photos
-          .ordered
+        recent_ids = @workout.gym.recently_used_machine_ids(@selected_exercise)
+        @recent_machines = @workout.gym.machines.active.with_attached_photos.in_order_of(:id, recent_ids)
 
         # If machine_id is also present (coming back from creating a machine), auto-add the exercise
         if params[:machine_id].present?

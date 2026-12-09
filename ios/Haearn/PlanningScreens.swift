@@ -335,23 +335,36 @@ private struct TemplateExerciseEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: HaearnModel
     let templateId: Int
-    let blockId: Int?
     let entry: TrainingTemplate.Entry?
     let onSave: (TrainingTemplate) -> Void
-    @State private var draft = TemplateExerciseDraft(exerciseId: 0)
-    @State private var exercises: [CatalogItem] = []
+    @State private var draft: TemplateExerciseDraft
+    @State private var selectedExercise: CatalogItem?
     @State private var equipment: [CatalogItem] = []
     @State private var search = ""
 
+    init(model: HaearnModel, templateId: Int, blockId: Int?, entry: TrainingTemplate.Entry?,
+         onSave: @escaping (TrainingTemplate) -> Void) {
+        self.model = model
+        self.templateId = templateId
+        self.entry = entry
+        self.onSave = onSave
+        _draft = State(initialValue: TemplateExerciseDraft(exerciseId: entry?.exerciseId ?? 0, machineId: entry?.machineId,
+            blockId: blockId, targetSets: entry?.targetSets, targetReps: entry?.targetReps,
+            targetWeightKg: entry?.targetWeightKg, persistentNotes: entry?.persistentNotes ?? ""))
+        _selectedExercise = State(initialValue: entry.map { CatalogItem(id: $0.exerciseId, name: $0.name) })
+    }
+
     var body: some View {
         Form {
-            TextField("Find exercise", text: $search)
-                .submitLabel(.search)
-                .onSubmit { Task { await loadExercises() } }
-            Picker("Exercise", selection: $draft.exerciseId) {
-                Text("Choose exercise").tag(0)
-                ForEach(exercises) { item in Text(item.name).tag(item.id) }
+            NavigationLink {
+                TemplateExerciseSearch(model: model, search: $search) { item in
+                    selectedExercise = item
+                    draft.exerciseId = item.id
+                }
+            } label: {
+                LabeledContent("Exercise", value: selectedExercise?.name ?? "Choose exercise")
             }
+            .accessibilityIdentifier("template-exercise-picker")
             Picker("Equipment", selection: $draft.machineId) {
                 Text("None").tag(Int?.none)
                 ForEach(equipment) { item in Text(item.name).tag(Optional(item.id)) }
@@ -376,23 +389,22 @@ private struct TemplateExerciseEditor: View {
             .disabled(draft.exerciseId == 0 || model.busy)
         }
         .task {
-            draft = TemplateExerciseDraft(exerciseId: entry?.exerciseId ?? 0, machineId: entry?.machineId,
-                blockId: blockId, targetSets: entry?.targetSets, targetReps: entry?.targetReps,
-                targetWeightKg: entry?.targetWeightKg, persistentNotes: entry?.persistentNotes ?? "")
-            await loadExercises()
             if let items = await model.performPlanning({ try await $0.templateEquipment() }) { equipment = items }
         }
     }
+}
 
-    private func loadExercises() async {
-        if var result = await model.performPlanning({ try await $0.exercises(search: search) }) {
-            if let current = exercises.first(where: { $0.id == draft.exerciseId }),
-               !result.contains(where: { $0.id == current.id }) {
-                result.insert(current, at: 0)
-            } else if let entry, !result.contains(where: { $0.id == entry.exerciseId }) {
-                result.insert(CatalogItem(id: entry.exerciseId, name: entry.name), at: 0)
-            }
-            exercises = result
+private struct TemplateExerciseSearch: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: HaearnModel
+    @Binding var search: String
+    let select: (CatalogItem) -> Void
+
+    var body: some View {
+        ExerciseSearchResults(model: model, search: $search) { item in
+            select(item)
+            dismiss()
         }
+        .navigationTitle("Choose exercise")
     }
 }

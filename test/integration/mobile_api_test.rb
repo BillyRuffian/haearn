@@ -163,6 +163,45 @@ class MobileApiTest < ActionDispatch::IntegrationTest
     assert schema.valid?(response.parsed_body), schema.validate(response.parsed_body).first.inspect
   end
 
+  test 'ranks recently used active equipment at this gym for the selected exercise' do
+    user = User.create!(name: 'Equipment Ranking', email_address: 'equipment-ranking@example.com', password: 'password')
+    gym = user.gyms.create!(name: 'Equipment ranking')
+    another_gym = user.gyms.create!(name: 'Away gym')
+    exercise = exercises(:bench_press)
+    machines = %w[A B C D E].to_h { |name|
+      [ name, gym.machines.create!(name: name, equipment_type: 'machine', display_unit: 'kg') ]
+    }
+    machines.fetch('E').update!(retired_at: Time.current)
+    workout = user.workouts.create!(gym: gym, started_at: Time.current)
+    [ [ 'A', 5 ], [ 'A', 4 ], [ 'B', 3 ], [ 'C', 2 ], [ 'D', 1 ], [ 'E', 0 ] ].each do |name, days_ago|
+      date = days_ago.days.ago - 1.hour
+      past = user.workouts.create!(gym: gym, started_at: date, finished_at: date + 30.minutes)
+      past.workout_blocks.create!.workout_exercises.create!(exercise: exercise, machine: machines.fetch(name))
+    end
+    workout.workout_blocks.create!.workout_exercises.create!(exercise: exercise, machine: machines.fetch('A'))
+    away = user.workouts.create!(gym: another_gym, started_at: 30.minutes.ago, finished_at: 10.minutes.ago)
+    away.workout_blocks.create!.workout_exercises.create!(exercise: exercise, machine: machines.fetch('A'))
+
+    url = "/api/v1/workouts/#{workout.id}/equipment"
+    headers = bearer(credentials(user).fetch(:access_token))
+    get url, headers: headers
+    assert_response :success
+    assert_equal %w[A B C D], response.parsed_body.pluck('name')
+    assert_not response.parsed_body.first.key?('recent_rank')
+
+    get "#{url}/for_exercise/#{exercise.id}", headers: headers
+    assert_response :success
+    assert_equal({ 'A' => nil, 'B' => 3, 'C' => 2, 'D' => 1 }, response.parsed_body.to_h { |item|
+      item.values_at('name', 'recent_rank')
+    })
+
+    get "#{url}/for_exercise/#{exercises(:one).id}", headers: headers
+    assert_response :not_found
+    other_headers = bearer(credentials(users(:two)).fetch(:access_token))
+    get "#{url}/for_exercise/#{exercise.id}", headers: other_headers
+    assert_response :not_found
+  end
+
   test 'openapi document describes exactly the available mobile routes' do
     contract = YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))
     document = JSONSchemer.openapi(contract)

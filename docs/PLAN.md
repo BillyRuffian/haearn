@@ -41,6 +41,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add native exercise replacement and moving existing exercises between workout blocks while preserving logged sets.
 - [x] Add live workout coaching refresh and preserve the selected historical review.
 - [x] Edit grip, stance, incline angle, and bar type in the native focused exercise screen.
+- [x] Surface recently used equipment, add live exercise search, distinguish current sets from past sets, and give the rest timer audible and visual cues.
+- [x] Create and select a gym from the native start-workout picker.
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
 - [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.

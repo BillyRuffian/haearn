@@ -97,7 +97,7 @@ private struct GymLibrary: View {
         .toolbar { Button("Add gym", systemImage: "plus") { adding = true } }
         .task { await load() }
         .refreshable { await load() }
-        .sheet(isPresented: $adding) { GymEditor(model: model, record: nil, refresh: load) }
+        .sheet(isPresented: $adding) { GymEditor(model: model, record: nil) { _ in await load() } }
     }
 
     private func load() async {
@@ -149,7 +149,10 @@ private struct GymLibraryDetail: View {
         .disabled(model.busy)
         .task { await load() }
         .refreshable { await load() }
-        .sheet(isPresented: $editing) { GymEditor(model: model, record: gym, refresh: { await load(); await refresh() }) }
+        .sheet(isPresented: $editing) { GymEditor(model: model, record: gym) { _ in
+            await load()
+            await refresh()
+        } }
         .sheet(item: $machineEditor) { item in MachineEditor(model: model, gymId: gym.id, machine: item.machine, refresh: load) }
         .alert("Delete this gym?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
@@ -171,11 +174,11 @@ private struct GymLibraryDetail: View {
     }
 }
 
-private struct GymEditor: View {
+struct GymEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: HaearnModel
     let record: GymRecord?
-    let refresh: () async -> Void
+    let onSave: (GymRecord) async -> Void
     @State private var draft = GymDraft()
 
     var body: some View {
@@ -185,15 +188,15 @@ private struct GymEditor: View {
                 TextField("Location", text: $draft.location)
                 TextField("Notes", text: $draft.notes, axis: .vertical)
             }
-            .navigationTitle("Gym details")
+            .navigationTitle(record == nil ? "New gym" : "Gym details")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         Task {
-                            if await model.performPlanning({ try await $0.saveGym(record?.id, draft: draft) }) != nil {
+                            if let gym = await model.performPlanning({ try await $0.saveGym(record?.id, draft: draft) }) {
                                 dismiss()
-                                await refresh()
+                                await onSave(gym)
                             }
                         }
                     }

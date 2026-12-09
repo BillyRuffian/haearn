@@ -55,6 +55,36 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeCanCreateGymWhileStartingWorkout() {
+        let app = launch()
+        submitPassword(app, email: "two@example.com")
+        verify(app, code: "31415926")
+
+        let start = app.buttons["Start workout"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        let picker = app.navigationBars["Choose gym"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        app.buttons["New gym"].tap()
+
+        let editor = app.navigationBars["New gym"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        let save = editor.buttons["Save"]
+        XCTAssertFalse(save.isEnabled)
+        let name = app.textFields["Name"]
+        name.tap()
+        name.typeText("Harbour Training")
+        save.tap()
+
+        let gym = app.buttons["Harbour Training"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 8))
+        gym.tap()
+        XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Harbour Training"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["workout-status"].exists)
+    }
+
+    @MainActor
     func testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection() async throws {
         let scenario = try XCTUnwrap(ProcessInfo.processInfo.environment["HAEARN_LIVE_COACHING"])
         let fixture = try JSONDecoder().decode(LiveCoachingFixture.self, from: Data(scenario.utf8))
@@ -131,16 +161,29 @@ final class WorkoutFlowTests: XCTestCase {
         let replacement = app.navigationBars["Replace exercise"]
         XCTAssertTrue(replacement.waitForExistence(timeout: 8))
         let search = app.textFields["Find exercise"]
+        XCTAssertFalse(app.buttons["ZZZ Editing Row"].exists)
         search.tap()
-        search.typeText("Editing Row\n")
-        let row = app.buttons["Editing Row"]
+        search.typeText("ZZZ Editing Row")
+        let row = app.buttons["ZZZ Editing Row"]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         row.tap()
+        let recent = app.buttons["Editing Cable Stack"]
+        let older = app.buttons["A Spare Pulley"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        XCTAssertTrue(older.exists)
+        XCTAssertLessThan(recent.frame.minY, older.frame.minY)
         app.buttons["exercise-picker-equipment"].tap()
-        app.buttons["Editing Cable Stack"].tap()
+        let equipmentSearch = app.searchFields["Find equipment"]
+        XCTAssertTrue(equipmentSearch.waitForExistence(timeout: 8))
+        equipmentSearch.tap()
+        equipmentSearch.typeText("Spare")
+        XCTAssertTrue(older.waitForExistence(timeout: 8))
+        older.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        recent.tap()
         app.buttons["Save replacement"].tap()
 
-        let rowActions = app.buttons["Actions for Editing Row"]
+        let rowActions = app.buttons["Actions for ZZZ Editing Row"]
         XCTAssertTrue(rowActions.waitForExistence(timeout: 8))
         rowActions.tap()
         app.buttons["Move exercise"].tap()
@@ -157,7 +200,7 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(superset.waitForNonExistence(timeout: 8))
         app.buttons["Done editing"].tap()
         checkSummarySet(app, value: "42.5 kg · 9 reps")
-        openExercise(app, named: "Editing Row")
+        openExercise(app, named: "ZZZ Editing Row")
         XCTAssertTrue(app.staticTexts["9 reps"].waitForExistence(timeout: 8))
         let editVariations = app.buttons["Edit variations"]
         for _ in 0..<3 where !editVariations.isHittable { app.swipeUp() }
@@ -433,7 +476,26 @@ final class WorkoutFlowTests: XCTestCase {
         templateName.tap()
         templateName.typeText("Native strength")
         app.navigationBars["New template"].buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["Native strength"].waitForExistence(timeout: 8))
+        let createdTemplate = app.staticTexts["Native strength"]
+        XCTAssertTrue(createdTemplate.waitForExistence(timeout: 8))
+        createdTemplate.tap()
+        let addExercise = app.buttons["Add exercise"]
+        XCTAssertTrue(addExercise.waitForExistence(timeout: 8))
+        addExercise.tap()
+        app.buttons["template-exercise-picker"].tap()
+        let exerciseSearch = app.textFields["Find exercise"]
+        XCTAssertTrue(exerciseSearch.waitForExistence(timeout: 8))
+        exerciseSearch.tap()
+        exerciseSearch.typeText("Bench Press")
+        let bench = app.buttons["Bench Press"]
+        XCTAssertTrue(bench.waitForExistence(timeout: 8))
+        bench.tap()
+        let saveExercise = app.navigationBars["Add template exercise"].buttons["Save"]
+        XCTAssertTrue(saveExercise.waitForExistence(timeout: 8))
+        XCTAssertTrue(saveExercise.isEnabled)
+        saveExercise.tap()
+        XCTAssertTrue(app.staticTexts["Bench Press"].waitForExistence(timeout: 8))
+        app.navigationBars["Native strength"].buttons["Workout templates"].tap()
         app.navigationBars["Workout templates"].buttons["Planning"].tap()
 
         app.buttons["Training programs"].tap()
@@ -724,7 +786,7 @@ final class WorkoutFlowTests: XCTestCase {
         let search = app.textFields["Find exercise"]
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.tap()
-        search.typeText("Bench Press\n")
+        search.typeText("Bench Press")
         let result = app.buttons["Bench Press"]
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         result.tap()
