@@ -9,7 +9,7 @@ final class HaearnModel: ObservableObject {
     @Published var screen = Screen.opening
     @Published var workouts: WorkoutIndex?
     @Published var workout: WorkoutDetail?
-    @Published var gyms: [CatalogItem] = []
+    @Published var gyms: [GymRecord] = []
     @Published var notificationFeed: MobileNotificationFeed?
     @Published private(set) var nativePushSelection: MobileNotification?
     @Published private(set) var nativePushStatus: String?
@@ -382,7 +382,7 @@ final class HaearnModel: ObservableObject {
     }
 
     func loadGyms() async -> Bool {
-        await run { gyms = try await api.gyms() }
+        await run { gyms = try await api.libraryGyms() }
     }
 
     func loadShareText(_ id: Int) async -> String? {
@@ -1036,21 +1036,22 @@ struct WorkoutListScreen: View {
             }
             .sheet(isPresented: $choosingGym) {
                 NavigationStack {
+                    let preferredGym = model.gyms.first(where: { $0.default })
                     List {
+                        if let preferredGym {
+                            Section("Default gym") {
+                                workoutGymChoice(preferredGym)
+                                    .accessibilityIdentifier("workout-default-gym")
+                            }
+                        }
                         Section {
                             Button("New gym", systemImage: "plus.circle") { addingGym = true }
                         }
-                        if !model.gyms.isEmpty {
-                            Section("Your gyms") {
-                                ForEach(model.gyms) { gym in
-                                    Button(gym.name) {
-                                        Task {
-                                            if let id = await model.start(gymId: gym.id) {
-                                                choosingGym = false
-                                                path.append(id)
-                                            }
-                                        }
-                                    }
+                        let otherGyms = model.gyms.filter { !$0.default }
+                        if !otherGyms.isEmpty {
+                            Section(preferredGym == nil ? "Your gyms" : "Other gyms") {
+                                ForEach(otherGyms) { gym in
+                                    workoutGymChoice(gym)
                                 }
                             }
                         }
@@ -1058,11 +1059,22 @@ struct WorkoutListScreen: View {
                     .disabled(model.busy)
                     .sheet(isPresented: $addingGym) {
                         GymEditor(model: model, record: nil) { gym in
-                            model.gyms.insert(CatalogItem(id: gym.id, name: gym.name), at: 0)
+                            model.gyms.insert(gym, at: 0)
                         }
                     }
                     .navigationTitle("Choose gym")
                     .toolbar { Button("Cancel") { choosingGym = false } }
+                }
+            }
+        }
+    }
+
+    private func workoutGymChoice(_ gym: GymRecord) -> some View {
+        Button(gym.name) {
+            Task {
+                if let id = await model.start(gymId: gym.id) {
+                    choosingGym = false
+                    path.append(id)
                 }
             }
         }

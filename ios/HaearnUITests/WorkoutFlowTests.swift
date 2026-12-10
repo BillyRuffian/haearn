@@ -251,6 +251,16 @@ final class WorkoutFlowTests: XCTestCase {
         let app = launch()
         submitPassword(app, email: "library-editor@example.com")
         verify(app, code: "31415926")
+        tapWhenReady(app.buttons["Start workout"])
+        let picker = app.navigationBars["Choose gym"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        let defaultGym = app.buttons["workout-default-gym"]
+        XCTAssertTrue(defaultGym.waitForExistence(timeout: 8))
+        XCTAssertEqual(defaultGym.label, "Spare Test Gym")
+        let alternative = app.buttons["History Gym"]
+        XCTAssertTrue(alternative.exists)
+        XCTAssertLessThan(defaultGym.frame.minY, alternative.frame.minY)
+        picker.buttons["Cancel"].tap()
         tapWhenReady(app.tabBars.buttons["Account"])
         tapWhenReady(app.buttons["Training library"])
         tapWhenReady(app.buttons["Gyms and equipment"])
@@ -279,6 +289,15 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertEqual(equipmentWarning.label,
                        "A workout template still uses this equipment. Update the template before deleting it.")
         XCTAssertTrue(app.navigationBars["Equipment details"].exists)
+
+        app.navigationBars["Equipment details"].buttons["Cancel"].tap()
+        tapWhenReady(app.tabBars.buttons["Workouts"])
+        tapWhenReady(app.buttons["Start workout"])
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        XCTAssertFalse(defaultGym.exists)
+        tapWhenReady(alternative)
+        XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["History Gym"].exists)
     }
 
     @MainActor
