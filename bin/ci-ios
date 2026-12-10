@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+if [ "$#" -gt 2 ]; then
+  echo "Usage: bin/ci-ios [base-ref [result-bundle.xcresult]]" >&2
+  exit 1
+fi
+
+if [ "$#" -gt 0 ]; then
+  base_ref="$(git rev-parse --verify --end-of-options "$1^{commit}")"
+else
+  base_ref="$(git merge-base origin/main HEAD)" || {
+    echo "Pass a base ref or fetch origin/main before running iOS CI." >&2
+    exit 1
+  }
+fi
+
+bash ios/TestSupport/run_api_ci.sh "$base_ref"
+bash ios/TestSupport/run_ci.sh "${2:-}"

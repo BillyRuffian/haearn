@@ -46,7 +46,9 @@ class IOSParityCheck
   private
 
   def changed_web_paths
-    read_git('diff', '--name-only', '--no-renames', '-z', @base, 'HEAD', '--').split("\0").select do |path|
+    tracked = read_git('diff', '--name-only', '--no-renames', '-z', @base, '--')
+    untracked = read_git('ls-files', '--others', '--exclude-standard', '-z')
+    (tracked.split("\0") | untracked.split("\0")).select do |path|
       path.start_with?('app/', 'config/', 'db/') && !path.start_with?('app/controllers/api/')
     end
   end
