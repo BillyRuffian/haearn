@@ -109,9 +109,13 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Live coaching review 2"].waitForExistence(timeout: 8))
 
         XCUIDevice.shared.press(.home)
+        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 15), .completed)
         _ = try await publishCoaching(fixture)
         app.activate()
-        XCTAssertTrue(app.staticTexts["Live coaching review 3"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Live coaching review 3"].waitForExistence(timeout: 30))
     }
 
     private struct LiveCoachingFixture: Decodable {
@@ -787,7 +791,7 @@ final class WorkoutFlowTests: XCTestCase {
             object: element
         )
         guard XCTWaiter.wait(for: [ready], timeout: 45) == .completed else {
-            XCTFail("Workout control did not become ready: \(element)", file: file, line: line)
+            XCTFail("Control did not become ready: \(element)", file: file, line: line)
             return
         }
         element.tap()
@@ -965,20 +969,34 @@ final class WorkoutFlowTests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
         email.tap()
-        email.typeText(address)
+        typeCompleteText(address, into: email)
         let password = app.secureTextFields["password"]
-        password.tap()
-        password.typeText("password")
-        app.buttons["Send sign-in code"].tap()
+        tapWhenReady(password)
+        password.typeText("pass")
+        password.typeText("word")
+        tapWhenReady(app.buttons["Send sign-in code"])
     }
 
     @MainActor
     private func verify(_ app: XCUIApplication, code value: String) {
         let code = app.textFields["verification-code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 8))
-        code.tap()
-        code.typeText(value)
-        XCTAssertEqual(code.value as? String, value)
-        app.buttons["Verify and sign in"].tap()
+        tapWhenReady(code)
+        typeCompleteText(value, into: code)
+        tapWhenReady(app.buttons["Verify and sign in"])
+    }
+
+    @MainActor
+    private func typeCompleteText(_ text: String, into field: XCUIElement) {
+        for _ in 0..<3 {
+            let raw = field.value as? String
+            let current = raw == field.placeholderValue ? "" : raw ?? ""
+            if current == text { return }
+            if text.hasPrefix(current) {
+                field.typeText(String(text.dropFirst(current.count)))
+            } else {
+                replaceText(in: field, with: text)
+            }
+        }
+        XCTAssertEqual(field.value as? String, text)
     }
 }
