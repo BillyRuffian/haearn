@@ -17,6 +17,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add native account preferences, workout templates, program schedules and cycles, and Today’s Session with adjustments and skip or restore.
 - [x] Record the template name in the notes of workouts started from a template or a scheduled program session.
 - [x] Add the native Progress tab with body metrics and a bodyweight chart.
+- [x] Share the 90-day bodyweight trend and weigh-in changes with the website, and include every measured field in the measurement history.
 - [x] Let users opt in to importing Apple Health weight readings into their Haearn account.
 - [x] Add native progress photo selection, upload, browsing, comparison and deletion.
 - [x] Pin the iOS rest timer to active workouts with manual start, animated countdown and progress, final-second cues and completion feedback.
@@ -36,7 +37,10 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Surface rejected offline workout changes with their original logging context and explicit recovery, including when an exercise is removed remotely.
 - [x] Add the native exercise history screen with session sets, notes, equipment filters, records, and progression charts using shared Rails rules.
 - [x] Give the native exercise library live search, measurement, load and source filters, and paginate the results.
+- [x] Share exercise deletion rules across the website and iPhone. Preserve workout history when a template still references the exercise or a deletion fails.
+- [x] Protect gym and equipment links in workouts and templates during library deletion. Clear the account default when an unused default gym is deleted.
 - [x] Add private native equipment photo viewing, camera and Photos selection, upload and removal, with previews in workout setup.
+- [x] Serve web workout thumbnails and previews through the same account-scoped equipment photo routes, retire legacy storage routes, and clear cached private images from the web app.
 - [x] Add shared program cycle history with weekly sessions, archived cycles, completion and adherence, and saved prescriptions linked to workouts.
 - [x] Add encrypted, session-bound APNs registrations and native delivery for review and eligible server rest alerts, with exact review routing.
 - [x] Add native exercise replacement and moving existing exercises between workout blocks while preserving logged sets.
@@ -44,13 +48,20 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Edit grip, stance, incline angle, and bar type in the native focused exercise screen.
 - [x] Surface recently used equipment, add live exercise search, distinguish current sets from past sets, and give the rest timer audible and visual cues.
 - [x] Create and select a gym from the native start-workout picker.
+- [x] Put the account default first in the native start-workout picker and refresh it after changes to the gym library.
+- [x] Create and select a personal exercise or gym equipment without leaving the native workout picker.
 - [x] Correct workout times in the native app and website while preserving workout state.
 - [x] Filter native workout history by gym, one day or an inclusive date range with either bound optional.
+- [x] Add a native workout calendar with shared Rails month totals, local training days, and access to active or completed sessions from a selected day.
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
 - [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.
 - [x] Run the same iOS parity checks locally and on GitHub, with disposable databases and upload storage.
+- [x] Run the web workout rendering, private photo cache, and plate-loading regressions in the shared Rails API parity gate.
+- [x] Scope the browser workout queue to the signed-in account and keep entries until Rails acknowledges that exact workout change. Verify ownership before replaying older queue entries.
+- [x] Serve the browser replay and plate-loading modules with the JavaScript content type and invalidate stale service-worker assets.
+- [x] Scope the cached active workout page to the verified browser session and clear it on sign-out or account change.
 
 ---
 

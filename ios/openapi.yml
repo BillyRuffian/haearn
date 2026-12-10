@@ -1329,16 +1329,47 @@ paths:
         - {in: query, name: gym_id, schema: {type: integer, minimum: 1}, description: An owned gym.}
         - {in: query, name: from, schema: {type: string, format: date}, description: Inclusive starting date in zone.}
         - {in: query, name: to, schema: {type: string, format: date}, description: Inclusive ending date in zone.}
-      description: Date range bounds may be used independently. Use day for a single date or from and to for a range.
+        - {in: query, name: include_active, schema: {type: boolean, default: false}, description: Include an in-progress workout when querying one day.}
+      description: Date range bounds may be used independently. Use day for a single date or from and to for a range. The default contains completed workouts only.
       responses:
         "200":
           description: Requested data
           content:
             application/json:
-              schema: {"type": "object", "properties": {"workouts": {"type": "array", "items": {"$ref": "#/components/schemas/WorkoutSummary"}}, "next_before_id": {"type": ["integer", "null"]}}, "required": ["workouts", "next_before_id"]}
+              schema:
+                type: object
+                required: [workouts, next_before_id]
+                properties:
+                  workouts:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkoutSummary" }
+                  next_before_id: { type: [integer, 'null'] }
+                  totals:
+                    type: object
+                    description: Totals for the complete filtered workout history, before pagination.
+                    required: [workout_count, working_set_count, volume, unit]
+                    properties:
+                      workout_count: { type: integer, minimum: 0 }
+                      working_set_count: { type: integer, minimum: 0 }
+                      volume: { type: number, description: Weight times reps for all sets, using the account display unit. }
+                      unit: { enum: [kg, lbs] }
         "401": {"$ref": "#/components/responses/Error"}
         "400": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
+  /workout-calendar:
+    get:
+      operationId: getWorkoutCalendarMonth
+      parameters:
+        - {in: query, name: month, schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, description: Calendar month in the requested zone. Defaults to the current month.}
+        - {in: query, name: zone, schema: {type: string}, description: Time zone for grouping workouts by their start date. Defaults to UTC.}
+      responses:
+        "200":
+          description: Account-scoped calendar with Monday-to-Sunday weeks, counts and display-unit volume.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WorkoutCalendarMonth"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
   /workouts/{id}/save_template:
     parameters:
       - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
@@ -1717,6 +1748,7 @@ paths:
         "422": {"$ref": "#/components/responses/Error"}
     delete:
       operationId: deleteMobileTrainingGym
+      description: Removes an owned gym and its equipment and clears the account default if it pointed to that gym. A gym or equipment in workout history, or equipment referenced by a template, returns a conflict.
       responses:
         "204":
           description: Operation completed
@@ -1779,11 +1811,13 @@ paths:
         "422": {"$ref": "#/components/responses/Error"}
     delete:
       operationId: deleteMobileTrainingMachine
+      description: Removes owned equipment. If a template still uses it, the API returns equipment_in_template and preserves the equipment.
       responses:
         "204":
           description: Operation completed
         "401": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
+        "409": {"$ref": "#/components/responses/Error"}
   /library/gyms/{gym_id}/machines/{id}/availability:
     parameters:
       - {"name": "gym_id", "in": "path", "required": true, "schema": {"type": "integer"}}
@@ -1963,6 +1997,7 @@ paths:
         "422": {"$ref": "#/components/responses/Error"}
     delete:
       operationId: deleteMobileLibraryExercise
+      description: Removing an owned exercise with recorded workout history requires confirmation. If a template still references it, the API returns exercise_in_template and keeps the exercise and its history.
       parameters:
         - {"in": "query", "name": "force", "schema": {"type": "boolean"}}
       responses:
@@ -2313,6 +2348,20 @@ components:
       properties:
         unit: { type: string, enum: [kg, lbs] }
         current_weight: { type: [number, 'null'] }
+        prs_this_month: { type: integer, minimum: 0 }
+        today_session:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [date, program_name, week, starts_on, status, sessions, exercise_count]
+              properties:
+                date: { type: string, format: date }
+                program_name: { type: string }
+                week: { type: [integer, 'null'], minimum: 1 }
+                starts_on: { type: string, format: date }
+                status: { enum: [upcoming, scheduled, rest_day, cycle_ended] }
+                sessions: { type: array, items: { type: string } }
+                exercise_count: { type: integer, minimum: 0 }
         advanced: { $ref: "#/components/schemas/AdvancedTrainingAnalytics" }
         week_comparison:
           type: object
@@ -2432,6 +2481,27 @@ components:
           type: array
           maxItems: 100
           items: { $ref: "#/components/schemas/BodyMetricEntry" }
+        overview:
+          type: object
+          required: [weight_entries, measurement_entries, weight_trend]
+          properties:
+            weight_entries:
+              type: array
+              maxItems: 30
+              items: { $ref: "#/components/schemas/BodyMetricEntry" }
+            measurement_entries:
+              type: array
+              maxItems: 10
+              items: { $ref: "#/components/schemas/BodyMetricEntry" }
+            weight_trend:
+              type: array
+              items:
+                type: object
+                required: [id, measured_at, weight]
+                properties:
+                  id: { type: integer }
+                  measured_at: { type: string, format: date-time }
+                  weight: { type: number }
     AppleHealthWeightBatch:
       type: object
       required: [account_id, apple_health_weights]
@@ -2461,6 +2531,7 @@ components:
         measured_at: { type: string, format: date-time }
         notes: { type: [string, 'null'] }
         weight: { type: [number, 'null'] }
+        weight_change: { type: [number, 'null'] }
         from_apple_health: { type: boolean }
         chest_cm: { type: [number, 'null'] }
         waist_cm: { type: [number, 'null'] }
@@ -2831,6 +2902,31 @@ components:
         created_at: {type: string, format: date-time}
         workout_id: {type: [integer, 'null']}
         analysis_id: {type: [integer, 'null']}
+    WorkoutCalendarMonth:
+      type: object
+      required: [month, today, previous_month, next_month, unit, workout_count, training_days, volume, days]
+      properties:
+        month: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}
+        today: {type: string, format: date}
+        previous_month: {type: [string, 'null']}
+        next_month: {type: [string, 'null']}
+        unit: {type: string, enum: [kg, lbs]}
+        workout_count: {type: integer, minimum: 0}
+        training_days: {type: integer, minimum: 0, maximum: 31}
+        volume: {type: number, minimum: 0}
+        days:
+          type: array
+          minItems: 28
+          maxItems: 42
+          items:
+            type: object
+            required: [date, workout_count, active_count, set_count, volume]
+            properties:
+              date: {type: string, format: date}
+              workout_count: {type: integer, minimum: 0}
+              active_count: {type: integer, minimum: 0}
+              set_count: {type: integer, minimum: 0}
+              volume: {type: number, minimum: 0}
     WorkoutSummary:
       type: object
       required: [id, gym, started_at, finished_at]
@@ -2839,6 +2935,16 @@ components:
         gym: { type: string }
         started_at: { type: string, format: date-time }
         finished_at: { type: [string, "null"], format: date-time }
+        history:
+          type: object
+          description: Detail included in workout history results.
+          required: [exercise_count, set_count, duration_minutes, volume, muscle_groups]
+          properties:
+            exercise_count: { type: integer, minimum: 0 }
+            set_count: { type: integer, minimum: 0 }
+            duration_minutes: { type: [integer, 'null'] }
+            volume: { type: number, description: Weight times reps for all sets, using the account display unit. }
+            muscle_groups: { type: array, items: { type: string } }
         supports_exercise_editing:
           type: boolean
           description: Present on workout details when the server supports replacing and moving entries.
@@ -2858,6 +2964,7 @@ components:
         - type: object
           required: [blocks]
           properties:
+            gym_id: { type: integer, minimum: 1 }
             notes: { type: [string, 'null'] }
             can_continue: { type: boolean }
             program_session:
@@ -2905,6 +3012,9 @@ components:
         session_notes: { type: [string, "null"] }
         persistent_notes: { type: [string, "null"] }
         equipment_setup: { type: [string, "null"] }
+        form_cues:
+          type: array
+          items: { type: string }
         variations: { $ref: "#/components/schemas/WorkoutVariations" }
         variation_summary: { type: [string, 'null'] }
         plate_loaded: { type: boolean }

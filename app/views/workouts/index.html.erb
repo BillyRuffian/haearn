@@ -67,12 +67,12 @@
     </div>
 
     <!-- Stats Summary -->
-    <% if @workouts.any? %>
-      <div class="row g-3 mb-4">
+    <% if @history_totals[:workout_count].positive? %>
+      <div class="row g-3 mb-4" id="workout-history-totals">
         <div class="col-4">
           <div class="card text-center">
             <div class="card-body py-2">
-              <div class="h5 mb-0"><%= @workouts.count %></div>
+              <div class="h5 mb-0"><%= @history_totals[:workout_count] %></div>
               <small class="text-muted">Workouts</small>
             </div>
           </div>
@@ -80,8 +80,8 @@
         <div class="col-4">
           <div class="card text-center">
             <div class="card-body py-2">
-              <div class="h5 mb-0"><%= @workouts.sum { |w| w.exercise_sets.where(is_warmup: false).count } %></div>
-              <small class="text-muted">Sets</small>
+              <div class="h5 mb-0"><%= @history_totals[:working_set_count] %></div>
+              <small class="text-muted">Working Sets</small>
             </div>
           </div>
         </div>
@@ -89,9 +89,9 @@
           <div class="card text-center">
             <div class="card-body py-2">
               <div class="weight-display h5 mb-0">
-                <%= number_with_delimiter(Current.user.format_weight(@workouts.sum(&:total_volume_kg))) %>
+                <%= number_with_delimiter(Current.user.format_weight(@history_totals[:volume_kg])) %>
               </div>
-              <small class="text-muted">Total Volume</small>
+              <small class="text-muted">Total Volume (<%= Current.user.preferred_unit %>·reps)</small>
             </div>
           </div>
         </div>
@@ -114,8 +114,8 @@
                     <% if workout.gym %>
                       <i class="bi bi-building me-1"></i><%= workout.gym.name %> &middot;
                     <% end %>
-                    <%= pluralize(workout.workout_exercises.count, "exercise") %> &middot;
-                    <%= pluralize(workout.exercise_sets.count, "set") %>
+                    <%= pluralize(workout.workout_exercises.size, "exercise") %> &middot;
+                    <%= pluralize(workout.exercise_sets.size, "set") %>
                     <% if workout.completed? %>
                       &middot; <%= workout.duration_minutes %> min
                     <% end %>
@@ -125,7 +125,7 @@
                   <span class="weight-display h5 mb-0">
                     <%= number_with_delimiter(Current.user.format_weight(workout.total_volume_kg)) %>
                   </span>
-                  <span class="text-muted small"><%= Current.user.preferred_unit %></span>
+                  <span class="text-muted small"><%= Current.user.preferred_unit %>·reps</span>
                 </div>
               </div>
               <%= render "workouts/muscle_group_badges", workout: workout %>

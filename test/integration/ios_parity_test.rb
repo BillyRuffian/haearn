@@ -73,6 +73,16 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       File.write(contract_path, YAML.dump(contract))
       assert_empty check.compatibility_errors
 
+      workout_detail = contract.dig('components', 'schemas', 'WorkoutDetail', 'allOf').fetch(1)
+      workout_detail.fetch('properties')['additional_detail'] = { 'type' => 'integer' }
+      File.write(contract_path, YAML.dump(contract))
+      assert_empty check.compatibility_errors
+
+      workout_detail.fetch('required') << 'additional_detail'
+      File.write(contract_path, YAML.dump(contract))
+      assert_includes check.compatibility_errors.join, 'WorkoutDetail → allOf → 1 → required'
+      workout_detail.fetch('required').pop
+
       parameters = contract.dig('paths', '/workout-history', 'get', 'parameters')
       timestamp_filter = { 'in' => 'query', 'name' => 'last_changed_at', 'schema' => { 'type' => 'string' } }
       parameters << timestamp_filter

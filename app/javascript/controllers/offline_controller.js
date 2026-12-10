@@ -1,4 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
+import { confirmsWorkoutReplay, replayWorkoutId, workoutOwnerId } from "workout_replay"
 
 // Offline detection and sync controller
 // Monitors network status and manages offline workout queue
@@ -21,6 +22,7 @@ export default class extends Controller {
     this.pendingCount = 0
     this.isSyncing = false
     this.syncError = null
+    this.ownerId = workoutOwnerId(document)
     this.lastSyncedAt = this.readLastSyncedAt()
 
     this.onlineHandler = this.handleOnline.bind(this)
@@ -109,14 +111,14 @@ export default class extends Controller {
 
   // Sync any pending offline data
   async syncPendingData() {
-    if (!this.isOnline || this.isSyncing) return
+    if (!this.ownerId || !this.isOnline || this.isSyncing) return
 
     try {
       this.isSyncing = true
       this.syncError = null
       this.updateStatus()
 
-      const pendingData = await this.getPendingWorkouts()
+      const pendingData = await this.getPendingWorkouts({ verifyLegacy: true })
       this.pendingCount = pendingData.length
 
       if (pendingData.length === 0) {
@@ -136,7 +138,9 @@ export default class extends Controller {
       this.lastSyncedAt = Date.now()
       this.persistLastSyncedAt(this.lastSyncedAt)
       this.dispatch("synced", { detail: { count: pendingData.length } })
-      if (destination) window.Turbo?.visit(destination, { action: "replace" })
+      if (destination && this.element.isConnected && workoutOwnerId(document) === this.ownerId) {
+        window.Turbo?.visit(destination, { action: "replace" })
+      }
     } catch (error) {
       console.error("[Offline] Sync failed:", error)
       this.syncError = error
@@ -149,24 +153,37 @@ export default class extends Controller {
   }
 
   async syncItem(item) {
-    const body = item.entries ? new URLSearchParams(item.entries) : new URLSearchParams(Object.entries(item.data || {}))
+    const workoutId = replayWorkoutId(item, location.origin)
+    if (!workoutId || workoutOwnerId(document) !== this.ownerId || (item.ownerId != null && item.ownerId !== this.ownerId)) {
+      throw new Error("Sign in again to sync")
+    }
+
+    const entries = item.entries || Object.entries(item.data || {})
+    const body = new URLSearchParams(entries.filter(([name]) => name !== "authenticity_token"))
+    if (new URL(item.url, location.origin).pathname.endsWith("/exercise_sets") &&
+        !body.get("exercise_set[client_request_id]") && item.requestId) {
+      body.set("exercise_set[client_request_id]", item.requestId)
+    }
     const response = await fetch(item.url, {
       method: item.method,
       headers: {
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-        "Accept": "text/html, application/xhtml+xml",
+        "Accept": "application/json",
         "X-CSRF-Token": this.csrfToken,
-        "X-Haearn-Offline-Replay": "1"
+        "X-Haearn-Offline-Replay": "1",
+        "X-Haearn-Workout-Owner": this.ownerId
       },
       credentials: "same-origin",
+      redirect: "manual",
       body
     })
 
-    if (response.ok) {
+    if (await confirmsWorkoutReplay(response, workoutId)) {
       await this.removePendingItem(item.id)
-      return response.url || window.location.href
+      return `/workouts/${workoutId}`
     } else {
-      const error = new Error(response.status === 401 || response.status === 403 ? "Sign in again to sync" : `Sync failed: ${response.status}`)
+      const authenticationRequired = response.type === "opaqueredirect" || [401, 403].includes(response.status)
+      const error = new Error(authenticationRequired ? "Sign in again to sync" : "The server did not confirm the workout change")
       error.status = response.status
       throw error
     }
@@ -215,9 +232,11 @@ export default class extends Controller {
     }
   }
 
-  async getPendingWorkouts() {
+  async getPendingWorkouts({ verifyLegacy = false } = {}) {
+    if (!this.ownerId) return []
+
     const db = await this.openDatabase()
-    return new Promise((resolve, reject) => {
+    const items = await new Promise((resolve, reject) => {
       const transaction = db.transaction(["pending"], "readonly")
       const store = transaction.objectStore("pending")
       const request = store.getAll()
@@ -225,6 +244,31 @@ export default class extends Controller {
       request.onerror = () => reject(request.error)
       request.onsuccess = () => resolve(request.result || [])
     })
+    const owned = items.filter(item => item.ownerId === this.ownerId)
+    const checked = new Map()
+    for (const item of items) {
+      if (item.ownerId != null) continue
+
+      const workoutId = replayWorkoutId(item, location.origin)
+      if (!workoutId) continue
+
+      if (verifyLegacy && !checked.has(workoutId)) {
+        checked.set(workoutId, await this.verifyLegacyWorkout(workoutId))
+      }
+      if (verifyLegacy ? checked.get(workoutId) : location.pathname === `/workouts/${workoutId}`) owned.push(item)
+    }
+    return owned
+  }
+
+  async verifyLegacyWorkout(workoutId) {
+    const response = await fetch(`/workouts/${workoutId}`, {
+      method: "HEAD",
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "manual",
+      headers: { "X-Haearn-Offline-Replay": "1", "X-Haearn-Workout-Owner": this.ownerId }
+    })
+    return response.ok && response.headers.get("X-Haearn-Workout-Owner") === this.ownerId
   }
 
   async removePendingItem(id) {
@@ -310,7 +354,7 @@ export default class extends Controller {
 
   persistLastSyncedAt(value) {
     try {
-      window.localStorage.setItem("haearn:last-synced-at", String(value))
+      if (this.ownerId) window.localStorage.setItem(`haearn:last-synced-at:${this.ownerId}`, String(value))
     } catch (_error) {
       // Ignore localStorage failures in private/sandboxed contexts
     }
@@ -318,7 +362,7 @@ export default class extends Controller {
 
   readLastSyncedAt() {
     try {
-      const value = window.localStorage.getItem("haearn:last-synced-at")
+      const value = this.ownerId && window.localStorage.getItem(`haearn:last-synced-at:${this.ownerId}`)
       return value ? Number(value) : null
     } catch (_error) {
       return null

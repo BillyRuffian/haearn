@@ -169,6 +169,65 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_empty first.fetch('sessions').pluck('id') & second.fetch('sessions').pluck('id')
   end
 
+  test 'calendar groups the owners workouts and set volume by the requested local date' do
+    user = users(:system)
+    user.update!(preferred_unit: 'lbs')
+    active = workouts(:active_logging)
+    completed = workouts(:previous_logging)
+    active.update!(started_at: '2026-03-08T05:00:00Z')
+    completed.update!(started_at: '2026-03-08T04:59:59Z', finished_at: '2026-03-08T05:20:00Z')
+    workouts(:two).update!(started_at: active.started_at, finished_at: active.started_at + 45.minutes)
+    user.workouts.create!(gym: active.gym, started_at: '2026-04-01T12:00:00Z', finished_at: '2026-04-01T13:00:00Z')
+    headers = bearer(user)
+    zone = 'America/New_York'
+    path = '/api/v1/workout-calendar'
+    get path, params: { month: '2026-03', zone: zone }
+    assert_response :unauthorized
+
+    get path, params: { month: '2026-03', zone: zone }, headers: headers
+    assert_response :ok
+    assert_equal 'no-store', response.headers['Cache-Control']
+    data = response.parsed_body
+    schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('WorkoutCalendarMonth')
+    assert schema.valid?(data)
+    assert_equal [ '2026-03', '2026-02', '2026-04', 'lbs', 2, 2 ], data.values_at('month', 'previous_month', 'next_month', 'unit', 'workout_count', 'training_days')
+    assert_in_delta user.display_weight(completed.total_volume_kg + active.total_volume_kg), data.fetch('volume')
+    days = data.fetch('days').index_by { |day| day.fetch('date') }
+    assert_equal [ '2026-02-23', '2026-04-05' ], [ days.keys.first, days.keys.last ]
+    assert_equal [ 1, 0, 2 ], days.fetch('2026-03-07').values_at('workout_count', 'active_count', 'set_count')
+    assert_equal [ 1, 1, 1 ], days.fetch('2026-03-08').values_at('workout_count', 'active_count', 'set_count')
+    assert_equal 1, days.fetch('2026-04-01').fetch('workout_count')
+    assert_in_delta user.display_weight(active.total_volume_kg), days.fetch('2026-03-08').fetch('volume')
+
+    sign_in_as user
+    Time.use_zone(zone) do
+      get calendar_workouts_path(month: '2026-03')
+      assert_response :ok
+      assert_select '.calendar-month-meta', text: /2 workouts.*2 training days/m
+      march_day = workouts_path(from: '2026-03-08', to: '2026-03-08')
+      assert_select 'a.calendar-day-link[href=?]', march_day do |links|
+        assert_equal '1', links.first.parent.at_css('.calendar-day-count').text
+        assert_equal '1', links.first.parent.at_css('.calendar-day-sets .calendar-metric-number').text
+      end
+    end
+
+    filters = { day: '2026-03-08', zone: zone }
+    get '/api/v1/workout-history', params: filters, headers: headers
+    assert_empty response.parsed_body.fetch('workouts')
+    get '/api/v1/workout-history', params: filters.merge(include_active: true), headers: headers
+    assert_response :ok
+    assert_equal [ active.id ], response.parsed_body.fetch('workouts').pluck('id')
+    get '/api/v1/workout-history', params: filters.merge(include_active: true, before_id: workouts(:two).id), headers: headers
+    assert_response :not_found
+    get '/api/v1/workout-history', params: { include_active: true }, headers: headers
+    assert_response :bad_request
+
+    [ { month: '2026-13' }, { month: [ '2026-03' ] }, { zone: 'Incorrect/Zone' } ].each do |params|
+      get path, params: params, headers: headers
+      assert_response :bad_request
+    end
+  end
+
   test 'history lists completed workouts on the selected local day and rejects foreign cursors' do
     user = users(:system)
     completed = workouts(:previous_logging)
@@ -196,6 +255,7 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
 
   test 'history applies owned gyms, inclusive local date bounds and matching cursors together' do
     user = users(:system)
+    user.update!(preferred_unit: 'lbs')
     gym = gyms(:system)
     other_gym = user.gyms.create!(name: 'Other history location')
     make_workout = ->(place, time) do
@@ -208,6 +268,14 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     last = make_workout.call(gym, '2026-03-10T03:59:59Z')
     after = make_workout.call(gym, '2026-03-10T04:00:00Z')
     other = make_workout.call(other_gym, '2026-03-09T23:30:00Z')
+    exercise = exercises(:system_press)
+    first_entry = first.workout_blocks.create!.workout_exercises.create!(exercise: exercise)
+    first_entry.exercise_sets.create!(weight_kg: 25, reps: 4, is_warmup: true)
+    first_entry.exercise_sets.create!(weight_kg: 50, reps: 5, is_warmup: false)
+    last_entry = last.workout_blocks.create!.workout_exercises.create!(exercise: exercise)
+    last_entry.exercise_sets.create!(weight_kg: 50, reps: 4, is_warmup: false)
+    last_entry.exercise_sets.create!(weight_kg: 0, reps: 4)
+    other.workout_blocks.create!.workout_exercises.create!(exercise: exercise).exercise_sets.create!(weight_kg: 100, reps: 10, is_warmup: false)
     path = '/api/v1/workout-history'
     headers = bearer(user)
     filters = { gym_id: gym.id, from: '2026-03-08', to: '2026-03-09', zone: 'America/New_York' }
@@ -216,10 +284,25 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_response :success
     page = response.parsed_body
     assert_equal [ last.id ] + middle.reverse.first(49).map(&:id), page.fetch('workouts').pluck('id')
+    assert_equal({ 'workout_count' => 52, 'working_set_count' => 2, 'volume' => 1212.54, 'unit' => 'lbs' }, page.fetch('totals'))
+    assert_equal({ 'exercise_count' => 1, 'set_count' => 2, 'duration_minutes' => 20, 'volume' => 440.92, 'muscle_groups' => [ 'Chest' ] },
+      page.fetch('workouts').first.fetch('history'))
     get path, params: filters.merge(before_id: page.fetch('next_before_id')), headers: headers
     assert_response :success
     assert_equal [ middle.first.id, first.id ], response.parsed_body.fetch('workouts').pluck('id')
     assert_nil response.parsed_body.fetch('next_before_id')
+    assert_equal page.fetch('totals'), response.parsed_body.fetch('totals')
+    assert_equal [ 2, 771.62 ], response.parsed_body.fetch('workouts').last.fetch('history').values_at('set_count', 'volume')
+
+    sign_in_as(user)
+    Time.use_zone('America/New_York') do
+      get workouts_path, params: filters.except(:zone)
+      assert_response :success
+      assert_select '#workout-history-totals .h5', count: 3 do |metrics|
+        assert_equal [ '52', '2', '1,212.54' ], metrics.map(&:text).map(&:strip)
+      end
+      assert_select '.workout-history-item', count: 52
+    end
 
     [ after, before, other ].each do |cursor|
       get path, params: filters.merge(before_id: cursor.id), headers: headers
@@ -339,6 +422,57 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_nil original.reload.finished_at
     assert_equal set_count, original.exercise_sets.count
+  end
+
+  test 'a workout can use a new personal exercise and equipment from its own gym' do
+    workout = workouts(:active_logging)
+    user = workout.user
+    headers = bearer(user)
+    workout_url = "/api/v1/workouts/#{workout.id}"
+
+    get workout_url, headers: headers
+    assert_response :ok
+    assert_equal workout.gym_id, response.parsed_body.fetch('gym_id')
+
+    post '/api/v1/library/exercises', params: { exercise: {
+      name: 'Native workout press', exercise_type: 'reps', has_weight: true, primary_muscle_group: 'chest'
+    } }, as: :json, headers: headers
+    assert_response :created
+    exercise_id = response.parsed_body.fetch('id')
+    assert_equal user.id, Exercise.find(exercise_id).user_id
+
+    input = { machine: { name: 'Native workout rack', equipment_type: 'barbell', display_unit: 'kg' } }
+    assert_no_difference('Machine.count') do
+      post "/api/v1/library/gyms/#{gyms(:one).id}/machines", params: input, as: :json, headers: headers
+      assert_response :not_found
+    end
+
+    other_gym = user.gyms.create!(name: 'Other gym')
+    post "/api/v1/library/gyms/#{other_gym.id}/machines", params: input, as: :json, headers: headers
+    assert_response :created
+    wrong_gym_machine_id = response.parsed_body.fetch('id')
+    assert_no_difference('WorkoutExercise.count') do
+      post "#{workout_url}/exercises", params: { exercise_id: exercise_id, machine_id: wrong_gym_machine_id },
+        as: :json, headers: headers
+      assert_response :not_found
+    end
+
+    post "/api/v1/library/gyms/#{workout.gym_id}/machines", params: input, as: :json, headers: headers
+    assert_response :created
+    machine_id = response.parsed_body.fetch('id')
+    get "#{workout_url}/equipment/for_exercise/#{exercise_id}", headers: headers
+    assert_response :ok
+    assert_includes response.parsed_body.pluck('id'), machine_id
+    refute_includes response.parsed_body.pluck('id'), wrong_gym_machine_id
+
+    assert_difference('WorkoutExercise.count', 1) do
+      post "#{workout_url}/exercises", params: { exercise_id: exercise_id, machine_id: machine_id },
+        as: :json, headers: headers
+      assert_response :created
+    end
+    entry = workout.workout_exercises.find_by!(exercise_id: exercise_id)
+    assert_equal machine_id, entry.machine_id
+    assert_equal workout.gym_id, response.parsed_body.fetch('gym_id')
   end
 
   test 'workout reordering preserves supersets and rejects stale lists and foreign gyms' do

@@ -72,7 +72,19 @@ enum APIError: LocalizedError, Equatable {
         case .rejected(_, "registration_closed"):
             "Registration is closed."
         case .rejected(_, "gym_in_use"):
-            "This gym is used in workout history."
+            "This gym or its equipment is used in workout history."
+        case .rejected(_, "gym_equipment_in_template"):
+            "A workout template still uses equipment at this gym. Update the template before deleting the gym."
+        case .rejected(_, "gym_removal_conflict"):
+            "This gym is still in use. The gym and its equipment were kept."
+        case .rejected(_, "equipment_in_template"):
+            "A workout template still uses this equipment. Update the template before deleting it."
+        case .rejected(_, "equipment_in_use"):
+            "This equipment is still in use. You can retire it to keep its history."
+        case .rejected(_, "exercise_in_template"):
+            "A workout template still references this exercise. Update the template before deleting the exercise."
+        case .rejected(_, "exercise_in_use"):
+            "This exercise is still in use. Its workout history was kept."
         case .rejected(401, _):
             "Your session expired. Please sign in again."
         case .rejected(429, _):
@@ -172,6 +184,15 @@ struct WorkoutSummary: Codable, Identifiable {
     let gym: String
     let startedAt: Date
     let finishedAt: Date?
+    var history: HistoryMetrics? = nil
+
+    struct HistoryMetrics: Codable {
+        let exerciseCount: Int
+        let setCount: Int
+        let durationMinutes: Int?
+        let volume: Double
+        let muscleGroups: [String]
+    }
 }
 
 struct WorkoutDetail: Codable, Identifiable {
@@ -182,6 +203,7 @@ struct WorkoutDetail: Codable, Identifiable {
     let blocks: [Block]
 
     var notes: String? = nil
+    var gymId: Int? = nil
     var canContinue: Bool? = nil
     var supportsExerciseEditing: Bool? = nil
     var variationOptions: WorkoutVariationOptions? = nil
@@ -212,10 +234,13 @@ struct WorkoutDetail: Codable, Identifiable {
         let loggingContext: WorkoutLoggingContext?
         let sets: [LoggedSet]
         var equipmentSetup: String? = nil
+        var formCues: [String]? = nil
         var variations: WorkoutVariations? = nil
         var variationSummary: String? = nil
         var plateLoaded: Bool? = nil
         var prescription: SetPrescription? = nil
+
+        var workingSetCount: Int { sets.lazy.filter { !$0.isWarmup }.count }
     }
 
     struct LoggedSet: Codable, Identifiable {
@@ -893,10 +918,17 @@ extension MobileAPI {
         let values: [(String, String?)] = [
             ("before_id", before.map(String.init)), ("gym_id", filters.gym.map { String($0.id) }),
             ("day", filters.day), ("from", filters.from), ("to", filters.to),
-            ("zone", filters.hasDateFilter ? filters.timeZone.identifier : nil)
+            ("zone", filters.hasDateFilter ? filters.timeZone.identifier : nil),
+            ("include_active", filters.includeActive ? "true" : nil)
         ]
         let query = values.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
         return try await authorized(["workout-history"], query: query)
+    }
+
+    func workoutCalendar(month: String?, timeZone: TimeZone) async throws -> WorkoutCalendarMonth {
+        var query = [URLQueryItem(name: "zone", value: timeZone.identifier)]
+        if let month { query.append(URLQueryItem(name: "month", value: month)) }
+        return try await authorized(["workout-calendar"], query: query)
     }
 
     func saveWorkoutTemplate(_ id: Int, name: String, description: String) async throws -> CatalogItem {

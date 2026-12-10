@@ -34,7 +34,15 @@ bin/rails test \
   test/integration/mobile_push_test.rb \
   test/integration/ios_parity_test.rb
 bundle exec rspec \
+  spec/javascript/service_worker_notifications_spec.rb \
   spec/requests/equipment_photo_storage_spec.rb \
+  spec/requests/exercise_library_removal_spec.rb \
+  spec/requests/gym_library_removal_spec.rb \
+  spec/requests/offline_workout_replay_spec.rb \
+  spec/requests/template_target_weight_spec.rb \
+  spec/requests/workout_cache_privacy_spec.rb \
+  spec/requests/workout_ui_regressions_spec.rb \
   spec/services/apns_client_spec.rb \
   spec/services/mobile_notification_delivery_spec.rb \
   spec/jobs/ai_notification_delivery_spec.rb
+node --test test/javascript/plate_loading_test.mjs test/javascript/workout_replay_test.mjs

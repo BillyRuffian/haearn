@@ -55,6 +55,44 @@ class MobileBodyMetricsTest < ActionDispatch::IntegrationTest
     assert_not BodyMetric.exists?(entry.id)
   end
 
+  test 'weight trends and changes use the weight history beyond the mixed-entry limit' do
+    user = users(:system)
+    user.update!(preferred_unit: 'kg')
+    older = user.body_metrics.create!(measured_at: 94.days.ago, weight_kg: 77)
+    prior = user.body_metrics.create!(measured_at: 32.days.ago, weight_kg: 79)
+    recorded_at = 20.days.ago
+    first = user.body_metrics.create!(measured_at: recorded_at, weight_kg: 82)
+    latest = user.body_metrics.create!(measured_at: recorded_at, weight_kg: 83)
+    # Measurement-only records can fill the entire legacy feed without hiding weights.
+    user.body_metrics.insert_all!(Array.new(101) { { measured_at: 1.day.ago, hips_cm: 92 } })
+    leg = user.body_metrics.create!(measured_at: Time.current, right_leg_cm: 57)
+    private_weight = users(:one).body_metrics.create!(measured_at: 1.day.ago, weight_kg: 141)
+
+    get '/api/v1/body-metrics', headers: bearer(user)
+    assert_response :ok
+    feed = response.parsed_body
+    assert schema('BodyMetricsFeed').valid?(feed)
+    assert_equal 100, feed.fetch('entries').size
+    assert_empty feed.fetch('entries').filter_map { |entry| entry['weight'] }
+
+    overview = feed.fetch('overview')
+    weights = overview.fetch('weight_entries')
+    assert_equal [ latest.id, first.id, prior.id, older.id ], weights.pluck('id')
+    assert_equal [ 4, 3, 2, nil ], weights.pluck('weight_change')
+    assert_equal [ prior.id, first.id, latest.id ], overview.fetch('weight_trend').pluck('id')
+    refute_includes overview.fetch('weight_trend').pluck('id'), private_weight.id
+    assert_equal 10, overview.fetch('measurement_entries').size
+    assert_equal leg.id, overview.fetch('measurement_entries').first.fetch('id')
+
+    sign_in_as user
+    get body_metrics_path
+    assert_response :ok
+    assert_select '[data-chart-points-value]' do |nodes|
+      assert_equal [ 79, 82, 83 ], JSON.parse(nodes.first['data-chart-points-value'])
+    end
+    assert_includes response.body, '57.0 cm'
+  end
+
   test 'Apple Health import is account scoped and remembers intentionally removed samples' do
     user = users(:system)
     other = users(:one)
@@ -84,6 +122,12 @@ class MobileBodyMetricsTest < ActionDispatch::IntegrationTest
     get '/api/v1/body-metrics', headers: headers
     imported = response.parsed_body.fetch('entries').find { |row| row.fetch('id') == entry.id }
     assert imported.fetch('from_apple_health')
+    assert response.parsed_body.dig('overview', 'weight_entries', 0, 'from_apple_health')
+
+    sign_in_as user
+    get body_metrics_path
+    assert_response :ok
+    assert_select 'span', text: 'Apple Health'
 
     assert_no_difference [ 'BodyMetric.count', 'AppleHealthWeightImport.count' ] do
       post url, params: { account_id: user.id, apple_health_weights: [ sample.merge(sample_id: sample[:sample_id].upcase) ] },

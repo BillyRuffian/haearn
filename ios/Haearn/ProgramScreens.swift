@@ -260,6 +260,7 @@ private struct ProgramSessionEditor: View {
 
 struct TodayTrainingScreen: View {
     @ObservedObject var model: HaearnModel
+    let weightUnit: PlanningWeightUnit
     let openWorkout: (Int) -> Void
     @State private var today: TrainingToday?
 
@@ -333,7 +334,9 @@ struct TodayTrainingScreen: View {
     private func prescriptionDetails(_ row: TrainingToday.Prescription) -> String {
         var parts = ["\(row.targetSets) sets"]
         if let reps = row.targetReps { parts.append("\(reps) reps") }
-        if row.targetWeightKg > 0 { parts.append("\(row.targetWeightKg.formatted()) kg") }
+        if row.targetWeightKg > 0 {
+            parts.append("\(weightUnit.formatted(kilograms: row.targetWeightKg)) \(weightUnit.rawValue)")
+        }
         return parts.joined(separator: " · ")
     }
 }

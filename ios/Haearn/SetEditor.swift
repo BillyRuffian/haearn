@@ -165,6 +165,14 @@ struct SetEditor: View {
             Form {
                 Section(exercise.name) {
                     if let machine = exercise.machine { LabeledContent("Equipment", value: machine) }
+                    if !warmup, let target = exercise.prescription {
+                        let load = target.summary(unit: exercise.unit)
+                        LabeledContent("Prescribed", value: load)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Prescribed")
+                            .accessibilityValue(load)
+                            .accessibilityIdentifier("set-prescription-target")
+                    }
                     fieldPair {
                         if exercise.hasWeight {
                             setField("Weight (\(exercise.unit))", field: .weight) {

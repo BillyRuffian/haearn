@@ -2,6 +2,16 @@ import XCTest
 @testable import Haearn
 
 final class MobileAPITests: XCTestCase {
+    func testPlanningTargetsConvertPoundsAndKeepKilogramsCanonical() {
+        let english = Locale(identifier: "en_GB")
+        XCTAssertEqual(PlanningWeightUnit.lbs.kilograms(from: 100), 45.359237, accuracy: 0.000001)
+        XCTAssertEqual(PlanningWeightUnit.lbs.formatted(kilograms: 45.36, locale: english), "100")
+        XCTAssertEqual(PlanningWeightUnit.kg.kilograms(from: 42.5), 42.5)
+        XCTAssertEqual(PlanningWeightUnit.kg.formatted(kilograms: 42.5, locale: english), "42.5")
+        let german = Locale(identifier: "de_DE")
+        XCTAssertEqual(PlanningWeightUnit.kg.formatted(kilograms: 42.5, locale: german), "42,5")
+    }
+
     func testPlateLoadingUsesBundledStandardsAndClosestSymmetricLoad() throws {
         let kg = try XCTUnwrap(PlateLoadingStandard.byUnit["kg"])
         let lbs = try XCTUnwrap(PlateLoadingStandard.byUnit["lbs"])

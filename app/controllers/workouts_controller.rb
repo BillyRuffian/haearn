@@ -2,36 +2,36 @@
 # Supports workout blocks for organizing exercises and enabling supersets
 # Each workout has a start time, optional finish time, gym, and multiple workout blocks
 class WorkoutsController < ApplicationController
+  include OfflineWorkoutReplay
+
+  before_action :verify_offline_workout_owner, only: %i[show finish], if: :offline_workout_replay?
   before_action :set_workout, only: %i[show edit update destroy finish continue_workout add_exercise copy reorder_blocks share_text]
 
   # GET /workouts
   # Lists all workouts with optional filters (gym, date range)
   def index
-    @workouts = Current.user.workouts.includes(:gym, workout_exercises: [ :exercise, { machine: :photos_attachments }, { exercise_sets: [] } ]).order(started_at: :desc)
-
-    @workouts = filter_workouts(@workouts)
-
+    workouts = Current.user.workouts.order(started_at: :desc)
+    @workouts = filter_workouts(workouts).preload(:gym, :exercise_sets, workout_exercises: :exercise)
+    @history_totals = WorkoutHistoryTotals.for(@workouts)
     @gyms = Current.user.gyms.ordered
     @active_workout = Current.user.active_workout
   end
 
   def calendar
-    @month = parsed_calendar_month
-    @prev_month = @month.prev_month
-    @next_month = @month.next_month
-    @start_date = @month.beginning_of_month.beginning_of_week(:monday)
-    @end_date = @month.end_of_month.end_of_week(:monday)
-    @workout_days = Current.user.workouts
-      .includes(:gym, :exercise_sets, :workout_exercises)
-      .where(started_at: @start_date.beginning_of_day..@end_date.end_of_day)
-      .order(:started_at)
-      .group_by { |workout| workout.started_at.to_date }
+    @calendar = WorkoutCalendar.new(Current.user, month: params[:month].presence)
+  rescue ArgumentError
+    @calendar = WorkoutCalendar.new(Current.user)
   end
 
   # GET /workouts/:id
   # Shows workout detail with all exercises, sets, and statistics
   # This is the main workout logging interface
   def show
+    if request.head? && offline_workout_replay?
+      response.headers['X-Haearn-Workout-Owner'] = Current.user.id.to_s
+      return head :no_content
+    end
+
     # Eager load all nested associations for performance
     @workout_blocks = @workout.workout_blocks.includes(
       workout_exercises: [ :exercise, { machine: :photos_attachments }, :exercise_sets ]
@@ -42,6 +42,11 @@ class WorkoutsController < ApplicationController
     @editing_notes = params[:editing_notes].present?
     if @workout.completed?
       @workout_analysis = params[:analysis_id].present? ? @workout.workout_analyses.find(params[:analysis_id]) : @workout.workout_analyses.newest_first.first
+    elsif request.get? && request.format.html? && request.query_string.empty? && !turbo_frame_request? && session[:admin_session_id].blank?
+      scope = workout_cache_scope
+      if cookies[:haearn_workout_scope] == scope
+        response.headers['X-Haearn-Offline-Workout'] = "#{scope}:#{4.hours.from_now.to_i}"
+      end
     end
   end
 
@@ -105,6 +110,8 @@ class WorkoutsController < ApplicationController
   # Marks workout as complete by setting finished_at timestamp
   def finish
     @workout.finish!
+    return acknowledge_offline_workout(@workout) if offline_workout_replay?
+
     redirect_to @workout, notice: 'Workout complete! 🎉'
   end
   # Continue a recently finished workout (within 1 hour)
@@ -255,13 +262,5 @@ class WorkoutsController < ApplicationController
   rescue ArgumentError
     @history_filter_error = 'Enter valid dates with the end date on or after the start date.'
     workouts.none
-  end
-
-  def parsed_calendar_month
-    return Date.current.beginning_of_month if params[:month].blank?
-
-    Date.strptime(params[:month], '%Y-%m').beginning_of_month
-  rescue ArgumentError
-    Date.current.beginning_of_month
   end
 end

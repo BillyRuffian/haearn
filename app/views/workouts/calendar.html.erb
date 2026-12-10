@@ -1,9 +1,9 @@
 <% content_for(:title) { "Workout Calendar | Haearn" } %>
 <% content_for(:body_class, "workout-calendar-page") %>
 
-<% month_workouts = @workout_days.values.flatten.select { |w| w.started_at.to_date.month == @month.month && w.started_at.to_date.year == @month.year } %>
-<% training_days_count = @workout_days.keys.count { |date| date.month == @month.month && date.year == @month.year } %>
-<% total_month_volume = month_workouts.sum(&:total_volume_kg) %>
+<% month_workouts_count = @calendar.month_days.sum { |day| day.workouts.size } %>
+<% training_days_count = @calendar.month_days.size %>
+<% total_month_volume = @calendar.month_days.sum(&:volume_kg) %>
 
 <div class="container py-4">
   <div class="d-flex justify-content-between align-items-center mb-4">
@@ -21,22 +21,24 @@
   <%= turbo_frame_tag "calendar" do %>
     <div class="card calendar-shell">
       <div class="card-header d-flex justify-content-between align-items-center calendar-month-header">
-        <%= link_to calendar_workouts_path(month: @prev_month.strftime('%Y-%m')),
-            class: "btn btn-sm btn-outline-secondary calendar-nav-button",
-            data: { turbo_frame: "calendar" } do %>
-          <i class="bi bi-chevron-left"></i>
+        <% if @calendar.previous_month %>
+          <%= link_to calendar_workouts_path(month: @calendar.previous_month.strftime('%Y-%m')),
+              class: "btn btn-sm btn-outline-secondary calendar-nav-button",
+              data: { turbo_frame: "calendar" } do %>
+            <i class="bi bi-chevron-left"></i>
+          <% end %>
         <% end %>
         <div class="calendar-month-title text-center">
-          <h4 class="mb-1"><%= @month.strftime('%B %Y') %></h4>
+          <h4 class="mb-1"><%= @calendar.month.strftime('%B %Y') %></h4>
           <div class="calendar-month-meta">
-            <span><%= pluralize(month_workouts.count, "workout") %></span>
+            <span><%= pluralize(month_workouts_count, "workout") %></span>
             <span class="calendar-month-meta-separator">•</span>
             <span><%= pluralize(training_days_count, "training day") %></span>
           </div>
         </div>
         <div class="calendar-nav-slot text-end">
-          <% if @next_month <= Date.current.beginning_of_month + 1.month %>
-            <%= link_to calendar_workouts_path(month: @next_month.strftime('%Y-%m')),
+          <% if @calendar.next_month %>
+            <%= link_to calendar_workouts_path(month: @calendar.next_month.strftime('%Y-%m')),
                 class: "btn btn-sm btn-outline-secondary calendar-nav-button",
                 data: { turbo_frame: "calendar" } do %>
               <i class="bi bi-chevron-right"></i>
@@ -57,11 +59,11 @@
 
         <!-- Calendar Days -->
         <div class="calendar-grid">
-          <% date = @start_date %>
-          <% while date <= @end_date %>
-            <% is_current_month = date.month == @month.month %>
-            <% is_today = date == Date.current %>
-            <% day_workouts = @workout_days[date] || [] %>
+          <% @calendar.days.each do |day| %>
+            <% date = day.date %>
+            <% is_current_month = date.month == @calendar.month.month %>
+            <% is_today = date == @calendar.today %>
+            <% day_workouts = day.workouts %>
             <% workout_count = day_workouts.count %>
             <% activity_level =
               if workout_count >= 4
@@ -73,9 +75,8 @@
               elsif workout_count >= 1
                 "activity-low"
               end %>
-            <% day_volume_kg = day_workouts.sum(&:total_volume_kg) %>
-            <% day_volume = day_workouts.any? ? Current.user.display_weight(day_volume_kg).round : nil %>
-            <% day_set_count = day_workouts.sum { |workout| workout.exercise_sets.count } %>
+            <% day_volume = day_workouts.any? ? Current.user.display_weight(day.volume_kg).round : nil %>
+            <% day_set_count = day.set_count %>
             <div class="calendar-day <%= 'other-month' unless is_current_month %> <%= 'today' if is_today %> <%= 'has-workout' if day_workouts.any? %> <%= activity_level %>">
               <div class="calendar-day-content">
                 <div class="calendar-day-top">
@@ -99,7 +100,7 @@
                   <% day_workouts.each do |workout| %>
                     <span class="calendar-workout-dot">
                       <span class="workout-indicator <%= workout.in_progress? ? 'in-progress' : 'completed' %>"
-                            title="<%= workout.gym&.name || 'Workout' %> — <%= pluralize(workout.workout_exercises.count, 'exercise') %>, <%= pluralize(workout.exercise_sets.count, 'set') %>">
+                            title="<%= workout.gym&.name || 'Workout' %> — <%= pluralize(workout.workout_exercises.size, 'exercise') %>, <%= pluralize(workout.exercise_sets.size, 'set') %>">
                       </span>
                     </span>
                   <% end %>
@@ -114,19 +115,18 @@
                 <span class="visually-hidden">View workouts for <%= date.strftime('%B %-d, %Y') %></span>
               <% end %>
             </div>
-            <% date += 1.day %>
           <% end %>
         </div>
       </div>
     </div>
 
     <!-- Monthly Summary -->
-    <% if month_workouts.any? %>
+    <% if month_workouts_count.positive? %>
       <div class="row g-3 mt-3">
         <div class="col-4">
           <div class="card text-center calendar-summary-card">
             <div class="card-body py-2">
-              <div class="h5 mb-0"><%= month_workouts.count %></div>
+            <div class="h5 mb-0"><%= month_workouts_count %></div>
               <small class="text-muted">Workouts</small>
             </div>
           </div>

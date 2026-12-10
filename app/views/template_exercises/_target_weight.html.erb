@@ -1,0 +1,5 @@
+<% unit = @target_weight_unit || Current.user.preferred_unit %>
+<% weight = @target_weight.nil? ? WeightConverter.from_kg(@template_exercise.target_weight_kg, unit) : @target_weight %>
+<%= label_tag :template_exercise_target_weight, "Weight (#{unit})", class: "form-label" %>
+<%= number_field_tag "template_exercise[target_weight]", weight, class: "form-control", step: "0.01", min: 0 %>
+<%= hidden_field_tag "template_exercise[target_weight_unit]", unit %>

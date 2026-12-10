@@ -15,15 +15,40 @@ module Api
       end
 
       def history
-        workouts = mobile_user.workouts.completed.preload(:gym).order(started_at: :desc, id: :desc)
-        workouts = filter_history(workouts)
+        workouts = mobile_user.workouts.order(started_at: :desc, id: :desc)
+        workouts = workouts.completed unless include_active_history?
+        filtered = filter_history(workouts)
+        workouts = filtered
         if params.key?(:before_id)
           before = workouts.find(history_id(params[:before_id]))
           workouts = workouts.where('started_at < :time OR (started_at = :time AND id < :id)', time: before.started_at, id: before.id)
         end
 
-        page = workouts.limit(51).to_a
-        render json: { workouts: page.first(50).map { |record| summary(record) }, next_before_id: page.size > 50 ? page[49].id : nil }
+        page = workouts.limit(51).preload(:gym, :exercise_sets, workout_exercises: :exercise).to_a
+        totals = WorkoutHistoryTotals.for(filtered)
+        render json: {
+          workouts: page.first(50).map { |record| summary(record).merge(history: workout_history_metrics(record)) },
+          next_before_id: page.size > 50 ? page[49].id : nil,
+          totals: totals.except(:volume_kg).merge(unit: mobile_user.preferred_unit, volume: mobile_user.display_weight(totals[:volume_kg]))
+        }
+      rescue ArgumentError
+        render_error(:bad_request, 'invalid_request')
+      end
+
+      def calendar
+        calendar = WorkoutCalendar.new(mobile_user, month: params[:month], zone: history_zone)
+        render json: {
+          month: calendar.month.strftime('%Y-%m'), today: calendar.today.iso8601,
+          previous_month: calendar.previous_month&.strftime('%Y-%m'), next_month: calendar.next_month&.strftime('%Y-%m'),
+          unit: mobile_user.preferred_unit,
+          workout_count: calendar.month_days.sum { |day| day.workouts.size },
+          training_days: calendar.month_days.size,
+          volume: mobile_user.display_weight(calendar.month_days.sum(&:volume_kg)).to_f,
+          days: calendar.days.map do |day|
+            { date: day.date.iso8601, workout_count: day.workouts.size, active_count: day.workouts.count(&:in_progress?),
+              set_count: day.set_count, volume: mobile_user.display_weight(day.volume_kg).to_f }
+          end
+        }
       rescue ArgumentError
         render_error(:bad_request, 'invalid_request')
       end
@@ -140,12 +165,11 @@ module Api
 
       def add_exercise
         exercise = Exercise.for_user(mobile_user).find(params[:exercise_id])
-        machine = @workout.gym.machines.active.find(params[:machine_id]) if params[:machine_id].present?
-        block = @workout.workout_blocks.find(params[:block_id]) if params[:block_id].present?
-
         added = @workout.with_lock do
           next unless @workout.in_progress?
 
+          machine = @workout.gym.machines.active.find(params[:machine_id]) if params[:machine_id].present?
+          block = @workout.workout_blocks.find(params[:block_id]) if params[:block_id].present?
           WorkoutExerciseAppender.call(workout: @workout, exercise: exercise, machine: machine, block: block)
         end
         return render_error(:conflict, 'workout_finished') unless added
@@ -328,6 +352,36 @@ module Api
 
       private
 
+      def workout_history_metrics(workout)
+        {
+          exercise_count: workout.workout_exercises.size,
+          set_count: workout.exercise_sets.size,
+          duration_minutes: workout.completed? ? workout.duration_minutes : nil,
+          volume: mobile_user.display_weight(workout.total_volume_kg),
+          muscle_groups: workout.muscle_groups_worked.filter_map { |group| Exercise::MUSCLE_GROUP_LABELS[group] }
+        }
+      end
+
+      def include_active_history?
+        case params[:include_active]
+        when nil, 'false' then false
+        when 'true'
+          raise ArgumentError if params[:day].blank?
+
+          true
+        else
+          raise ArgumentError
+        end
+      end
+
+      def history_zone
+        name = params[:zone].presence || 'UTC'
+        zone = Time.find_zone(name) if name.is_a?(String) && name.bytesize <= 100
+        raise ArgumentError unless zone
+
+        zone
+      end
+
       def filter_history(workouts)
         day = params[:day].presence
         from = params[:from]
@@ -335,11 +389,7 @@ module Api
         raise ArgumentError if day && (params.key?(:from) || params.key?(:to))
 
         if day || params.key?(:from) || params.key?(:to)
-          zone_name = params[:zone].presence || 'UTC'
-          zone = Time.find_zone(zone_name) if zone_name.is_a?(String)
-          raise ArgumentError unless zone
-
-          workouts = workouts.started_on_local_days(from: day || from, through: day || to, zone: zone)
+          workouts = workouts.started_on_local_days(from: day || from, through: day || to, zone: history_zone)
         end
         if params.key?(:gym_id)
           workouts = workouts.where(gym: mobile_user.gyms.find(history_id(params[:gym_id])))
@@ -456,7 +506,7 @@ module Api
 
       def detail
         blocks = @workout.workout_blocks.includes(workout_exercises: %i[exercise machine exercise_sets template_exercise])
-        summary(@workout).merge(notes: @workout.notes, can_continue: @workout.can_continue?, supports_exercise_editing: true,
+        summary(@workout).merge(gym_id: @workout.gym_id, notes: @workout.notes, can_continue: @workout.can_continue?, supports_exercise_editing: true,
           variation_options: variation_options, program_session: program_session_payload, blocks: blocks.map do |block|
             { id: block.id, rest_seconds: block.rest_seconds,
               exercises: block.workout_exercises.sort_by(&:position).map { |exercise| exercise_payload(exercise) } }
@@ -488,6 +538,7 @@ module Api
           has_weight: entry.exercise.has_weight?, machine: machine&.name, unit: unit,
           session_notes: entry.session_notes, persistent_notes: entry.persistent_notes, logging_context: logging_context(entry),
           equipment_setup: machine&.setup_memory_summary.presence,
+          form_cues: entry.exercise.cues_list,
           variations: entry.attributes.slice(*WorkoutExercise::VARIATION_FIELDS.map(&:to_s)).transform_values(&:presence),
           variation_summary: entry.variation_summary.presence,
           plate_loaded: machine&.plate_loaded? || false,

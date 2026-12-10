@@ -3,6 +3,14 @@ import SwiftUI
 struct WorkoutHistoryPage: Decodable {
     let workouts: [WorkoutSummary]
     let nextBeforeId: Int?
+    let totals: Totals?
+
+    struct Totals: Decodable {
+        let workoutCount: Int
+        let workingSetCount: Int
+        let volume: Double
+        let unit: String
+    }
 }
 
 struct WorkoutHistoryFilters: Equatable {
@@ -11,6 +19,7 @@ struct WorkoutHistoryFilters: Equatable {
     var from: String?
     var to: String?
     var timeZone = TimeZone.current
+    var includeActive = false
 
     var hasDateFilter: Bool { day != nil || from != nil || to != nil }
     var isActive: Bool { gym != nil || hasDateFilter }
@@ -26,17 +35,34 @@ struct WorkoutHistoryFilters: Equatable {
 
 struct WorkoutHistoryScreen: View {
     @ObservedObject var model: HaearnModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     let openWorkout: (Int) -> Void
+    let calendarDay: (day: WorkoutCalendarMonth.Day, unit: String)?
     @State private var workouts: [WorkoutSummary] = []
     @State private var nextBeforeId: Int?
+    @State private var totals: WorkoutHistoryPage.Totals?
     @State private var filters = WorkoutHistoryFilters()
     @State private var loadedFilters: WorkoutHistoryFilters?
     @State private var loading = true
     @State private var editingFilters = false
 
+    init(model: HaearnModel, calendarDay: (day: WorkoutCalendarMonth.Day, unit: String)? = nil,
+         timeZone: TimeZone = .current, openWorkout: @escaping (Int) -> Void) {
+        self.model = model
+        self.calendarDay = calendarDay
+        self.openWorkout = openWorkout
+        _filters = State(initialValue: WorkoutHistoryFilters(day: calendarDay?.day.date, timeZone: timeZone,
+                                                            includeActive: calendarDay != nil))
+    }
+
     var body: some View {
         List {
-            if filters.isActive {
+            if let calendarDay {
+                Section {
+                    LabeledContent("Sets", value: calendarDay.day.setCount.formatted())
+                    LabeledContent("Volume", value: calendarDay.day.volumeLabel(unit: calendarDay.unit))
+                }
+            } else if filters.isActive {
                 Section {
                     if let gym = filters.gym { LabeledContent("Gym", value: gym.name) }
                     if let dates = filters.dates { LabeledContent("Dates", value: dates) }
@@ -44,15 +70,19 @@ struct WorkoutHistoryScreen: View {
             }
 
             if loadedFilters == filters {
+                if calendarDay == nil, let totals, totals.workoutCount > 0 {
+                    totalsSection(totals)
+                }
                 if workouts.isEmpty {
-                    ContentUnavailableView(filters.isActive ? "No matching workouts" : "No completed workouts",
+                    ContentUnavailableView(calendarDay != nil ? "No workouts on this day" :
+                                              (filters.isActive ? "No matching workouts" : "No completed workouts"),
                                            systemImage: "calendar")
                 }
                 ForEach(workouts) { workout in
                     NavigationLink {
                         WorkoutScreen(model: model, id: workout.id, openWorkout: openWorkout)
                     } label: {
-                        LabeledContent(workout.gym, value: workout.startedAt.formatted(date: .abbreviated, time: .shortened))
+                        workoutRow(workout)
                     }
                     .accessibilityIdentifier("workout-history-row")
                 }
@@ -72,13 +102,24 @@ struct WorkoutHistoryScreen: View {
                 }
             }
         }
-        .navigationTitle("Workout history")
+        .navigationTitle(calendarDay.map { ProgramDate.display($0.day.date) } ?? "Workout history")
         .toolbar {
-            Button("Filter workouts", systemImage: filters.isActive ? "line.3.horizontal.decrease.circle.fill"
-                                                                    : "line.3.horizontal.decrease.circle") {
-                editingFilters = true
+            if calendarDay == nil {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    NavigationLink {
+                        WorkoutCalendarScreen(model: model, openWorkout: openWorkout)
+                    } label: {
+                        Label("Calendar", systemImage: "calendar").labelStyle(.iconOnly)
+                    }
+                    .accessibilityIdentifier("workout-calendar")
+
+                    Button("Filter workouts", systemImage: filters.isActive ? "line.3.horizontal.decrease.circle.fill"
+                                                                            : "line.3.horizontal.decrease.circle") {
+                        editingFilters = true
+                    }
+                    .labelStyle(.iconOnly)
+                }
             }
-            .labelStyle(.iconOnly)
         }
         .sheet(isPresented: $editingFilters) {
             WorkoutHistoryFilterEditor(model: model, selection: filters) { selection in
@@ -90,6 +131,64 @@ struct WorkoutHistoryScreen: View {
         }
         .task(id: filters) { await load(filters) }
         .refreshable { await load(filters) }
+    }
+
+    private func totalsSection(_ totals: WorkoutHistoryPage.Totals) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return Section("History totals") {
+            layout {
+                total("Workouts", value: totals.workoutCount.formatted(), id: "history-total-workouts")
+                total("Working sets", value: totals.workingSetCount.formatted(), id: "history-total-sets")
+                total("Volume", value: "\(totals.volume.formatted()) \(totals.unit)·reps", id: "history-total-volume")
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func total(_ name: String, value: String, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value).font(.subheadline.monospacedDigit().weight(.semibold))
+            Text(name).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(value)
+        .accessibilityIdentifier(id)
+    }
+
+    private func workoutRow(_ workout: WorkoutSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent {
+                Text(workout.startedAt.formatted(date: calendarDay == nil ? .abbreviated : .omitted, time: .shortened))
+            } label: {
+                Text(workout.gym).font(.headline)
+                if workout.finishedAt == nil {
+                    Text("In progress").foregroundStyle(.orange)
+                }
+            }
+            if let history = workout.history {
+                Text(rowMetrics(history)).font(.subheadline).foregroundStyle(.secondary)
+                if !history.muscleGroups.isEmpty {
+                    let visible = history.muscleGroups.prefix(5).joined(separator: " · ")
+                    let remaining = history.muscleGroups.count - 5
+                    Text(remaining > 0 ? "\(visible) · +\(remaining)" : visible)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func rowMetrics(_ history: WorkoutSummary.HistoryMetrics) -> String {
+        let exercises = history.exerciseCount == 1 ? "exercise" : "exercises"
+        let sets = history.setCount == 1 ? "set" : "sets"
+        var parts = ["\(history.exerciseCount.formatted()) \(exercises)", "\(history.setCount.formatted()) \(sets)"]
+        if let duration = history.durationMinutes { parts.append("\(duration.formatted()) min") }
+        if let unit = totals?.unit ?? calendarDay?.unit { parts.append("\(history.volume.formatted()) \(unit)·reps") }
+        return parts.joined(separator: " · ")
     }
 
     private func load(_ request: WorkoutHistoryFilters, before: Int? = nil) async {
@@ -106,9 +205,182 @@ struct WorkoutHistoryScreen: View {
             workouts.append(contentsOf: result.workouts.filter { !existing.contains($0.id) })
         } else {
             workouts = result.workouts
+            totals = result.totals
             loadedFilters = request
         }
         nextBeforeId = result.nextBeforeId
+    }
+}
+
+struct WorkoutCalendarMonth: Decodable {
+    struct Day: Decodable, Hashable, Identifiable {
+        let date: String
+        let workoutCount: Int
+        let activeCount: Int
+        let setCount: Int
+        let volume: Double
+
+        var id: String { date }
+        var number: String { String(Int(date.suffix(2)) ?? 0) }
+
+        func volumeLabel(unit: String) -> String {
+            "\(volume.formatted(.number.precision(.fractionLength(0...2)))) \(unit)·reps"
+        }
+    }
+
+    let month: String
+    let today: String
+    let previousMonth: String?
+    let nextMonth: String?
+    let unit: String
+    let workoutCount: Int
+    let trainingDays: Int
+    let volume: Double
+    let days: [Day]
+
+    var title: String {
+        ProgramDate.date(month + "-01")?.formatted(.dateTime.month(.wide).year()) ?? month
+    }
+}
+
+private struct WorkoutCalendarScreen: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
+    @ObservedObject var model: HaearnModel
+    let openWorkout: (Int) -> Void
+    @State private var timeZone = TimeZone.current
+    @State private var requestedMonth: String?
+    @State private var page: WorkoutCalendarMonth?
+    @State private var loading = true
+    @State private var selectedDay: WorkoutCalendarMonth.Day?
+
+    private let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 3), count: 7)
+
+    private var weekdays: [String] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        let days = calendar.shortStandaloneWeekdaySymbols
+        return Array(days.dropFirst()) + days.prefix(1)
+    }
+
+    var body: some View {
+        List {
+            if let page, requestedMonth == nil || page.month == requestedMonth {
+                Section {
+                    monthHeader(page)
+                    if typeSize.isAccessibilitySize {
+                        ForEach(page.days) { day in
+                            dayButton(day, in: page) {
+                                LabeledContent(ProgramDate.display(day.date), value: "\(day.workoutCount) workouts")
+                            }
+                        }
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 4) {
+                            ForEach(Array(weekdays.enumerated()), id: \.offset) { _, day in
+                                Text(day).font(.caption2).foregroundStyle(.secondary).accessibilityHidden(true)
+                            }
+                            ForEach(page.days) { day in
+                                dayButton(day, in: page) { dayCell(day, in: page) }
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top: 8, leading: 6, bottom: 8, trailing: 6))
+                    }
+                }
+                Section("Month summary") {
+                    LabeledContent("Workouts", value: page.workoutCount.formatted())
+                    LabeledContent("Training days", value: page.trainingDays.formatted())
+                    LabeledContent("Volume", value: "\(page.volume.formatted(.number.precision(.fractionLength(0...2)))) \(page.unit)·reps")
+                }
+            } else if loading {
+                ProgressView("Loading calendar")
+            } else {
+                Button("Retry calendar") { Task { await load(requestedMonth) } }
+            }
+        }
+        .navigationTitle("Workout calendar")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selectedDay) { day in
+            if let page {
+                WorkoutHistoryScreen(model: model, calendarDay: (day, page.unit), timeZone: timeZone, openWorkout: openWorkout)
+            }
+        }
+        .task(id: requestedMonth) { await load(requestedMonth) }
+        .refreshable { await load(requestedMonth) }
+    }
+
+    private func monthHeader(_ page: WorkoutCalendarMonth) -> some View {
+        HStack {
+            monthButton("Previous month", icon: "chevron.left", month: page.previousMonth)
+            Text(page.title)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("workout-calendar-month")
+            monthButton("Next month", icon: "chevron.right", month: page.nextMonth)
+        }
+    }
+
+    private func monthButton(_ title: String, icon: String, month: String?) -> some View {
+        Button {
+            guard let month else { return }
+            loading = true
+            requestedMonth = month
+        } label: {
+            Label(title, systemImage: icon)
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .disabled(month == nil)
+    }
+
+    private func dayButton<Label: View>(_ day: WorkoutCalendarMonth.Day, in page: WorkoutCalendarMonth,
+                                        @ViewBuilder label: () -> Label) -> some View {
+        Button {
+            selectedDay = day
+        } label: {
+            label()
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(ProgramDate.display(day.date))
+        .accessibilityValue("\(day.workoutCount) workouts, \(day.activeCount) in progress, \(day.setCount) sets, \(day.volumeLabel(unit: page.unit))")
+        .accessibilityIdentifier(day.date == page.today ? "workout-calendar-today" : "workout-calendar-day-\(day.date)")
+    }
+
+    private func dayCell(_ day: WorkoutCalendarMonth.Day, in page: WorkoutCalendarMonth) -> some View {
+        VStack(spacing: 2) {
+            Text(day.number).font(.subheadline.weight(day.date == page.today ? .bold : .medium))
+            HStack(spacing: 2) {
+                if day.activeCount > 0 {
+                    Image(systemName: "bolt.fill").font(.system(size: 7))
+                }
+                Text(day.workoutCount > 0 ? day.workoutCount.formatted() : " ")
+                    .font(.caption2)
+            }
+            .foregroundStyle(.orange)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .foregroundStyle(day.date.hasPrefix(page.month) ? .primary : .secondary)
+        .background(.orange.opacity(day.workoutCount > 0 ? 0.14 : 0), in: .rect(cornerRadius: 8))
+        .overlay {
+            if day.date == page.today {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(.orange.opacity(0.65))
+            }
+        }
+        .contentShape(.rect)
+    }
+
+    private func load(_ request: String?) async {
+        loading = true
+        let zone = timeZone
+        let result = await model.loadScreen(quietly: true) { try await $0.workoutCalendar(month: request, timeZone: zone) }
+        guard !Task.isCancelled, requestedMonth == request else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            loading = false
+            if let result { page = result }
+        }
     }
 }
 

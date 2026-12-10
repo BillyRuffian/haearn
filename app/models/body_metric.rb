@@ -31,6 +31,7 @@
 #  user_id  (user_id => users.id)
 #
 class BodyMetric < ApplicationRecord
+  MEASUREMENT_FIELDS = %i[chest_cm waist_cm hips_cm left_arm_cm right_arm_cm left_leg_cm right_leg_cm].freeze
   ANALYTICS_KEYS = %w[lift_ratios strength_score_trend].freeze
   ANALYTICS_UPDATE_COLUMNS = %w[weight_kg measured_at user_id].freeze
 
@@ -48,33 +49,15 @@ class BodyMetric < ApplicationRecord
   scope :ordered, -> { order(measured_at: :desc) }
   scope :recent, -> { where('measured_at >= ?', 90.days.ago).ordered }
   scope :with_weight, -> { where.not(weight_kg: nil) }
-  scope :with_measurements, -> { where.not(chest_cm: nil).or(where.not(waist_cm: nil)) }
+  scope :with_measurements, -> { MEASUREMENT_FIELDS.map { |field| where.not(field => nil) }.reduce(&:or) }
 
   # Get the most recent bodyweight for the user
   def self.current_weight_kg
     with_weight.ordered.first&.weight_kg
   end
 
-  # Calculate weight change from previous entry
-  def weight_change_kg
-    return nil unless weight_kg
-
-    previous = user.body_metrics
-                   .with_weight
-                   .where('measured_at < ?', measured_at)
-                   .ordered
-                   .first
-
-    return nil unless previous
-
-    weight_kg - previous.weight_kg
-  end
-
-  # Check if this entry has any measurements (not just weight)
   def has_measurements?
-    chest_cm.present? || waist_cm.present? || hips_cm.present? ||
-      left_arm_cm.present? || right_arm_cm.present? ||
-      left_leg_cm.present? || right_leg_cm.present?
+    MEASUREMENT_FIELDS.any? { |field| public_send(field).present? }
   end
 
   # Display weight in user's preferred unit

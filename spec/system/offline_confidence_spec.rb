@@ -19,8 +19,9 @@ RSpec.describe 'Offline sync confidence', type: :system, js: true do
 
     seed_offline_pending_item(
       "id" => 1,
-      "url" => workouts_path,
+      "url" => workout_workout_exercise_exercise_sets_path(workout, workout_exercise),
       "method" => "POST",
+      "ownerId" => user.id.to_s,
       "data" => { "example" => "payload" },
       "requestId" => "offline-confidence-test"
     )
@@ -86,6 +87,27 @@ RSpec.describe 'Offline sync confidence', type: :system, js: true do
     expect(page).to have_no_css('.offline-pending-set', wait: 10)
     expect(workout_exercise.exercise_sets.reload.count).to eq(starting_count + 2)
     expect(workout_exercise.exercise_sets.order(:id).last(2).map(&:reps)).to eq([ 10, 8 ])
+  end
+
+  it 'shows and replays only the signed-in account queue' do
+    visit workout_path(workout)
+    starting_count = workout_exercise.exercise_sets.count
+    path = workout_workout_exercise_exercise_sets_path(workout, workout_exercise)
+
+    [ [ user.id, 7 ], [ users(:two).id, 21 ], [ nil, 11 ] ].each do |owner_id, reps|
+      seed_offline_pending_item(
+        'ownerId' => owner_id&.to_s, 'url' => path, 'method' => 'POST',
+        'kind' => 'exercise_set', 'requestId' => "offline-scope-#{reps}",
+        'data' => { 'exercise_set[weight_value]' => '42.5', 'exercise_set[reps]' => reps.to_s }
+      )
+    end
+    page.execute_script("document.body.dispatchEvent(new CustomEvent('offline-form:queued', { bubbles: true }))")
+    expect(page).to have_css("[data-offline-target='queueCount']", text: '2', exact_text: true, visible: true)
+    click_button 'Sync now'
+
+    expect(page).to have_no_css("[data-offline-target='queueCount']", visible: true, wait: 10)
+    expect(workout_exercise.exercise_sets.reload.count).to eq(starting_count + 2)
+    expect(workout_exercise.exercise_sets.order(:id).last(2).map(&:reps)).to eq([ 7, 11 ])
   end
 
   it 'queues workout completion offline and finishes after reconnecting' do

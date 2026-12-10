@@ -105,6 +105,28 @@ class Exercise < ApplicationRecord
     records.where("name LIKE ? ESCAPE '!'", "%#{sanitize_sql_like(term, '!')}%")
   end
 
+  def owned_workout_exercises
+    workout_exercises.joins(:workout).where(workouts: { user_id: user_id })
+  end
+
+  def remove_from_library!(force:)
+    return :in_use unless user_id
+
+    with_lock(requires_new: true) do
+      next :used_in_template if TemplateExercise.exists?(exercise_id: id)
+
+      owned_entries = owned_workout_exercises
+      next :in_use if workout_exercises.where.not(id: owned_entries.select(:id)).exists?
+      next :confirmation_required if !force && owned_entries.exists?
+
+      owned_entries.find_each(&:remove_from_workout!)
+      destroy!
+      :deleted
+    end
+  rescue ActiveRecord::InvalidForeignKey, ActiveRecord::RecordNotDestroyed
+    :in_use
+  end
+
   # Check if this is a global (seeded) exercise vs user-created
   def global?
     user_id.nil?

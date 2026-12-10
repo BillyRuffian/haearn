@@ -58,7 +58,8 @@
               <i class="bi bi-archive"></i>
             <% end %>
           <% end %>
-          <%= button_to gym_machine_path(gym, machine), method: :delete, class: "btn btn-sm btn-outline-danger", data: { turbo_confirm: "Delete #{machine.name}?" } do %>
+          <%= button_to gym_machine_path(gym, machine), method: :delete, class: "btn btn-sm btn-outline-danger",
+              form: { data: { turbo_frame: "_top" } }, data: { turbo_confirm: "Delete #{machine.name}?" } do %>
             <i class="bi bi-trash"></i>
           <% end %>
         </div>

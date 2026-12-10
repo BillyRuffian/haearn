@@ -64,8 +64,7 @@ export default class extends Controller {
             </button>
           ` : ''}
           
-          <img src="${this.urlsValue[0]}" 
-               class="photo-display" 
+          <img class="photo-display"
                style="max-height: 85vh; max-width: 90vw; object-fit: contain; transition: opacity 0.15s ease;"
                alt="Machine photo">
           
@@ -77,6 +76,9 @@ export default class extends Controller {
         </div>
       </div>
     `
+
+    const photo = modal.querySelector('.photo-display')
+    photo.src = this.urlsValue[this.currentPhotoIndex]
 
     // Wire up button events directly
     const closeBtn = modal.querySelector('.photo-close-btn')
@@ -93,7 +95,7 @@ export default class extends Controller {
 
     // Setup touch gestures for mobile swipe
     if (this.urlsValue.length > 1) {
-      this.setupTouchGestures(modal.querySelector('.photo-display'))
+      this.setupTouchGestures(photo)
     }
 
     return modal

@@ -82,11 +82,16 @@ class MachinesController < ApplicationController
   end
 
   def destroy
-    @machine.destroy
-
-    respond_to do |format|
-      format.turbo_stream { render turbo_stream: turbo_stream.remove(@machine) }
-      format.html { redirect_to gym_path(@gym), notice: 'Equipment deleted.' }
+    case @machine.remove_from_library!
+    when :deleted
+      respond_to do |format|
+        format.turbo_stream { render turbo_stream: turbo_stream.remove(@machine) }
+        format.html { redirect_to gym_path(@gym), notice: 'Equipment deleted.' }
+      end
+    when :used_in_template
+      redirect_to gym_path(@gym), status: :see_other, alert: 'A workout template still uses this equipment. Update the template before deleting it.'
+    else
+      redirect_to gym_path(@gym), status: :see_other, alert: 'This equipment is still in use. You can retire it to keep its history.'
     end
   end
 

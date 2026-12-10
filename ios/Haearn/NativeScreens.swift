@@ -9,7 +9,7 @@ final class HaearnModel: ObservableObject {
     @Published var screen = Screen.opening
     @Published var workouts: WorkoutIndex?
     @Published var workout: WorkoutDetail?
-    @Published var gyms: [CatalogItem] = []
+    @Published var gyms: [GymRecord] = []
     @Published var notificationFeed: MobileNotificationFeed?
     @Published private(set) var nativePushSelection: MobileNotification?
     @Published private(set) var nativePushStatus: String?
@@ -382,7 +382,7 @@ final class HaearnModel: ObservableObject {
     }
 
     func loadGyms() async -> Bool {
-        await run { gyms = try await api.gyms() }
+        await run { gyms = try await api.libraryGyms() }
     }
 
     func loadShareText(_ id: Int) async -> String? {
@@ -742,6 +742,18 @@ final class HaearnModel: ObservableObject {
         return result
     }
 
+    func removeLibraryRecord(_ operation: (MobileAPI) async throws -> Void) async -> Result<Void, APIError>? {
+        await performPlanning { api in
+            do {
+                try await operation(api)
+                return .success(())
+            } catch let error as APIError {
+                guard case .rejected(status: 409, code: _) = error else { throw error }
+                return .failure(error)
+            }
+        }
+    }
+
     func loadScreen<Result>(quietly: Bool = false, _ operation: (MobileAPI) async throws -> Result) async -> Result? {
         var result: Result?
         await run(waitForIdle: true, quietly: quietly) { result = try await operation(api) }
@@ -881,7 +893,7 @@ struct SignedInScreen: View {
         TabView(selection: $tab) {
             WorkoutListScreen(model: model, path: $workoutPath)
                 .tabItem { Label("Workouts", systemImage: "dumbbell") }.tag(Tab.workouts)
-            PlanningScreen(model: model)
+            PlanningScreen(model: model, weightUnit: PlanningWeightUnit(rawValue: profile.preferredUnit) ?? .kg)
                 .tabItem { Label("Planning", systemImage: "calendar") }.tag(Tab.planning)
             BodyMetricsScreen(model: model)
                 .tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }.tag(Tab.progress)
@@ -1024,21 +1036,22 @@ struct WorkoutListScreen: View {
             }
             .sheet(isPresented: $choosingGym) {
                 NavigationStack {
+                    let preferredGym = model.gyms.first(where: { $0.default })
                     List {
+                        if let preferredGym {
+                            Section("Default gym") {
+                                workoutGymChoice(preferredGym)
+                                    .accessibilityIdentifier("workout-default-gym")
+                            }
+                        }
                         Section {
                             Button("New gym", systemImage: "plus.circle") { addingGym = true }
                         }
-                        if !model.gyms.isEmpty {
-                            Section("Your gyms") {
-                                ForEach(model.gyms) { gym in
-                                    Button(gym.name) {
-                                        Task {
-                                            if let id = await model.start(gymId: gym.id) {
-                                                choosingGym = false
-                                                path.append(id)
-                                            }
-                                        }
-                                    }
+                        let otherGyms = model.gyms.filter { !$0.default }
+                        if !otherGyms.isEmpty {
+                            Section(preferredGym == nil ? "Your gyms" : "Other gyms") {
+                                ForEach(otherGyms) { gym in
+                                    workoutGymChoice(gym)
                                 }
                             }
                         }
@@ -1046,11 +1059,22 @@ struct WorkoutListScreen: View {
                     .disabled(model.busy)
                     .sheet(isPresented: $addingGym) {
                         GymEditor(model: model, record: nil) { gym in
-                            model.gyms.insert(CatalogItem(id: gym.id, name: gym.name), at: 0)
+                            model.gyms.insert(gym, at: 0)
                         }
                     }
                     .navigationTitle("Choose gym")
                     .toolbar { Button("Cancel") { choosingGym = false } }
+                }
+            }
+        }
+    }
+
+    private func workoutGymChoice(_ gym: GymRecord) -> some View {
+        Button(gym.name) {
+            Task {
+                if let id = await model.start(gymId: gym.id) {
+                    choosingGym = false
+                    path.append(id)
                 }
             }
         }
@@ -1555,7 +1579,8 @@ struct WorkoutScreen: View {
 
     private func exerciseSummary(_ exercise: WorkoutDetail.Exercise) -> some View {
         let warmups = exercise.sets.filter(\.isWarmup).count
-        let working = exercise.sets.count - warmups
+        let working = exercise.workingSetCount
+        let workingSummary = exercise.prescription.map { "\(working) of \($0.sets) working" } ?? "\(working) working"
         let pending = model.pendingSets.filter { $0.workoutId == id && $0.exerciseId == exercise.id }
         return VStack(alignment: .leading, spacing: 7) {
             VStack(alignment: .leading, spacing: 3) {
@@ -1566,10 +1591,10 @@ struct WorkoutScreen: View {
                 if let variations = exercise.variationSummary {
                     Text(variations).font(.caption).foregroundStyle(.secondary)
                 }
-                if exercise.sets.isEmpty && pending.isEmpty {
+                if exercise.sets.isEmpty && pending.isEmpty && exercise.prescription == nil {
                     Text("No sets yet").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text(warmups > 0 ? "\(working) working · \(warmups) warm-up" : "\(working) working")
+                    Text(warmups > 0 ? "\(workingSummary) · \(warmups) warm-up" : workingSummary)
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                         .contentTransition(reduceMotion ? .identity : .numericText())
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: working)
@@ -1878,6 +1903,25 @@ struct ExercisePicker: View {
     @State private var equipment: [WorkoutEquipment]?
     @State private var lookedUpEquipment = false
     @State private var saving = false
+    @State private var catalogEditor: CatalogEditor?
+
+    private enum CatalogEditor: Identifiable {
+        case exercise
+        case equipment(CatalogItem)
+
+        var id: String {
+            switch self {
+            case .exercise: "exercise"
+            case .equipment(let gym): "equipment-\(gym.id)"
+            }
+        }
+    }
+
+    private var equipmentGym: CatalogItem? {
+        guard let workout = model.workout, workout.id == workoutId, workout.finishedAt == nil,
+              let id = workout.gymId, !model.usingOfflineData else { return nil }
+        return CatalogItem(id: id, name: workout.gym)
+    }
 
     var body: some View {
         NavigationStack {
@@ -1888,6 +1932,13 @@ struct ExercisePicker: View {
                                                 equipment: equipment, loading: !lookedUpEquipment,
                                                 selected: $selectedEquipment) { await loadEquipment(for: exercise) }
                         Section {
+                            if let gym = equipmentGym {
+                                Button("New equipment", systemImage: "plus.circle") {
+                                    catalogEditor = .equipment(gym)
+                                }
+                                .accessibilityIdentifier("workout-new-equipment")
+                                .disabled(model.busy)
+                            }
                             Button("Choose another exercise", systemImage: "arrow.left") {
                                 self.exercise = nil
                                 selectedEquipment = nil
@@ -1901,7 +1952,9 @@ struct ExercisePicker: View {
                         if !lookedUpEquipment { await loadEquipment(for: exercise) }
                     }
                 } else {
-                    ExerciseSearchResults(model: model, search: $search) { exercise = $0 }
+                    ExerciseSearchResults(model: model, search: $search, createExercise: {
+                        catalogEditor = .exercise
+                    }) { exercise = $0 }
                 }
             }
             .navigationTitle(purpose.title)
@@ -1923,6 +1976,20 @@ struct ExercisePicker: View {
                         .disabled(saving || model.busy)
                     }
                 }
+            }
+        }
+        .sheet(item: $catalogEditor) { editor in
+            switch editor {
+            case .exercise:
+                ExerciseLibraryEditor(model: model, record: nil, onChange: { record in
+                    if let record { exercise = CatalogItem(id: record.id, name: record.name) }
+                })
+            case .equipment(let gym):
+                MachineEditor(model: model, gymId: gym.id, machine: nil, gymName: gym.name, onChange: { machine in
+                    guard let machine, let exercise, equipmentGym?.id == gym.id else { return }
+                    selectedEquipment = WorkoutEquipment(id: machine.id, name: machine.name, recentRank: nil)
+                    await loadEquipment(for: exercise)
+                })
             }
         }
     }
@@ -1954,6 +2021,7 @@ struct ExercisePicker: View {
 struct ExerciseSearchResults: View {
     @ObservedObject var model: HaearnModel
     @Binding var search: String
+    var createExercise: (() -> Void)? = nil
     let select: (CatalogItem) -> Void
 
     @FocusState private var searchFocused: Bool
@@ -1971,6 +2039,14 @@ struct ExerciseSearchResults: View {
                     .focused($searchFocused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                if let createExercise, !model.usingOfflineData {
+                    Button("New exercise", systemImage: "plus.circle") {
+                        searchFocused = false
+                        createExercise()
+                    }
+                    .accessibilityIdentifier("workout-new-exercise")
+                    .disabled(model.busy)
+                }
             }
             Section {
                 if finishedQuery != request.query {
@@ -2056,6 +2132,9 @@ private struct WorkoutEquipmentOptions: View {
                 }
             }
             if let selected {
+                if equipment?.contains(where: { $0.id == selected.id }) != true {
+                    LabeledContent("Selected equipment", value: selected.name)
+                }
                 NavigationLink {
                     EquipmentPhotosScreen(model: model, machineId: selected.id, machineName: selected.name, canEdit: false)
                 } label: {

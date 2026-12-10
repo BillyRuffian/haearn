@@ -70,6 +70,50 @@ class MobileDashboardTest < ActionDispatch::IntegrationTest
     Rails.cache = original_cache
   end
 
+  test 'dashboard shares the monthly record count and todays saved prescription with the website' do
+    travel_to Time.zone.local(2026, 12, 1, 12) do
+      user = users(:system)
+      gym = gyms(:system)
+      exercise = user.exercises.create!(name: 'Dashboard Press', exercise_type: 'reps', has_weight: true, primary_muscle_group: 'chest')
+      older = user.workouts.create!(gym: gym, started_at: 1.day.ago - 1.hour, finished_at: 1.day.ago)
+      first = older.workout_blocks.create!.workout_exercises.create!(exercise: exercise)
+      first.exercise_sets.create!(weight_kg: 30, reps: 5, is_warmup: false, completed_at: 1.day.ago - 10.minutes)
+      first.exercise_sets.create!(weight_kg: 35, reps: 5, is_warmup: false, completed_at: 1.day.ago)
+      recent = user.workouts.create!(gym: gym, started_at: 2.hours.ago, finished_at: 1.hour.ago)
+      recent.workout_blocks.create!.workout_exercises.create!(exercise: exercise)
+        .exercise_sets.create!(weight_kg: 40, reps: 5, is_warmup: false, completed_at: 1.hour.ago)
+
+      template = user.workout_templates.create!(name: 'Tuesday template')
+      template.template_blocks.create!(position: 1).template_exercises.create!(exercise: exercise, target_sets: 3)
+      program = user.training_programs.create!(name: 'Power program', weeks_count: 2)
+      session = program.program_sessions.create!(workout_template: template, name: 'Prescribed push', weekday: Date.current.cwday, week_number: 1)
+      program.activate!(starts_on: Date.current.beginning_of_week)
+      TodaysPrescription.new(user: user).skip(session.id, skip_reason: 'time')
+      session.update!(name: 'Renamed push')
+      template.template_blocks.create!(position: 2).template_exercises.create!(exercise: exercise, target_sets: 2)
+
+      get '/api/v1/dashboard', headers: bearer(user)
+      assert_response :ok
+      result = response.parsed_body
+      assert_equal 2, result.fetch('prs_this_month')
+      assert_equal({ 'date' => '2026-12-01', 'program_name' => 'Power program', 'week' => 1, 'starts_on' => '2026-11-30',
+        'status' => 'scheduled', 'sessions' => [ 'Prescribed push' ], 'exercise_count' => 1 }, result.fetch('today_session'))
+      schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('TrainingDashboard')
+      assert schema.valid?(result), schema.validate(result).first.inspect
+
+      sign_in_as user
+      get root_path
+      assert_response :ok
+      assert_select '.dashboard-today-copy h2', text: 'Prescribed push'
+      assert_select '.dashboard-today-copy span', text: '1 prescribed exercise'
+      assert_select '.card-body', text: /2\s+PRs This Month/
+
+      get '/api/v1/dashboard', headers: bearer(users(:two))
+      assert_response :ok
+      assert_nil response.parsed_body.fetch('today_session')
+    end
+  end
+
   test 'full record timeline preserves record type and equipment beyond the dashboard preview' do
     travel_to Time.zone.local(2026, 12, 1, 12) do
       user = users(:system)

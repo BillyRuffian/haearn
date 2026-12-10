@@ -1,5 +1,20 @@
 import Foundation
 
+enum PlanningWeightUnit: String {
+    case kg, lbs
+
+    private static let kilogramsPerPound = 0.45359237
+
+    func kilograms(from value: Double) -> Double {
+        self == .lbs ? value * Self.kilogramsPerPound : value
+    }
+
+    func formatted(kilograms: Double, locale: Locale = .current) -> String {
+        let value = self == .lbs ? kilograms / Self.kilogramsPerPound : kilograms
+        return value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(locale))
+    }
+}
+
 struct AccountPreferences: Codable {
     var name: String
     var preferredUnit: String

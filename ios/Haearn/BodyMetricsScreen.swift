@@ -5,6 +5,37 @@ import SwiftUI
 struct BodyMetricsFeed: Decodable {
     let unit: String
     let entries: [BodyMetricEntry]
+    let overview: Overview?
+
+    var latestWeight: BodyMetricEntry? { weightEntries.first }
+
+    var weightEntries: [BodyMetricEntry] {
+        overview?.weightEntries ?? entries.filter { $0.weight != nil }
+    }
+
+    var measurementEntries: [BodyMetricEntry] {
+        overview?.measurementEntries ?? entries.filter { !$0.measurements.isEmpty }
+    }
+
+    var weightTrend: [WeighIn] {
+        if let overview { return overview.weightTrend }
+        let start = Calendar.current.date(byAdding: .day, value: -90, to: .now) ?? .now
+        return entries.reversed().filter { $0.measuredAt >= start }.compactMap { entry in
+            entry.weight.map { WeighIn(id: entry.id, measuredAt: entry.measuredAt, weight: $0) }
+        }
+    }
+
+    struct Overview: Decodable {
+        let weightEntries: [BodyMetricEntry]
+        let measurementEntries: [BodyMetricEntry]
+        let weightTrend: [WeighIn]
+    }
+
+    struct WeighIn: Decodable, Identifiable {
+        let id: Int
+        let measuredAt: Date
+        let weight: Double
+    }
 }
 
 enum BodyMeasurement: String, CaseIterable, CodingKey {
@@ -28,6 +59,7 @@ struct BodyMetricEntry: Decodable, Identifiable {
     let measuredAt: Date
     let notes: String?
     let weight: Double?
+    let weightChange: Double?
     let fromAppleHealth: Bool
     let measurements: [BodyMeasurement: Double]
 
@@ -37,6 +69,7 @@ struct BodyMetricEntry: Decodable, Identifiable {
         measuredAt = try values.decode(Date.self, forKey: .measuredAt)
         notes = try values.decodeIfPresent(String.self, forKey: .notes)
         weight = try values.decodeIfPresent(Double.self, forKey: .weight)
+        weightChange = try values.decodeIfPresent(Double.self, forKey: .weightChange)
         fromAppleHealth = try values.decodeIfPresent(Bool.self, forKey: .fromAppleHealth) ?? false
 
         let fields = try decoder.container(keyedBy: BodyMeasurement.self)
@@ -45,7 +78,7 @@ struct BodyMetricEntry: Decodable, Identifiable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, measuredAt, notes, weight, fromAppleHealth }
+    private enum CodingKeys: String, CodingKey { case id, measuredAt, notes, weight, weightChange, fromAppleHealth }
 }
 
 struct BodyMetricEdit: Encodable {
@@ -116,6 +149,7 @@ private struct AppleHealthBodyWeight {
 struct BodyMetricsScreen: View {
     @ObservedObject var model: HaearnModel
     @State private var feed: BodyMetricsFeed?
+    @State private var entryFilter: EntryFilter = .all
     @State private var deleting: BodyMetricEntry?
     @State private var confirmingHealthSync = false
     @State private var syncingHealth = false
@@ -129,6 +163,18 @@ struct BodyMetricsScreen: View {
 
     private var accountID: Int? { account?.id }
 
+    private enum EntryFilter: String, CaseIterable {
+        case all = "All entries", weight = "Weight", measurements = "Measurements"
+
+        func entries(in feed: BodyMetricsFeed) -> [BodyMetricEntry] {
+            switch self {
+            case .all: feed.entries
+            case .weight: feed.weightEntries
+            case .measurements: feed.measurementEntries
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -137,35 +183,53 @@ struct BodyMetricsScreen: View {
                     appleHealthControls(accountID: accountID)
                 }
                 if let feed {
-                    let weights = feed.entries.reversed().compactMap { entry in
-                        entry.weight.map { WeighIn(id: entry.id, date: entry.measuredAt, weight: $0) }
+                    if let latest = feed.latestWeight, let weight = latest.weight {
+                        Section("Latest weigh-in") {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(weight.formatted(.number.precision(.fractionLength(0...1)))) \(feed.unit)")
+                                    .font(.title.weight(.semibold).monospacedDigit())
+                                Text(latest.measuredAt, format: .dateTime.day().month().year())
+                                    .foregroundStyle(.secondary)
+                                if latest.fromAppleHealth {
+                                    Label("Apple Health", systemImage: "heart").font(.caption)
+                                }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Latest bodyweight")
+                            .accessibilityValue("\(weight.formatted()) \(feed.unit), \(latest.measuredAt.formatted(date: .abbreviated, time: .omitted))")
+                            .accessibilityIdentifier("latest-bodyweight")
+                        }
                     }
-                    if !weights.isEmpty {
-                        Section("Bodyweight (\(feed.unit))") {
-                            Chart(weights) { item in
-                                LineMark(x: .value("Date", item.date), y: .value("Bodyweight", item.weight))
-                                PointMark(x: .value("Date", item.date), y: .value("Bodyweight", item.weight))
-                                    .accessibilityLabel(item.date.formatted(date: .abbreviated, time: .omitted))
+                    if !feed.weightTrend.isEmpty {
+                        Section("90-day bodyweight trend (\(feed.unit))") {
+                            Chart(feed.weightTrend) { item in
+                                LineMark(x: .value("Date", item.measuredAt), y: .value("Bodyweight", item.weight))
+                                PointMark(x: .value("Date", item.measuredAt), y: .value("Bodyweight", item.weight))
+                                    .accessibilityLabel(item.measuredAt.formatted(date: .abbreviated, time: .omitted))
                                     .accessibilityValue("\(item.weight.formatted()) \(feed.unit)")
                             }
                             .chartYScale(domain: .automatic(includesZero: false))
                             .frame(height: 180)
                         }
                     }
-                    if feed.entries.isEmpty {
-                        ContentUnavailableView("No body metrics", systemImage: "chart.xyaxis.line")
-                    } else {
-                        Section("Recent entries") {
-                            ForEach(feed.entries) { entry in
-                                NavigationLink {
-                                    BodyMetricEditor(model: model, entry: entry, unit: feed.unit, refresh: load)
-                                } label: {
-                                    entryLabel(entry, unit: feed.unit)
-                                }
-                                .accessibilityIdentifier("body-metric-entry")
-                                .swipeActions(allowsFullSwipe: false) {
-                                    Button("Delete", role: .destructive) { deleting = entry }
-                                }
+                    Section("Recent entries") {
+                        Picker("Show", selection: $entryFilter) {
+                            ForEach(EntryFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .accessibilityIdentifier("body-metric-filter")
+                        let entries = entryFilter.entries(in: feed)
+                        if entries.isEmpty {
+                            Text("No matching entries").foregroundStyle(.secondary)
+                        }
+                        ForEach(entries) { entry in
+                            NavigationLink {
+                                BodyMetricEditor(model: model, entry: entry, unit: feed.unit, refresh: load)
+                            } label: {
+                                entryLabel(entry, unit: feed.unit)
+                            }
+                            .accessibilityIdentifier("body-metric-entry")
+                            .swipeActions(allowsFullSwipe: false) {
+                                Button("Delete", role: .destructive) { deleting = entry }
                             }
                         }
                     }
@@ -186,6 +250,8 @@ struct BodyMetricsScreen: View {
                 }
             }
             .task(id: accountID) {
+                feed = nil
+                entryFilter = .all
                 healthSyncStatus = nil
                 await load()
                 if let accountID, healthAccountID == accountID {
@@ -221,6 +287,16 @@ struct BodyMetricsScreen: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.measuredAt.formatted(date: .abbreviated, time: .shortened))
             if let weight = entry.weight { Text("\(weight.formatted()) \(unit)") }
+            if let change = entry.weightChange {
+                let magnitude = abs(change).formatted(.number.precision(.fractionLength(1)))
+                let rounded = (change * 10).rounded()
+                Label(rounded == 0 ? "No weight change" : "\(magnitude) \(unit) since previous weigh-in",
+                      systemImage: rounded == 0 ? "equal" : (rounded > 0 ? "arrow.up" : "arrow.down"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(rounded == 0 ? "No weight change" : "\(rounded > 0 ? "Up" : "Down") \(magnitude) \(unit) since previous weigh-in")
+                    .accessibilityIdentifier("body-metric-weight-change")
+            }
             if entry.fromAppleHealth {
                 Label("Apple Health", systemImage: "heart")
                     .font(.caption)
@@ -306,9 +382,10 @@ struct BodyMetricsScreen: View {
     }
 
     private func load() async {
-        if let result = await model.performPlanning({ try await $0.bodyMetrics() }) {
-            feed = result
-        }
+        guard let accountID,
+              let result = await model.loadScreen({ try await $0.bodyMetrics() }),
+              self.accountID == accountID else { return }
+        feed = result
     }
 
     private func delete(_ entry: BodyMetricEntry) async {
@@ -317,11 +394,6 @@ struct BodyMetricsScreen: View {
         }
     }
 
-    private struct WeighIn: Identifiable {
-        let id: Int
-        let date: Date
-        let weight: Double
-    }
 }
 
 private struct BodyMetricEditor: View {

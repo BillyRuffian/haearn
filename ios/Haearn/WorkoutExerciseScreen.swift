@@ -4,6 +4,13 @@ struct SetPrescription: Codable {
     let sets: Int
     let reps: Int?
     let weight: Double?
+
+    func summary(unit: String) -> String {
+        var parts = ["\(sets) sets"]
+        if let reps { parts.append("\(reps) reps") }
+        if let weight { parts.append("\(weight.formatted()) \(unit)") }
+        return parts.joined(separator: " · ")
+    }
 }
 
 struct ExerciseSessionContext: Decodable {
@@ -88,6 +95,18 @@ struct WorkoutExerciseScreen: View {
                let exercise = block.exercises.first(where: { $0.id == exerciseId }) {
                 let logging = workout.finishedAt == nil && model.pendingFinishId != workoutId
                 List {
+                    if let target = exercise.prescription {
+                        prescription(target, exercise: exercise)
+                    }
+                    if let cues = exercise.formCues, !cues.isEmpty {
+                        Section {
+                            DisclosureGroup("Form cues") {
+                                ForEach(cues.indices, id: \.self) { index in
+                                    Text(verbatim: cues[index]).font(.subheadline)
+                                }
+                            }
+                        }
+                    }
                     sets(exercise, logging: logging)
                     setup(exercise, canEditVariations: logging && workout.variationOptions != nil)
                     history(exercise)
@@ -212,8 +231,24 @@ struct WorkoutExerciseScreen: View {
             if let note = exercise.persistentNotes, !note.isEmpty { LabeledContent("Setup notes", value: note) }
             if let note = exercise.sessionNotes, !note.isEmpty { LabeledContent("Session notes", value: note) }
             Button("Edit notes", systemImage: "note.text") { editingNotes = true }.disabled(model.busy)
-            if let target = exercise.prescription {
-                LabeledContent("Prescribed", value: targetLabel(target, unit: exercise.unit))
+        }
+    }
+
+    private func prescription(_ target: SetPrescription, exercise: WorkoutDetail.Exercise) -> some View {
+        let progress = "\(exercise.workingSetCount) of \(target.sets)"
+        return Section("Prescribed") {
+            Text(target.summary(unit: exercise.unit))
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("prescription-target")
+            LabeledContent("Working sets logged", value: progress)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Working sets logged")
+                .accessibilityValue(progress)
+                .accessibilityIdentifier("prescription-working-sets")
+            if target.sets > 0 {
+                ProgressView(value: Double(min(exercise.workingSetCount, target.sets)), total: Double(target.sets))
+                    .tint(.orange)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -307,13 +342,6 @@ struct WorkoutExerciseScreen: View {
     private func setBackground(_ color: Color) -> some View {
         Color(uiColor: .secondarySystemGroupedBackground)
             .overlay(color.opacity(0.09))
-    }
-
-    private func targetLabel(_ target: SetPrescription, unit: String) -> String {
-        var parts = ["\(target.sets) sets"]
-        if let reps = target.reps { parts.append("\(reps) reps") }
-        if let weight = target.weight { parts.append("\(weight.formatted()) \(unit)") }
-        return parts.joined(separator: " · ")
     }
 
     private func duplicate(_ set: WorkoutDetail.LoggedSet, exercise: WorkoutDetail.Exercise) {

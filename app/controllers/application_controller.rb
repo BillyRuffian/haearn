@@ -5,10 +5,17 @@ class ApplicationController < ActionController::Base
   allow_browser versions: :modern
   stale_when_importmap_changes
 
+  after_action :prevent_private_page_caching
   after_action :verify_authorized, unless: :skip_pundit?
   after_action :verify_policy_scoped, if: :admin_index_action?
 
   private
+
+  def prevent_private_page_caching
+    return unless Current.session&.persisted? && %w[text/html text/vnd.turbo-stream.html].include?(response.media_type)
+
+    response.headers['Cache-Control'] = 'no-store'
+  end
 
   def pundit_user
     Current.user

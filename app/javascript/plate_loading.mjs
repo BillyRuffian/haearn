@@ -1,3 +1,4 @@
+// The browser and Node tests use this plate-loading calculation.
 export function planPlateLoad(target, standard) {
   if (!Number.isFinite(target) || target <= 0) return null
 

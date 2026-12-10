@@ -32,7 +32,7 @@
               <i class="bi bi-pencil"></i>
             <% end %>
             <% 
-              usage_count = exercise.workout_exercises.count
+              usage_count = exercise.owned_workout_exercises.count
               if usage_count > 0
                 confirm_msg = "DELETE #{exercise.name}?\n\nThis exercise has been logged #{usage_count} #{'time'.pluralize(usage_count)} in your workouts.\n\nThis will permanently delete ALL associated workout data including sets and history.\n\nThis cannot be undone!"
               else
@@ -43,6 +43,7 @@
                 method: :delete, 
                 class: "btn btn-sm btn-outline-danger", 
                 title: usage_count > 0 ? "#{usage_count} logged sessions" : "Delete",
+                form: { data: { turbo_frame: "_top" } },
                 data: { turbo_confirm: confirm_msg } do %>
               <i class="bi bi-trash"></i>
               <% if usage_count > 0 %>
