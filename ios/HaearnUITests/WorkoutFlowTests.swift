@@ -160,6 +160,15 @@ final class WorkoutFlowTests: XCTestCase {
         submitPassword(app, email: "editor@example.com")
         verify(app, code: "31415926")
         openActiveWorkout(app)
+        let editTimes = app.buttons["Edit workout times"]
+        if !editTimes.isHittable { app.swipeUp() }
+        tapWhenReady(editTimes)
+        let timesEditor = app.navigationBars["Workout times"]
+        XCTAssertTrue(timesEditor.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "workout-start-time").firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "workout-end-time").firstMatch.exists)
+        timesEditor.buttons["Save"].tap()
+        XCTAssertTrue(timesEditor.waitForNonExistence(timeout: 8))
         app.buttons["Edit exercises"].tap()
 
         let pressActions = app.buttons["Actions for Editing Press"]

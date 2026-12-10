@@ -205,6 +205,7 @@ Rails.application.routes.draw do
           post :repeat
           patch :continue
           patch :update_notes, path: 'notes'
+          patch :update_times, path: 'times'
           patch :change_gym, path: 'gym'
           patch :reorder_blocks
           patch :finish

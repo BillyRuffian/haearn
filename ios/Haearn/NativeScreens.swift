@@ -1149,6 +1149,7 @@ struct WorkoutScreen: View {
     @State private var sharing: SharePreview?
     @State private var savingTemplate = false
     @State private var editingNotes = false
+    @State private var editingTimes = false
     @State private var changingGym = false
     @State private var reordering = false
     @State private var confirmingDeletion = false
@@ -1278,6 +1279,11 @@ struct WorkoutScreen: View {
         }
         .sheet(isPresented: $editingNotes) {
             WorkoutNotesScreen(model: model, workoutId: id, notes: model.workout?.notes ?? "")
+        }
+        .sheet(isPresented: $editingTimes) {
+            if let workout = model.workout, workout.id == id {
+                WorkoutTimesScreen(model: model, workout: workout)
+            }
         }
     }
 
@@ -1516,6 +1522,8 @@ struct WorkoutScreen: View {
                        systemImage: "square.and.pencil") { editingNotes = true }
             }
             Section {
+                Button("Edit workout times", systemImage: "calendar.badge.clock") { editingTimes = true }
+                    .disabled(model.usingOfflineData || model.pendingFinishId == id)
                 Button("Change workout gym", systemImage: "building") {
                     Task { changingGym = await model.loadGyms() }
                 }
@@ -1690,6 +1698,67 @@ private struct WorkoutOrderScreen: View {
                         }
                     }
                     .disabled(model.busy)
+                }
+            }
+        }
+        .interactiveDismissDisabled(model.busy)
+    }
+}
+
+private struct WorkoutTimesScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: HaearnModel
+    let workoutId: Int
+    let isCompleted: Bool
+    @State private var start: Date
+    @State private var end: Date
+
+    init(model: HaearnModel, workout: WorkoutDetail) {
+        self.model = model
+        workoutId = workout.id
+        isCompleted = workout.finishedAt != nil
+        _start = State(initialValue: workout.startedAt)
+        _end = State(initialValue: workout.finishedAt ?? workout.startedAt)
+    }
+
+    private var error: String? {
+        if start > .now || (isCompleted && end > .now) { return "Workout times must be in the past." }
+        if isCompleted && end < start { return "End time must be at or after the start time." }
+        return nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Start time", selection: $start)
+                        .accessibilityIdentifier("workout-start-time")
+                    if isCompleted {
+                        DatePicker("End time", selection: $end)
+                            .accessibilityIdentifier("workout-end-time")
+                    }
+                } footer: {
+                    if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle("Workout times")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(model.busy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        Task {
+                            if await model.changeWorkout({
+                                try await $0.correctWorkoutTimes(workoutId, startedAt: start,
+                                                                finishedAt: isCompleted ? end : nil)
+                            }) != nil {
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(model.busy || error != nil)
                 }
             }
         }

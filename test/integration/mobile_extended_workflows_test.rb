@@ -119,6 +119,51 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_empty first.fetch('workouts').pluck('id') & response.parsed_body.fetch('workouts').pluck('id')
   end
 
+  test 'corrects the owned workout times and keeps its active or completed state' do
+    active = workouts(:active_logging)
+    completed = workouts(:previous_logging)
+    headers = bearer(active.user)
+    active_path = "/api/v1/workouts/#{active.id}/times"
+    completed_path = "/api/v1/workouts/#{completed.id}/times"
+    corrected_start = '2026-03-04T09:15:00+01:00'
+    corrected_end = '2026-03-04T08:45:00Z'
+    payload = { started_at: corrected_start, finished_at: corrected_end }
+
+    patch completed_path, params: payload, as: :json
+    assert_response :unauthorized
+    patch completed_path, params: payload, as: :json, headers: bearer(users(:two))
+    assert_response :not_found
+
+    patch active_path, params: payload, as: :json, headers: headers
+    assert_response :conflict
+    patch completed_path, params: payload.merge(finished_at: nil), as: :json, headers: headers
+    assert_response :conflict
+    patch completed_path, params: { started_at: corrected_start }, as: :json, headers: headers
+    assert_response :bad_request
+    patch completed_path, params: payload.merge(started_at: '2026-02-31T09:15:00Z'), as: :json, headers: headers
+    assert_response :bad_request
+    patch completed_path, params: payload.merge(started_at: '2026-03-04T09:15:00+99:00'), as: :json, headers: headers
+    assert_response :bad_request
+    patch completed_path, params: payload.merge(finished_at: '2026-03-04T08:14:59Z'), as: :json, headers: headers
+    assert_response :unprocessable_content
+    patch completed_path, params: payload.merge(finished_at: 1.day.from_now.iso8601), as: :json, headers: headers
+    assert_response :unprocessable_content
+    assert_equal completed.finished_at, completed.reload.finished_at
+
+    set_ids = completed.exercise_sets.ids
+    patch completed_path, params: payload, as: :json, headers: headers
+    assert_response :success
+    assert_equal '2026-03-04T08:15:00Z', response.parsed_body.fetch('started_at')
+    assert_equal corrected_end, response.parsed_body.fetch('finished_at')
+    assert_equal 30.minutes, completed.reload.duration
+    assert_equal set_ids, completed.exercise_sets.ids
+
+    patch active_path, params: { started_at: corrected_start, finished_at: nil }, as: :json, headers: headers
+    assert_response :success
+    assert_nil response.parsed_body.fetch('finished_at')
+    assert_equal active.id, active.user.active_workout.id
+  end
+
   test 'save workout as template copies equipment and set targets through the shared service' do
     workout = workouts(:previous_logging)
     path = "/api/v1/workouts/#{workout.id}/save_template"

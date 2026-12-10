@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 9, 2026
+> Last Updated: December 10, 2026
 
 ## Overview
 
@@ -43,6 +43,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Edit grip, stance, incline angle, and bar type in the native focused exercise screen.
 - [x] Surface recently used equipment, add live exercise search, distinguish current sets from past sets, and give the rest timer audible and visual cues.
 - [x] Create and select a gym from the native start-workout picker.
+- [x] Correct workout times in the native app and website while preserving workout state.
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
 - [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.

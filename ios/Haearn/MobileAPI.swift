@@ -79,6 +79,10 @@ enum APIError: LocalizedError, Equatable {
             "Too many attempts. Please try again shortly."
         case .rejected(_, "workout_finished"):
             "This workout has already finished."
+        case .rejected(_, "workout_state_changed"):
+            "The workout status changed. Reload the workout before editing its times."
+        case .rejected(_, "invalid_workout_times"):
+            "Workout times must be in the past and the end must be at or after the start."
         case .rejected(_, "workout_cannot_continue"):
             "You can resume a workout for up to one hour after finishing it."
         case .rejected(_, "active_workout_exists"):
@@ -464,6 +468,12 @@ final class MobileAPI {
         try await authorized(["workouts", String(id), "notes"], method: "PATCH", body: WorkoutNotesInput(notes: notes))
     }
 
+    func correctWorkoutTimes(_ id: Int, startedAt: Date, finishedAt: Date?) async throws -> WorkoutDetail {
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let body = WorkoutTimesInput(startedAt: format.format(startedAt), finishedAt: finishedAt.map(format.format))
+        return try await authorized(["workouts", String(id), "times"], method: "PATCH", body: body)
+    }
+
     func changeWorkoutGym(_ id: Int, gymId: Int) async throws -> WorkoutDetail {
         try await authorized(["workouts", String(id), "gym"], method: "PATCH", body: StartInput(gymId: gymId))
     }
@@ -479,6 +489,19 @@ final class MobileAPI {
     }
 
     private struct WorkoutNotesInput: Encodable { let notes: String }
+
+    private struct WorkoutTimesInput: Encodable {
+        let startedAt: String
+        let finishedAt: String?
+
+        enum CodingKeys: String, CodingKey { case startedAt, finishedAt }
+
+        func encode(to encoder: Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(startedAt, forKey: .startedAt)
+            try values.encode(finishedAt, forKey: .finishedAt)
+        }
+    }
 
     func addExercise(_ workoutId: Int, exerciseId: Int, machineId: Int?, blockId: Int?) async throws -> WorkoutDetail {
         try await authorized(["workouts", String(workoutId), "exercises"], method: "POST",

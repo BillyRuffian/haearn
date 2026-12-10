@@ -36,6 +36,33 @@ RSpec.describe 'Workout UI regressions', type: :request do
     expect(response.body).not_to include(add_exercise_workout_path(completed_workout))
   end
 
+  it 'saves the dates submitted by the workout edit form' do
+    workout = workouts(:one)
+    start_time = Time.zone.local(2026, 2, 2, 20, 15)
+    end_time = start_time + 45.minutes
+    attributes = {
+      gym_id: gym.id, notes: 'Corrected the time',
+      started_at: start_time.strftime('%Y-%m-%dT%H:%M'), finished_at: end_time.strftime('%Y-%m-%dT%H:%M')
+    }
+
+    patch workout_path(workout), params: { workout: attributes }
+    expect(response).to redirect_to(workout)
+    expect(workout.reload).to have_attributes(started_at: start_time, finished_at: end_time, notes: 'Corrected the time')
+
+    patch workout_path(workout), params: { workout: attributes.merge(finished_at: '') }
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(workout.reload.finished_at).to eq(end_time)
+
+    patch workout_path(workout), params: { workout: attributes.merge(gym_id: gyms(:two).id) }
+    expect(response).to have_http_status(:not_found)
+    expect(workout.reload.gym).to eq(gym)
+
+    expect do
+      post workouts_path, params: { workout: { gym_id: gyms(:two).id } }
+    end.not_to change(Workout, :count)
+    expect(response).to have_http_status(:not_found)
+  end
+
   it 'keeps the calendar link visible on the workout history page' do
     get workouts_path
 

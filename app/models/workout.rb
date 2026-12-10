@@ -114,6 +114,25 @@ class Workout < ApplicationRecord
     end
   end
 
+  def correct_times(started_at:, finished_at:, attributes: {})
+    with_lock do
+      next :state_changed if completed? != finished_at.present?
+
+      now = Time.current
+      unless started_at && started_at <= now && (!finished_at || finished_at.between?(started_at, now))
+        errors.add(:base, 'Workout times must be in the past and the end must be at or after the start.')
+        next :invalid_times
+      end
+
+      next :invalid_details unless update(attributes.merge(started_at: started_at, finished_at: finished_at))
+
+      if saved_change_to_finished_at? && program_session_execution&.completed?
+        program_session_execution.update!(completed_at: finished_at)
+      end
+      :updated
+    end
+  end
+
   def repeat_for_owner!
     user.with_lock do
       user.active_workout || user.workouts.create!(gym: gym, started_at: Time.current).tap do |copy|

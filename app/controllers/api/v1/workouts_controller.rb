@@ -6,7 +6,7 @@ module Api
       TRACKING_FIELDS = MobileWorkoutSetPayload::TRACKING_FIELDS
 
       before_action :find_workout, only: %i[
-        show finish repeat continue update_notes change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise replace_exercise move_exercise equipment exercise_equipment exercise_context generate_warmups update_exercise_notes update_variations create_set update_set duplicate_set delete_set
+        show finish repeat continue update_notes update_times change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise replace_exercise move_exercise equipment exercise_equipment exercise_context generate_warmups update_exercise_notes update_variations create_set update_set duplicate_set delete_set
       ]
 
       def index
@@ -88,6 +88,20 @@ module Api
 
         @workout.update!(notes: notes.presence)
         render json: detail
+      end
+
+      def update_times
+        started_at = workout_timestamp(params[:started_at])
+        finished_at = workout_timestamp(params[:finished_at])
+        unless started_at && params.key?(:finished_at) && (params[:finished_at].nil? || finished_at)
+          return render_error(:bad_request, 'invalid_request')
+        end
+
+        case @workout.correct_times(started_at: started_at, finished_at: finished_at)
+        when :updated then render json: detail
+        when :state_changed then render_error(:conflict, 'workout_state_changed')
+        else render_error(:unprocessable_content, 'invalid_workout_times')
+        end
       end
 
       def change_gym
@@ -321,6 +335,15 @@ module Api
       def parse_history_day(value)
         Date.iso8601(value) if value.is_a?(String) && /\A\d{4}-\d{2}-\d{2}\z/.match?(value)
       rescue Date::Error
+        nil
+      end
+
+      def workout_timestamp(value)
+        return unless value.is_a?(String) &&
+          /\A\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)\z/.match?(value)
+
+        DateTime.iso8601(value).to_time
+      rescue ArgumentError
         nil
       end
 

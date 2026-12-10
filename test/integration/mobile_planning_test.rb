@@ -22,7 +22,15 @@ class MobilePlanningTest < ActionDispatch::IntegrationTest
       entry.exercise_sets.create!(weight_kg: 40, reps: 8, is_warmup: nil)
       entry.exercise_sets.create!(weight_kg: 90, reps: 8, is_warmup: true)
       workout.finish!
-      assert_equal 1, workout.program_session_execution.reload.actual_sets
+      execution = workout.program_session_execution
+      assert_equal 1, execution.reload.actual_sets
+      corrected_end = 5.minutes.ago
+      patch "/api/v1/workouts/#{workout.id}/times", params: {
+        started_at: 45.minutes.ago.iso8601, finished_at: corrected_end.iso8601
+      }, as: :json, headers: owner
+      assert_response :ok
+      assert_equal 'completed', execution.reload.status
+      assert_equal corrected_end, execution.completed_at
       cycle.complete!
       future.update!(week_number: 1, weekday: 1, name: 'Changed schedule')
       first.update!(name: 'Renamed session')
