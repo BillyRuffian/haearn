@@ -12,6 +12,7 @@
     <%= csp_meta_tag %>
     <% if Current.user %>
       <meta name="haearn-workout-owner" content="<%= Current.user.id %>">
+      <meta name="turbo-cache-control" content="no-cache">
     <% end %>
 
     <%= yield :head %>

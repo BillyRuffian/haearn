@@ -43,6 +43,11 @@ class WorkoutsController < ApplicationController
     @editing_notes = params[:editing_notes].present?
     if @workout.completed?
       @workout_analysis = params[:analysis_id].present? ? @workout.workout_analyses.find(params[:analysis_id]) : @workout.workout_analyses.newest_first.first
+    elsif request.get? && request.format.html? && request.query_string.empty? && !turbo_frame_request? && session[:admin_session_id].blank?
+      scope = workout_cache_scope
+      if cookies[:haearn_workout_scope] == scope
+        response.headers['X-Haearn-Offline-Workout'] = "#{scope}:#{4.hours.from_now.to_i}"
+      end
     end
   end
 

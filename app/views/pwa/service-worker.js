@@ -1,17 +1,13 @@
 // Haearn Service Worker
 // Provides offline support and caching for the PWA
 
-const CACHE_VERSION = 'haearn-v9';
+const CACHE_VERSION = 'haearn-v10';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
-const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
-
-// App shell - files needed for basic app functionality
-const APP_SHELL = [
-  '/',
-  '/manifest.json'
-];
-
-const OPTIONAL_SHELL = [
+const WORKOUT_CACHE = `${CACHE_VERSION}-workout`;
+const WORKOUT_LEASE = 'X-Haearn-Offline-Workout';
+const WORKOUT_ROUTE = /^\/workouts\/[1-9]\d*$/;
+const SESSION_CHANGE = /^\/(?:session|registration|passwords|settings\/update_password|admin\/stop_impersonating|admin\/users\/\d+\/impersonate)(?:[/.]|$)/;
+const PUBLIC_ICONS = [
   '/favicon.svg',
   '/favicon.ico',
   '/apple-touch-icon.png',
@@ -20,76 +16,45 @@ const OPTIONAL_SHELL = [
   '/icon.png',
   '/icon.svg'
 ];
+let sessionChanges = 0;
+let workoutCacheTask = Promise.resolve();
 
-// Install event - cache app shell
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(STATIC_CACHE)
       .then(async (cache) => {
-        console.log('[SW] Caching app shell');
-        await cache.addAll(APP_SHELL);
-        await Promise.allSettled(OPTIONAL_SHELL.map((path) => cache.add(path)));
+        await cache.add('/manifest.json');
+        await Promise.allSettled(PUBLIC_ICONS.map((path) => cache.add(path)));
       })
       .then(() => self.skipWaiting())
   );
 });
 
-// Activate event - clean up old caches
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => {
-        return Promise.all(
-          keys
-            .filter((key) => key.startsWith('haearn-') && key !== STATIC_CACHE && key !== DYNAMIC_CACHE)
-            .map((key) => {
-              console.log('[SW] Removing old cache:', key);
-              return caches.delete(key);
-            })
-        );
-      })
-      .then(() => Promise.all([STATIC_CACHE, DYNAMIC_CACHE].map(removeCachedPrivateImages)))
+      .then((keys) => Promise.all(keys
+        .filter((key) => key.startsWith('haearn-') && key !== STATIC_CACHE && key !== WORKOUT_CACHE)
+        .map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
       .then(() => refreshNotificationBadge())
   );
 });
 
-// Fetch event - network-first for HTML/API, cache-first for assets
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-
-  // Private images and notification state require a fresh account check.
-  if (url.origin === location.origin &&
-      (url.pathname.startsWith('/notifications') || isPrivateImagePath(url.pathname))) {
-    event.respondWith(fetch(request, { cache: 'no-store' }));
-    return;
-  }
-
-  // Skip non-GET requests
-  if (request.method !== 'GET') return;
-
-  // Skip external requests
   if (url.origin !== location.origin) return;
 
-  // Skip Turbo Stream requests
-  if (request.headers.get('Accept')?.includes('text/vnd.turbo-stream.html')) return;
-
-  // Network-first for HTML pages and API calls
-  if (request.headers.get('Accept')?.includes('text/html') ||
-    url.pathname.startsWith('/api/')) {
-    event.respondWith(networkFirst(request));
-    return;
-  }
-
-  // Cache-first for static assets (JS, CSS, images)
-  if (isStaticAsset(url.pathname)) {
+  if (url.pathname.startsWith('/notifications') || isPrivateImagePath(url.pathname)) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+  } else if (request.method !== 'GET') {
+    if (SESSION_CHANGE.test(url.pathname)) event.respondWith(changeSession(request));
+  } else if (isStaticAsset(url.pathname)) {
     event.respondWith(cacheFirst(request));
-    return;
+  } else if (isFullPage(request)) {
+    event.respondWith(servePage(request, url));
   }
-
-  // Network-first for everything else
-  event.respondWith(networkFirst(request));
 });
 
 function isPrivateImagePath(pathname) {
@@ -99,64 +64,125 @@ function isPrivateImagePath(pathname) {
     /^\/api\/v1\/(?:library\/equipment\/[^/]+\/photos|progress-photos)\/[^/]+\/image(?:\.[^/]+)?\/?$/.test(pathname);
 }
 
-async function removeCachedPrivateImages(name) {
-  const cache = await caches.open(name);
-  const requests = await cache.keys();
-  await Promise.all(requests.filter(({ url }) => {
-    const parsed = new URL(url);
-    return parsed.origin === location.origin && isPrivateImagePath(parsed.pathname);
-  }).map((request) => cache.delete(request)));
-}
-
-// Check if request is for a static asset
 function isStaticAsset(pathname) {
-  return pathname.match(/\.(m?js|css|png|jpg|jpeg|gif|svg|woff|woff2|ttf|eot|ico)$/);
+  return pathname === '/manifest.json' || PUBLIC_ICONS.includes(pathname) ||
+    (pathname.startsWith('/assets/') && /\.(m?js|css|png|jpe?g|gif|svg|webp|woff2?|ttf|eot|ico)$/.test(pathname));
 }
 
-// Cache-first strategy - for static assets
+function isFullPage(request) {
+  const accept = request.headers.get('Accept');
+  return !request.headers.has('Turbo-Frame') && !accept?.includes('text/vnd.turbo-stream.html') &&
+    (request.mode === 'navigate' || accept?.includes('text/html'));
+}
+
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
-  if (cached) {
-    return cached;
-  }
-
   try {
+    const cache = await caches.open(STATIC_CACHE);
+    const cached = await cache.match(request);
+    if (cached) return cached;
+
     const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(STATIC_CACHE);
-      cache.put(request, response.clone());
+    if (response.ok && !response.redirected && !response.headers.get('Cache-Control')?.includes('no-store') &&
+        !response.headers.get('Content-Type')?.includes('text/html')) {
+      await cache.put(request, response.clone()).catch(() => {});
     }
     return response;
-  } catch (error) {
-    console.log('[SW] Cache-first fetch failed:', error);
+  } catch (_) {
     return new Response('Offline', { status: 503 });
   }
 }
 
-// Network-first strategy - for dynamic content
-async function networkFirst(request) {
+function updateWorkoutCache(action) {
+  workoutCacheTask = workoutCacheTask.catch(() => {}).then(action);
+  return workoutCacheTask;
+}
+
+async function changeSession(request) {
+  sessionChanges += 1;
   try {
-    const response = await fetch(request);
-    if (response.ok && !response.headers.get('Cache-Control')?.includes('no-store')) {
-      const cache = await caches.open(DYNAMIC_CACHE);
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch (error) {
-    console.log('[SW] Network-first fetch failed, trying cache');
-    const cached = await caches.match(request);
-    if (cached) {
-      return cached;
-    }
-
-    // Return offline page for HTML requests
-    if (request.headers.get('Accept')?.includes('text/html')) {
-      const fallback = await caches.match('/');
-      if (fallback) return fallback;
-    }
-
-    return new Response('Offline', { status: 503 });
+    await updateWorkoutCache(() => caches.delete(WORKOUT_CACHE)).catch(() => {});
+    return await fetch(request, { cache: 'no-store' });
+  } finally {
+    sessionChanges -= 1;
   }
+}
+
+async function browserWorkoutScope() {
+  if (sessionChanges) return null;
+  try {
+    const cookie = await self.cookieStore?.get('haearn_workout_scope');
+    return !sessionChanges && /^[a-f0-9]{64}$/.test(cookie?.value) ? cookie.value : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function hasWorkoutLease(response, scope) {
+  const lease = /^([a-f0-9]{64}):([0-9]{1,14})$/.exec(response?.headers.get(WORKOUT_LEASE) || '');
+  return lease && lease[1] === scope && Number(lease[2]) * 1000 > Date.now();
+}
+
+async function rememberWorkout(request, response, scope) {
+  if (scope !== await browserWorkoutScope() || sessionChanges) return;
+
+  const cache = await caches.open(WORKOUT_CACHE);
+  if (!response.ok || response.redirected || !hasWorkoutLease(response, scope)) {
+    await cache.delete(request, { ignoreVary: true });
+    return;
+  }
+
+  // The cached page never participates in setting browser authentication cookies.
+  const headers = new Headers(response.headers);
+  ['Set-Cookie', 'Content-Length', 'Content-Encoding', 'Vary'].forEach((name) => headers.delete(name));
+  await cache.put(request, new Response(response.clone().body, { headers }));
+  const requests = await cache.keys();
+  await Promise.all(requests.filter((saved) => saved.url !== request.url).map((saved) => cache.delete(saved)));
+}
+
+async function offlineWorkout() {
+  const scope = await browserWorkoutScope();
+  if (!scope) return null;
+
+  return updateWorkoutCache(async () => {
+    const cache = await caches.open(WORKOUT_CACHE);
+    const [saved] = await cache.keys();
+    if (!saved) return null;
+    const url = new URL(saved.url);
+    const response = await cache.match(saved);
+    if (url.origin !== location.origin || url.search || !WORKOUT_ROUTE.test(url.pathname) ||
+        !hasWorkoutLease(response, scope)) {
+      await cache.delete(saved);
+      return null;
+    }
+    return scope === await browserWorkoutScope() ? { url, response, scope } : null;
+  });
+}
+
+async function servePage(request, url) {
+  const canSave = WORKOUT_ROUTE.test(url.pathname) && !url.search;
+  const scope = canSave ? await browserWorkoutScope() : null;
+  let response;
+  try {
+    response = await fetch(request, { cache: 'no-store' });
+  } catch (_) {
+    const saved = await offlineWorkout().catch(() => null);
+    const workout = saved && saved.scope === await browserWorkoutScope() ? saved : null;
+    if (workout && workout.url.href === url.href) return workout.response;
+    return offlinePage(workout?.url.pathname);
+  }
+
+  if (scope) await updateWorkoutCache(() => rememberWorkout(request, response, scope)).catch(() => {});
+  return response;
+}
+
+function offlinePage(workoutPath) {
+  const resume = workoutPath ? `<p><a href="${workoutPath}">Resume cached workout</a></p>` : '';
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Haearn is offline</title><body><main><h1>Haearn is offline</h1>
+    <p>Reconnect to load this page.</p>${resume}</main></body></html>`, {
+    status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
+  });
 }
 
 // Background sync for offline workouts

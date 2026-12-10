@@ -11,6 +11,9 @@ function worker({ badgeSupported = true, cachedPaths = [] } = {}) {
     const url = typeof request === 'string' ? request : request.url
     requests.push({ url, options })
     if (state.offline) throw new Error('Offline')
+    if (state.page && !new URL(url, 'https://haearn.test').pathname.startsWith('/notifications')) {
+      return state.page(request)
+    }
     if (url.endsWith('/read') && options.method === 'PATCH') state.count--
     return {
       ok: !state.unauthorized && !state.failure,
@@ -22,6 +25,7 @@ function worker({ badgeSupported = true, cachedPaths = [] } = {}) {
   const client = { url: 'https://haearn.test/', postMessage: data => messages.push(data), focus: async () => {} }
   const self = {
     location: { origin: 'https://haearn.test' },
+    cookieStore: { get: async () => state.scope ? { value: state.scope } : null },
     navigator: badgeSupported ? {
       setAppBadge: async count => badges.push(['set', count]),
       clearAppBadge: async () => badges.push(['clear'])
@@ -36,25 +40,37 @@ function worker({ badgeSupported = true, cachedPaths = [] } = {}) {
       getNotifications: async () => []
     }
   }
-  const cached = new Set(cachedPaths.map(path => ({ url: new URL(path, self.location.origin).href })))
+  const cacheURL = request => new URL(request.url || request, self.location.origin).href
+  const stores = new Map([
+    ['haearn-v9-dynamic', new Map(cachedPaths.map(path => [cacheURL(path), new Response('old private content')]))]
+  ])
   const caches = {
-    keys: async () => [],
-    delete: async () => {},
-    match: async () => { throw new Error('Must not read cached private responses') },
-    open: async name => ({
-      keys: async () => name.endsWith('-static') ? [...cached] : [],
-      delete: async request => cached.delete(request)
-    })
+    keys: async () => [...stores.keys()],
+    delete: async name => stores.delete(name),
+    open: async name => {
+      if (!stores.has(name)) stores.set(name, new Map())
+      const cache = stores.get(name)
+      return {
+        keys: async () => [...cache.keys()].map(url => ({ url })),
+        delete: async request => cache.delete(cacheURL(request)),
+        put: async (request, response) => cache.set(cacheURL(request), response),
+        match: async request => cache.get(cacheURL(request))?.clone()
+      }
+    }
   }
-  const context = vm.createContext({ self, location: self.location, URL, fetch, console, caches })
+  const context = vm.createContext({ self, location: self.location, URL, Headers, Response, fetch, console, caches })
   vm.runInContext(readFileSync(resolve(__dirname, '../../app/views/pwa/service-worker.js'), 'utf8'), context)
   async function emit(name, data = {}) {
     const pending = []
     handlers[name]({ ...data, waitUntil: promise => pending.push(promise), respondWith: promise => pending.push(promise) })
     if (name !== 'fetch') assert.equal(pending.length, 1, 'event lifetime must be extended synchronously')
-    await Promise.all(pending)
+    const [response] = await Promise.all(pending)
+    return response
   }
-  return { state, badges, shown, requests, messages, opened, emit, client, self, cached }
+  const navigate = (path, options = {}) => emit('fetch', { request: {
+    url: cacheURL(path), method: 'GET', mode: 'navigate', headers: new Headers({ Accept: 'text/html' }), ...options
+  } })
+  return { state, badges, shown, requests, messages, opened, emit, client, self, stores, navigate }
 }
 
 test('a push displays a notification and sets the current server count instead of stale payload data', async () => {
@@ -154,7 +170,7 @@ test('activation and background sync reconcile badges while preserving workout s
   assert.equal(w.messages[0].type, 'SYNC_WORKOUTS')
 })
 
-test('private images bypass the response cache and activation removes cached photo URLs', async () => {
+test('private images bypass the response cache and activation removes older private responses', async () => {
   const photoPaths = [
     '/gyms/1/machines/2/photos/3?size=thumbnail',
     '/progress_photos/3/image.jpg',
@@ -171,7 +187,103 @@ test('private images bypass the response cache and activation removes cached pho
     assert.equal(w.requests.at(-1).options.cache, 'no-store')
   }
   await w.emit('activate')
-  assert.deepEqual([...w.cached].map(({ url }) => new URL(url).pathname), [workoutPath])
+  assert.equal(w.stores.size, 0)
+})
+
+const scopeA = 'a'.repeat(64)
+const scopeB = 'b'.repeat(64)
+
+function workoutPage(scope = scopeA, expires = Math.floor(Date.now() / 1000) + 3600) {
+  return new Response('My workout details', { headers: {
+    'Content-Type': 'text/html',
+    'X-Haearn-Offline-Workout': `${scope}:${expires}`,
+    'Set-Cookie': 'session_id=fixture'
+  } })
+}
+
+test('only the exact active workout reopens and only in the browser session that loaded it', async () => {
+  const w = worker()
+  w.state.scope = scopeA
+  w.state.page = () => workoutPage()
+  await w.navigate('/workouts/4')
+  w.state.offline = true
+
+  const cached = await w.navigate('/workouts/4')
+  assert.equal(await cached.text(), 'My workout details')
+  assert.equal(cached.headers.get('Set-Cookie'), null)
+  const landing = await w.navigate('/')
+  assert.equal(landing.status, 503)
+  assert.match(await landing.text(), /href="\/workouts\/4">Resume cached workout/)
+  assert.equal((await w.navigate('/workouts/4?analysis_id=1')).status, 503)
+
+  delete w.state.scope
+  assert.doesNotMatch(await (await w.navigate('/workouts/4')).text(), /My workout details|Resume cached workout/)
+  w.state.scope = scopeB
+  assert.doesNotMatch(await (await w.navigate('/')).text(), /\/workouts\/4|Resume cached workout/)
+})
+
+test('only the latest active workout is retained, and a fresh response without a lease removes it', async () => {
+  const w = worker()
+  w.state.scope = scopeA
+  w.state.page = () => workoutPage()
+  await w.navigate('/workouts/4')
+  await w.navigate('/workouts/5')
+  w.state.offline = true
+  assert.equal((await w.navigate('/workouts/4')).status, 503)
+  assert.equal(await (await w.navigate('/workouts/5')).text(), 'My workout details')
+  w.state.offline = false
+  w.state.page = () => new Response('Completed workout')
+  await w.navigate('/workouts/5')
+  w.state.offline = true
+  assert.doesNotMatch(await (await w.navigate('/')).text(), /Resume cached workout/)
+})
+
+test('dashboard, history and partial responses are never saved; a stale or unavailable lease cannot reopen a workout', async () => {
+  const w = worker()
+  w.state.scope = scopeA
+  w.state.page = () => workoutPage()
+  await w.navigate('/')
+  await w.navigate('/workouts')
+  await w.navigate('/workouts/4', { headers: new Headers({ 'Turbo-Frame': 'sets' }) })
+  assert.equal(w.stores.size, 1) // The mock contains the legacy cache until activation.
+  w.state.page = () => workoutPage(scopeA, Math.floor(Date.now() / 1000) - 1)
+  await w.navigate('/workouts/4')
+  w.state.offline = true
+  assert.doesNotMatch(await (await w.navigate('/')).text(), /Resume cached workout/)
+
+  w.state.offline = false
+  w.state.page = () => workoutPage()
+  await w.navigate('/workouts/4')
+  delete w.self.cookieStore
+  w.state.offline = true
+  assert.equal((await w.navigate('/workouts/4')).status, 503)
+})
+
+test('sign-out invalidates the workout before dispatch and a late response from the old session cannot be stored', async () => {
+  const w = worker()
+  w.state.scope = scopeA
+  w.state.page = () => workoutPage()
+  await w.navigate('/workouts/4')
+  let finishLoad
+  let markStarted
+  const started = new Promise(resolve => { markStarted = resolve })
+  w.state.page = (request) => {
+    if (request.method === 'DELETE') {
+      assert.equal([...w.stores.keys()].some(name => name.endsWith('-workout')), false)
+      w.state.scope = scopeB
+      return new Response('Signed out')
+    }
+    markStarted()
+    return new Promise(resolve => { finishLoad = resolve })
+  }
+  const oldLoad = w.navigate('/workouts/4')
+  await started
+  await w.navigate('/session', { method: 'DELETE' })
+  finishLoad(workoutPage())
+  await oldLoad
+  assert.equal([...w.stores.keys()].some(name => name.endsWith('-workout')), false)
+  w.state.offline = true
+  assert.equal((await w.navigate('/workouts/4')).status, 503)
 })
 
 test('badge support is optional and malformed push payloads still produce visible notifications', async () => {

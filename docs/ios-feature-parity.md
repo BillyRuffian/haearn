@@ -60,6 +60,8 @@ The iOS Preferences screen has a device-local option to keep the display awake d
 
 The Rails suite verifies that account preferences and templates reject other accounts’ gyms and equipment. It also checks that an offline set is rejected if its exercise, machine, weight unit or ratio changed after it was queued, while a duplicate of an already processed set remains idempotent.
 
+On the web, the installed app can reopen the last active workout for up to four hours after Rails serves it to the same browser session. Signing out or changing accounts removes the saved page. Offline launch offers the workout only when the service worker can read the session scope through the browser’s Cookie Store API. Browser sessions created before this change can sign in again to enable reopening. An already open workout can still queue changes while offline.
+
 The feature inventory tracks the workflows and validation that are still open.
 
 Run the same Rails API and simulator suites locally on macOS with `bin/ci-ios`. The API gate also exercises web workout rendering, private image cache handling, and the browser's plate-loading calculations. The local command compares the working tree with the intended base for compatibility and parity review. See the [local check instructions](../ios/README.md#run-the-ci-checks-locally).

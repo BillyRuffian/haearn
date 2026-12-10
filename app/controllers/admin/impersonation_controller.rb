@@ -21,8 +21,7 @@ module Admin
       session.delete(:admin_session_id)
 
       # Restore the admin session
-      Current.session = admin_session
-      cookies.signed.permanent[:session_id] = { value: admin_session.id, httponly: true, same_site: :lax }
+      set_browser_session(admin_session)
 
       redirect_to admin_root_path, notice: 'Stopped impersonating. Welcome back, admin.'
     end
