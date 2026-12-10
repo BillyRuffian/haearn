@@ -2348,6 +2348,20 @@ components:
       properties:
         unit: { type: string, enum: [kg, lbs] }
         current_weight: { type: [number, 'null'] }
+        prs_this_month: { type: integer, minimum: 0 }
+        today_session:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [date, program_name, week, starts_on, status, sessions, exercise_count]
+              properties:
+                date: { type: string, format: date }
+                program_name: { type: string }
+                week: { type: [integer, 'null'], minimum: 1 }
+                starts_on: { type: string, format: date }
+                status: { enum: [upcoming, scheduled, rest_day, cycle_ended] }
+                sessions: { type: array, items: { type: string } }
+                exercise_count: { type: integer, minimum: 0 }
         advanced: { $ref: "#/components/schemas/AdvancedTrainingAnalytics" }
         week_comparison:
           type: object

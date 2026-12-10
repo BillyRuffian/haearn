@@ -1,18 +1,19 @@
-<% cycle = today_session[:cycle] %>
-<% if cycle %>
+<% if today_session %>
   <section class="dashboard-today-band mb-4">
     <div class="dashboard-today-date">
-      <span class="section-header"><%= Date.current.strftime("%a") %></span>
-      <strong><%= Date.current.day %></strong>
+      <span class="section-header"><%= today_session[:date].strftime("%a") %></span>
+      <strong><%= today_session[:date].day %></strong>
     </div>
     <div class="dashboard-today-copy">
-      <span class="small text-muted"><%= cycle.training_program.name %> &middot; Week <%= cycle.week_number_on(Date.current) || cycle.weeks_count %></span>
-      <% if cycle.not_started? %>
-        <h2 class="h4 mb-0">Starts <%= cycle.starts_on.to_fs(:long) %></h2>
-      <% elsif today_session[:sessions].any? %>
-        <h2 class="h4 mb-1"><%= today_session[:sessions].map(&:display_name).to_sentence %></h2>
+      <span class="small text-muted">
+        <%= today_session[:program_name] %><% if today_session[:week] %> &middot; Week <%= today_session[:week] %><% end %>
+      </span>
+      <% if today_session[:status] == 'upcoming' %>
+        <h2 class="h4 mb-0">Starts <%= today_session[:starts_on].to_fs(:long) %></h2>
+      <% elsif today_session[:status] == 'scheduled' %>
+        <h2 class="h4 mb-1"><%= today_session[:sessions].to_sentence %></h2>
         <span class="small text-muted"><%= pluralize(today_session[:exercise_count], "prescribed exercise") %></span>
-      <% elsif cycle.expired? %>
+      <% elsif today_session[:status] == 'cycle_ended' %>
         <h2 class="h4 mb-0">Cycle complete</h2>
       <% else %>
         <h2 class="h4 mb-0">Rest day</h2>

@@ -4,6 +4,8 @@ import SwiftUI
 struct TrainingDashboard: Decodable {
     let unit: String
     let currentWeight: Double?
+    let prsThisMonth: Int?
+    let todaySession: TodaySession?
     let weekComparison: WeekComparison
     let streak: Streak
     let workoutFrequency: [CountPoint]
@@ -14,6 +16,25 @@ struct TrainingDashboard: Decodable {
     let personalRecordTimeline: [Record]?
     let recentWorkouts: [WorkoutSummary]
     let advanced: Advanced?
+
+    struct TodaySession: Decodable {
+        let programName: String
+        let week: Int?
+        let startsOn: String
+        let status: String
+        let sessions: [String]
+        let exerciseCount: Int
+
+        var headline: String {
+            switch status {
+            case "upcoming": "Starts \(ProgramDate.display(startsOn))"
+            case "scheduled": sessions.joined(separator: " · ")
+            case "rest_day": "Rest day"
+            case "cycle_ended": "Cycle complete"
+            default: "Today’s training"
+            }
+        }
+    }
 
     struct Advanced: Decodable {
         let density: [DensityPoint]
@@ -184,6 +205,9 @@ struct TrainingDashboardScreen: View {
     var body: some View {
         List {
             if let dashboard {
+                if let todaySession = dashboard.todaySession {
+                    today(todaySession, unit: dashboard.unit)
+                }
                 week(dashboard)
                 trends(dashboard)
                 if let signals = dashboard.advanced?.historySignals {
@@ -219,6 +243,31 @@ struct TrainingDashboardScreen: View {
             if !busy && !requested { Task { await loadWhenReady() } }
         }
         .refreshable { await load() }
+    }
+
+    private func today(_ session: TrainingDashboard.TodaySession, unit: String) -> some View {
+        Section("Today’s session") {
+            NavigationLink {
+                TodayTrainingScreen(model: model, weightUnit: PlanningWeightUnit(rawValue: unit) ?? .kg,
+                                    openWorkout: openWorkout)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(session.headline).font(.headline)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(session.programName)
+                        if let week = session.week {
+                            Text("· Week \(week)")
+                        }
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    if session.status == "scheduled" {
+                        Text("\(session.exerciseCount) prescribed \(session.exerciseCount == 1 ? "exercise" : "exercises")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityIdentifier("dashboard-today-session")
+        }
     }
 
     private func week(_ dashboard: TrainingDashboard) -> some View {
@@ -307,6 +356,13 @@ struct TrainingDashboardScreen: View {
 
     private func records(_ dashboard: TrainingDashboard) -> some View {
         Section("Recent personal records") {
+            if let count = dashboard.prsThisMonth {
+                LabeledContent("This month", value: count.formatted())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Personal records this month")
+                    .accessibilityValue(count.formatted())
+                    .accessibilityIdentifier("dashboard-monthly-records")
+            }
             if let timeline = dashboard.personalRecordTimeline {
                 NavigationLink("Personal record timeline") {
                     PersonalRecordTimelineScreen(records: timeline, unit: dashboard.unit)

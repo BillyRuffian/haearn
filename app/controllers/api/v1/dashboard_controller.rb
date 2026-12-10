@@ -5,8 +5,11 @@ module Api
         user = mobile_user
         analytics = DashboardAnalyticsCalculator.new(user: user)
         records = analytics.cached('pr_timeline')
+        overview = DashboardPageDataBuilder.new(user: user, analytics_fetcher: analytics.method(:cached)).overview_data(records)
         render json: {
           unit: user.preferred_unit,
+          prs_this_month: overview.fetch(:prs_this_month),
+          today_session: overview.fetch(:today_session),
           current_weight: WeightConverter.from_kg(user.body_metrics.current_weight_kg, user.preferred_unit),
           week_comparison: analytics.cached('week_comparison'),
           streak: analytics.cached('streaks'),

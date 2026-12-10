@@ -119,7 +119,7 @@ Rails encrypts APNs tokens at rest and binds each registration to the authentica
 
 ### Training dashboard
 
-The Workouts tab links to a native dashboard for week-to-date comparison, workout frequency, load volume, rep ranges, streaks, recent personal records and completed workout history. The web and iOS clients use the same Rails analytics calculator and cache. The comparison uses the same elapsed portion of the preceding week, and load volume is expressed as weight × reps in the selected unit. Unit changes invalidate converted values. The Live Activity uses the Haearn workout symbol in both workout and rest states.
+The Workouts tab links to a native dashboard for week-to-date comparison, workout frequency, load volume, rep ranges, streaks, recent personal records and completed workout history. Its program preview opens Today’s Session, and the personal-record section shows the same monthly count as the website. The preview uses the saved session name and exercise count after a prescription is recorded. The web and iOS clients use the same Rails analytics calculator and cache. The comparison uses the same elapsed portion of the preceding week, and load volume is expressed as weight × reps in the selected unit. Unit changes invalidate converted values. The Live Activity uses the Haearn workout symbol in both workout and rest states.
 
 Training history and muscle balance shows 12 weeks of training cadence, weekday counts and exercise frequency over 90 days, start-to-finish durations for up to 20 sessions, and primary-muscle recency and 30-day load share. The API uses the website's account-scoped calculations. Older Rails responses still show the existing native dashboard.
 

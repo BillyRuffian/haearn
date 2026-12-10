@@ -301,6 +301,30 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeDashboardLinksTodaysProgramAndShowsMonthlyRecords() {
+        let app = launch()
+        submitPassword(app, email: "prescription@example.com")
+        verify(app, code: "31415926")
+        tapWhenReady(app.buttons["Training dashboard"])
+
+        let today = app.buttons["dashboard-today-session"]
+        XCTAssertTrue(today.waitForExistence(timeout: 10))
+        XCTAssertTrue(today.label.contains("Cable program"))
+        XCTAssertTrue(today.label.contains("Cable strength"))
+        XCTAssertTrue(today.label.contains("1 prescribed exercise"))
+        tapWhenReady(today)
+        let agenda = app.navigationBars["Today’s session"]
+        XCTAssertTrue(agenda.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Program Row"].waitForExistence(timeout: 8))
+        tapWhenReady(agenda.buttons["Training dashboard"])
+
+        let records = app.descendants(matching: .any).matching(identifier: "dashboard-monthly-records").firstMatch
+        for _ in 0..<6 where !records.isHittable { app.swipeUp() }
+        XCTAssertTrue(records.exists)
+        XCTAssertEqual(records.value as? String, "2")
+    }
+
+    @MainActor
     func testNativeExerciseEditingPreservesLoggedSets() {
         let app = launch()
         submitPassword(app, email: "editor@example.com")

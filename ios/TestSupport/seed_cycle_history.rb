@@ -37,3 +37,7 @@ logging_workout = TodaysPrescription.new(user: logging_user).start(logging_sessi
 logging_entry = logging_workout.workout_exercises.sole
 logging_entry.exercise_sets.create!(weight_kg: 22.68, reps: 5, is_warmup: true, completed_at: Time.current)
 logging_entry.exercise_sets.create!(weight_kg: 45.36, reps: 8, is_warmup: false, completed_at: Time.current)
+last_session = logging_user.workouts.create!(gym: logging_gym, started_at: 30.minutes.ago, finished_at: Time.current)
+last_entry = last_session.workout_blocks.create!.workout_exercises.create!(exercise: exercise, machine: machine)
+last_entry.exercise_sets.create!(weight_kg: 25, reps: 8, is_warmup: false, completed_at: last_session.finished_at - 1.minute)
+last_entry.exercise_sets.create!(weight_kg: 30, reps: 8, is_warmup: false, completed_at: last_session.finished_at)

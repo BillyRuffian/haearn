@@ -11,16 +11,21 @@ class DashboardPageDataBuilder
 
   def index_data
     shared_analytics = shared_analytics_data
-    pr_timeline_data = shared_analytics.fetch(:pr_timeline_data)
-
-    shared_analytics.merge(
+    shared_analytics.merge(overview_data(shared_analytics.fetch(:pr_timeline_data)),
       workouts_this_week: workouts_this_week,
       volume_this_week: volume_this_week,
-      prs_this_month: prs_this_month(pr_timeline_data),
       current_weight_kg: @user.body_metrics.current_weight_kg,
-      recent_workouts: recent_workouts,
-      today_session: today_session_data
+      recent_workouts: recent_workouts
     )
+  end
+
+  def overview_data(records)
+    today = Date.current
+    month = today.beginning_of_month.iso8601..today.end_of_month.iso8601
+    {
+      prs_this_month: records.count { |record| month.cover?(record.fetch(:date)) },
+      today_session: today_session_data(today)
+    }
   end
 
   def analytics_data
@@ -72,11 +77,6 @@ class DashboardPageDataBuilder
     display_volume(volume)
   end
 
-  def prs_this_month(pr_timeline_data)
-    start_of_month = Time.current.beginning_of_month.to_date.to_s
-    pr_timeline_data.count { |pr| pr[:date] >= start_of_month }
-  end
-
   def recent_workouts
     @user.workouts
       .where.not(finished_at: nil)
@@ -84,18 +84,36 @@ class DashboardPageDataBuilder
       .limit(5)
   end
 
-  def today_session_data
+  def today_session_data(date)
     cycle = @user.active_program_cycle
-    return { cycle: nil, sessions: [], exercise_count: 0 } unless cycle
+    return unless cycle
 
-    sessions = cycle.scheduled_sessions_on(Date.current).to_a
+    sessions = cycle.scheduled_sessions_on(date).to_a
+    executions = cycle.program_session_executions.where(program_session: sessions).index_by(&:program_session_id)
     {
-      cycle: cycle,
-      sessions: sessions,
+      date: date,
+      program_name: cycle.training_program.name,
+      week: cycle.week_number_on(date),
+      starts_on: cycle.starts_on,
+      status: today_status(cycle, date, sessions),
+      sessions: sessions.map { |session| executions[session.id]&.display_name || session.display_name },
       exercise_count: sessions.sum do |session|
-        session.workout_template.template_blocks.sum { |block| block.template_exercises.size }
+        execution = executions[session.id]
+        (execution&.prescription || ProgramPrescription.new(program_session: session).rows).size
       end
     }
+  end
+
+  def today_status(cycle, date, sessions)
+    if cycle.not_started?(date)
+      'upcoming'
+    elsif cycle.expired?(date)
+      'cycle_ended'
+    elsif sessions.empty?
+      'rest_day'
+    else
+      'scheduled'
+    end
   end
 
   def display_volume(volume)
