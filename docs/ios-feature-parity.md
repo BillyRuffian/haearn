@@ -62,7 +62,7 @@ The Rails suite verifies that account preferences and templates reject other acc
 
 The feature inventory tracks the workflows and validation that are still open.
 
-Run the same Rails API and simulator suites locally on macOS with `bin/ci-ios`. It also compares the working tree with the intended base for compatibility and parity review. See the [local check instructions](../ios/README.md#run-the-ci-checks-locally).
+Run the same Rails API and simulator suites locally on macOS with `bin/ci-ios`. The API gate also exercises web workout rendering, private image cache handling, and the browser's plate-loading calculations. The local command compares the working tree with the intended base for compatibility and parity review. See the [local check instructions](../ios/README.md#run-the-ci-checks-locally).
 
 ### Program cycle history
 

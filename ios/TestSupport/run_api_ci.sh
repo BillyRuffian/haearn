@@ -34,7 +34,10 @@ bin/rails test \
   test/integration/mobile_push_test.rb \
   test/integration/ios_parity_test.rb
 bundle exec rspec \
+  spec/javascript/service_worker_notifications_spec.rb \
   spec/requests/equipment_photo_storage_spec.rb \
+  spec/requests/workout_ui_regressions_spec.rb \
   spec/services/apns_client_spec.rb \
   spec/services/mobile_notification_delivery_spec.rb \
   spec/jobs/ai_notification_delivery_spec.rb
+node --test test/javascript/plate_loading_test.mjs

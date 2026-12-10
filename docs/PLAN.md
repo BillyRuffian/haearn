@@ -55,6 +55,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.
 - [x] Run the same iOS parity checks locally and on GitHub, with disposable databases and upload storage.
+- [x] Run the web workout rendering, private photo cache, and plate-loading regressions in the shared Rails API parity gate.
 
 ---
 
