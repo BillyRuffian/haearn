@@ -57,6 +57,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 ## Engineering Improvements
 
 ### Current Refactor Track
+- [x] Refresh the compatible Ruby gem bundle with Bundler 4.1.2, OpenAI 1.8.1, Puma 8.2.0, and JSON 3.2.0. Verify the frozen lockfile, Rails tests, and dependency security audits.
 - [x] Update Rack and websocket-driver to patched versions after the GitHub dependency scan flagged new advisories.
 - [x] Commit, push and deploy the exercise-classification fix and dependency refresh as `683e2ae0ceebb4f4f9bcd6c4ef2860f34a4ad5b2` via Kamal on October 15, 2026; live `/up` and sign-in return 200, HTTP redirects to HTTPS, and anonymous home redirects to sign-in
 - [x] Verify the live Rails 8.1.4 / JSON 3.1.0 / SQLite 2.10.0 runtime, JSON keyword decoding, blank/valid/invalid lift classifications and clearing a classification without saving test records; Solid Queue supervisor, dispatcher, worker and scheduler have current heartbeats
