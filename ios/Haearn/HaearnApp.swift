@@ -45,6 +45,9 @@ struct HaearnApp: App {
                 await model.syncNativePushAuthorization()
             }
             .onOpenURL { model.handleWorkoutLink($0) }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                model.restTimer.setForeground(phase == .active)
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task { await model.resumeWorkoutActivity(refreshWorkoutIndex: keepWorkoutScreenAwake) }

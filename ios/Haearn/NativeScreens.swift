@@ -10,8 +10,6 @@ final class HaearnModel: ObservableObject {
     @Published var workouts: WorkoutIndex?
     @Published var workout: WorkoutDetail?
     @Published var gyms: [CatalogItem] = []
-    @Published var exercises: [CatalogItem] = []
-    @Published var equipment: [CatalogItem] = []
     @Published var notificationFeed: MobileNotificationFeed?
     @Published private(set) var nativePushSelection: MobileNotification?
     @Published private(set) var nativePushStatus: String?
@@ -401,13 +399,6 @@ final class HaearnModel: ObservableObject {
         }
     }
 
-    func loadExercises(search: String, workoutId: Int? = nil) async -> Bool {
-        await run {
-            exercises = try await api.exercises(search: search)
-            if let workoutId { equipment = try await api.equipment(workoutId) }
-        }
-    }
-
     func start(gymId: Int) async -> Int? {
         var result: Int?
         await run {
@@ -640,8 +631,6 @@ final class HaearnModel: ObservableObject {
         workout = nil
         workouts = nil
         gyms.removeAll()
-        exercises.removeAll()
-        equipment.removeAll()
         screen = .signIn
     }
 
@@ -782,10 +771,8 @@ final class HaearnModel: ObservableObject {
     private func run(waitForIdle: Bool = false, quietly: Bool = false, _ operation: () async throws -> Void) async -> Bool {
         if waitForIdle {
             guard case let .signedIn(account) = screen else { return false }
-            if busy {
-                for await isBusy in $busy.values {
-                    if !isBusy && !busy { break }
-                }
+            while busy && !Task.isCancelled {
+                for await isBusy in $busy.values where !isBusy { break }
             }
             guard case let .signedIn(current) = screen, current.id == account.id else { return false }
         }
@@ -975,6 +962,7 @@ struct SignedInScreen: View {
 struct WorkoutListScreen: View {
     @ObservedObject var model: HaearnModel
     @State private var choosingGym = false
+    @State private var addingGym = false
     @Binding var path: [Int]
 
     var body: some View {
@@ -986,7 +974,9 @@ struct WorkoutListScreen: View {
                     Label("Training dashboard", systemImage: "chart.bar.xaxis")
                 }
                 Section("Training") {
-                    if let active = model.workouts?.activeId {
+                    if model.workouts == nil && model.busy {
+                        ProgressView("Loading workouts")
+                    } else if let active = model.workouts?.activeId {
                         NavigationLink(value: active) { Label("Continue workout", systemImage: "play.circle") }
                             .accessibilityIdentifier("active-workout-\(active)")
                     } else {
@@ -1034,20 +1024,29 @@ struct WorkoutListScreen: View {
             }
             .sheet(isPresented: $choosingGym) {
                 NavigationStack {
-                    List(model.gyms) { gym in
-                        Button(gym.name) {
-                            Task {
-                                if let id = await model.start(gymId: gym.id) {
-                                    choosingGym = false
-                                    path.append(id)
+                    List {
+                        Section {
+                            Button("New gym", systemImage: "plus.circle") { addingGym = true }
+                        }
+                        if !model.gyms.isEmpty {
+                            Section("Your gyms") {
+                                ForEach(model.gyms) { gym in
+                                    Button(gym.name) {
+                                        Task {
+                                            if let id = await model.start(gymId: gym.id) {
+                                                choosingGym = false
+                                                path.append(id)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                        .disabled(model.busy)
                     }
-                    .overlay {
-                        if model.gyms.isEmpty {
-                            ContentUnavailableView("No gyms yet", systemImage: "building.2")
+                    .disabled(model.busy)
+                    .sheet(isPresented: $addingGym) {
+                        GymEditor(model: model, record: nil) { gym in
+                            model.gyms.insert(CatalogItem(id: gym.id, name: gym.name), at: 0)
                         }
                     }
                     .navigationTitle("Choose gym")
@@ -1617,9 +1616,7 @@ struct WorkoutScreen: View {
     }
 
     private func openExercisePicker(_ purpose: ExercisePicker.Purpose) {
-        Task {
-            if await model.loadExercises(search: "", workoutId: id) { exercisePicker = purpose }
-        }
+        exercisePicker = purpose
     }
 }
 
@@ -1808,51 +1805,68 @@ struct ExercisePicker: View {
     let purpose: Purpose
     @State private var search = ""
     @State private var exercise: CatalogItem?
-    @State private var machineId: Int?
+    @State private var selectedEquipment: WorkoutEquipment?
+    @State private var equipment: [WorkoutEquipment]?
+    @State private var lookedUpEquipment = false
+    @State private var saving = false
 
     var body: some View {
         NavigationStack {
-            Form {
+            Group {
                 if let exercise {
-                    Section {
-                        Picker("Equipment", selection: $machineId) {
-                            Text("None").tag(Int?.none)
-                            ForEach(model.equipment) { machine in
-                                Text(machine.name).tag(Optional(machine.id))
+                    Form {
+                        WorkoutEquipmentOptions(model: model, purpose: purpose, exercise: exercise,
+                                                equipment: equipment, loading: !lookedUpEquipment,
+                                                selected: $selectedEquipment) { await loadEquipment(for: exercise) }
+                        Section {
+                            Button("Choose another exercise", systemImage: "arrow.left") {
+                                self.exercise = nil
+                                selectedEquipment = nil
+                                equipment = nil
+                                lookedUpEquipment = false
                             }
                         }
-                        .accessibilityIdentifier("exercise-picker-equipment")
-                        if let machine = model.equipment.first(where: { $0.id == machineId }) {
-                            NavigationLink {
-                                EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: false)
-                            } label: {
-                                Label("Equipment photos", systemImage: "photo.on.rectangle")
-                            }
-                        }
-                        Button(purpose.action) { Task { await submit(exercise) } }
-                    } header: {
-                        Text(exercise.name)
-                    } footer: {
-                        if case .replace(let replaced) = purpose, !replaced.sets.isEmpty {
-                            Text("The replacement keeps the logged sets and session notes.")
-                        }
+                    }
+                    .disabled(saving)
+                    .task(id: exercise.id) {
+                        if !lookedUpEquipment { await loadEquipment(for: exercise) }
                     }
                 } else {
-                    TextField("Find exercise", text: $search)
-                        .submitLabel(.search)
-                        .onSubmit { Task { await model.loadExercises(search: search) } }
-                    ForEach(model.exercises) { item in
-                        Button(item.name) { exercise = item }
-                    }
+                    ExerciseSearchResults(model: model, search: $search) { exercise = $0 }
                 }
             }
             .navigationTitle(purpose.title)
-            .disabled(model.busy)
-            .toolbar { Button("Cancel") { dismiss() }.disabled(model.busy) }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(saving)
+                }
+                if let exercise {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(purpose.action, systemImage: "checkmark") {
+                            saving = true
+                            Task {
+                                await submit(exercise, machineId: selectedEquipment?.id)
+                                saving = false
+                            }
+                        }
+                        .labelStyle(.iconOnly)
+                        .accessibilityLabel(purpose.action)
+                        .disabled(saving || model.busy)
+                    }
+                }
+            }
         }
     }
 
-    private func submit(_ exercise: CatalogItem) async {
+    private func loadEquipment(for exercise: CatalogItem) async {
+        lookedUpEquipment = false
+        let items = await model.loadScreen(quietly: true) { try await $0.equipment(workoutId, exerciseId: exercise.id) }
+        guard !Task.isCancelled, self.exercise?.id == exercise.id else { return }
+        equipment = items
+        lookedUpEquipment = true
+    }
+
+    private func submit(_ exercise: CatalogItem, machineId: Int?) async {
         let saved: Bool
         switch purpose {
         case .add(let blockId):
@@ -1864,5 +1878,176 @@ struct ExercisePicker: View {
             }
         }
         if saved { dismiss() }
+    }
+}
+
+
+struct ExerciseSearchResults: View {
+    @ObservedObject var model: HaearnModel
+    @Binding var search: String
+    let select: (CatalogItem) -> Void
+
+    @FocusState private var searchFocused: Bool
+    @State private var results: [CatalogItem]?
+    @State private var finishedQuery: String?
+    @State private var retry = 0
+
+    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        let request = SearchRequest(query: query, retry: retry)
+        Form {
+            Section {
+                TextField("Find exercise", text: $search)
+                    .focused($searchFocused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            Section {
+                if finishedQuery != request.query {
+                    ProgressView("Finding exercises")
+                } else if let results {
+                    if results.isEmpty { Text("No matching exercises").foregroundStyle(.secondary) }
+                    ForEach(results) { item in
+                        Button(item.name) {
+                            searchFocused = false
+                            select(item)
+                        }
+                    }
+                } else {
+                    Button("Retry exercise search", systemImage: "arrow.clockwise") { retry += 1 }
+                }
+            }
+        }
+        .task(id: request) {
+            finishedQuery = nil
+            if !request.query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled, request.query == query else { return }
+            let matches = await model.loadScreen(quietly: true) { try await $0.exercises(search: request.query) }
+            guard !Task.isCancelled, request.query == query else { return }
+            results = matches
+            finishedQuery = request.query
+        }
+    }
+
+    private struct SearchRequest: Equatable {
+        let query: String
+        let retry: Int
+    }
+}
+
+private struct WorkoutEquipmentOptions: View {
+    @ObservedObject var model: HaearnModel
+    let purpose: ExercisePicker.Purpose
+    let exercise: CatalogItem
+    let equipment: [WorkoutEquipment]?
+    let loading: Bool
+    @Binding var selected: WorkoutEquipment?
+    let retry: () async -> Void
+
+    private var recent: [WorkoutEquipment] {
+        (equipment ?? []).compactMap { item in
+            item.recentRank.map { (rank: $0, item: item) }
+        }.sorted { $0.rank < $1.rank }.map(\.item)
+    }
+
+    var body: some View {
+        if !recent.isEmpty {
+            Section {
+                ForEach(recent) { item in
+                    Button {
+                        selected = item
+                    } label: {
+                        selectionLabel(item.name, icon: "clock.arrow.circlepath", checked: selected?.id == item.id)
+                    }
+                }
+            } header: {
+                Label("Recently used for this exercise", systemImage: "clock")
+            }
+        }
+
+        Section {
+            Button {
+                selected = nil
+            } label: {
+                selectionLabel("No equipment", icon: "figure.strengthtraining.traditional", checked: selected == nil)
+            }
+            if loading {
+                ProgressView("Finding equipment")
+            } else if let equipment, !equipment.isEmpty {
+                NavigationLink {
+                    WorkoutEquipmentList(equipment: equipment, selected: $selected)
+                } label: {
+                    LabeledContent("Browse equipment", value: selected?.name ?? "")
+                }
+                .accessibilityIdentifier("exercise-picker-equipment")
+            } else if equipment == nil {
+                Button("Retry equipment lookup", systemImage: "arrow.clockwise") {
+                    Task { await retry() }
+                }
+            }
+            if let selected {
+                NavigationLink {
+                    EquipmentPhotosScreen(model: model, machineId: selected.id, machineName: selected.name, canEdit: false)
+                } label: {
+                    Label("Equipment photos", systemImage: "photo.on.rectangle")
+                }
+            }
+        } header: {
+            Text(exercise.name)
+        } footer: {
+            if case .replace(let replaced) = purpose, !replaced.sets.isEmpty {
+                Text("The replacement keeps the logged sets and session notes.")
+            }
+        }
+    }
+
+    private func selectionLabel(_ title: String, icon: String, checked: Bool) -> some View {
+        HStack {
+            Label(title, systemImage: icon)
+            Spacer()
+            if checked {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+            }
+        }
+        .fontWeight(checked ? .semibold : .regular)
+        .accessibilityAddTraits(checked ? .isSelected : [])
+    }
+}
+
+private struct WorkoutEquipmentList: View {
+    @Environment(\.dismiss) private var dismiss
+    let equipment: [WorkoutEquipment]
+    @Binding var selected: WorkoutEquipment?
+    @State private var search = ""
+
+    private var matches: [WorkoutEquipment] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty ? equipment : equipment.filter { $0.name.localizedStandardContains(query) }
+    }
+
+    var body: some View {
+        List {
+            if matches.isEmpty {
+                ContentUnavailableView.search(text: search)
+            }
+            ForEach(matches) { item in
+                Button {
+                    selected = item
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text(item.name).foregroundStyle(.primary)
+                        Spacer()
+                        if item.id == selected?.id {
+                            Image(systemName: "checkmark").accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityAddTraits(item.id == selected?.id ? .isSelected : [])
+                }
+            }
+        }
+        .navigationTitle("Workout equipment")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find equipment")
     }
 }

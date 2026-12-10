@@ -219,7 +219,7 @@ struct WorkoutExerciseScreen: View {
     }
 
     private func sets(_ exercise: WorkoutDetail.Exercise, logging: Bool) -> some View {
-        Section("This session") {
+        Section {
             let pending = model.pendingSets.filter { $0.workoutId == workoutId && $0.exerciseId == exercise.id }
             if exercise.sets.isEmpty && pending.isEmpty {
                 Text("No sets logged").foregroundStyle(.secondary)
@@ -229,11 +229,13 @@ struct WorkoutExerciseScreen: View {
                     selection = SetSelection(set: set)
                 } label: {
                     SetRow(set: set, number: index + 1, unit: exercise.unit,
-                           isRecord: context?.recordIds.contains(set.id) == true, isRecent: recentSetID == set.id)
+                           isRecord: context?.recordIds.contains(set.id) == true, isRecent: recentSetID == set.id,
+                           accent: .orange)
                 }
                 .buttonStyle(.plain)
                 .disabled(model.busy)
                 .accessibilityIdentifier("logged-set-\(set.id)")
+                .listRowBackground(setBackground(.orange))
                 .swipeActions(edge: .leading) {
                     Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(set, exercise: exercise) }
                         .tint(.orange)
@@ -251,6 +253,7 @@ struct WorkoutExerciseScreen: View {
                     let label = set.summary
                     if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
                 }
+                .listRowBackground(setBackground(.orange))
                 .swipeActions {
                     Button("Discard", role: .destructive) {
                         removal = .pending(set.id)
@@ -261,6 +264,8 @@ struct WorkoutExerciseScreen: View {
                 Button("Generate warm-up sets", systemImage: "flame") { showingWarmups = true }
                     .disabled(model.busy)
             }
+        } header: {
+            Label("This session", systemImage: "list.number").foregroundStyle(.orange)
         }
     }
 
@@ -282,16 +287,26 @@ struct WorkoutExerciseScreen: View {
                 }
             }
             if !context.previousSets.isEmpty {
-                Section(context.earlierInWorkout ? "Earlier in this workout" : "Previous session") {
+                Section {
                     if !context.earlierInWorkout, let date = context.previousDate {
                         Text(date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(.secondary)
                     }
                     ForEach(Array(context.previousSets.enumerated()), id: \.element.id) { index, set in
-                        SetRow(set: set, number: index + 1, unit: exercise.unit, isRecord: false)
+                        SetRow(set: set, number: index + 1, unit: exercise.unit, isRecord: false, accent: .cyan)
+                            .listRowBackground(setBackground(.cyan))
                     }
+                } header: {
+                    Label(context.earlierInWorkout ? "Earlier in this workout" : "Previous session",
+                          systemImage: "clock.arrow.circlepath")
+                        .foregroundStyle(.cyan)
                 }
             }
         }
+    }
+
+    private func setBackground(_ color: Color) -> some View {
+        Color(uiColor: .secondarySystemGroupedBackground)
+            .overlay(color.opacity(0.09))
     }
 
     private func targetLabel(_ target: SetPrescription, unit: String) -> String {
@@ -327,16 +342,17 @@ struct SetRow: View {
     let unit: String
     let isRecord: Bool
     var isRecent = false
+    var accent: Color = .orange
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
                 Text("\(number)")
                     .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(set.isWarmup ? Color.secondary : Color.orange)
+                    .foregroundStyle(set.isWarmup ? Color.secondary : accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(.orange.opacity(set.isWarmup ? 0.06 : 0.12), in: Capsule())
+                    .background(accent.opacity(set.isWarmup ? 0.08 : 0.17), in: Capsule())
                     .accessibilityLabel("Set \(number)")
                 Text(set.description.isEmpty ? "Set" : set.description)
                     .font(.subheadline.weight(.semibold))
@@ -364,7 +380,7 @@ struct SetRow: View {
         }
         .padding(.vertical, 6)
         .background {
-            RoundedRectangle(cornerRadius: 10).fill(.orange.opacity(isRecent ? 0.14 : 0))
+            RoundedRectangle(cornerRadius: 10).fill(accent.opacity(isRecent ? 0.17 : 0))
                 .padding(.horizontal, -5)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: isRecent)

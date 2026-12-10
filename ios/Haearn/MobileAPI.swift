@@ -152,6 +152,12 @@ struct CatalogItem: Decodable, Identifiable, Hashable {
     let name: String
 }
 
+struct WorkoutEquipment: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let recentRank: Int?
+}
+
 struct WorkoutIndex: Codable {
     let activeId: Int?
     let workouts: [WorkoutSummary]
@@ -429,8 +435,13 @@ final class MobileAPI {
     func exercises(search: String) async throws -> [CatalogItem] {
         try await authorized(["exercises"], query: search.isEmpty ? [] : [URLQueryItem(name: "q", value: search)])
     }
-    func equipment(_ workoutId: Int) async throws -> [CatalogItem] {
-        try await authorized(["workouts", String(workoutId), "equipment"])
+    func equipment(_ workoutId: Int, exerciseId: Int) async throws -> [WorkoutEquipment] {
+        let path = ["workouts", String(workoutId), "equipment"]
+        do {
+            return try await authorized(path + ["for_exercise", String(exerciseId)])
+        } catch APIError.rejected(404, let code) where code == nil || code == "Not Found" {
+            return try await authorized(path)
+        }
     }
 
     func start(gymId: Int) async throws -> WorkoutDetail {

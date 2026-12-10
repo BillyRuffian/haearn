@@ -210,6 +210,7 @@ Rails.application.routes.draw do
           patch :finish
           get :share_text
           get :equipment
+          get 'equipment/for_exercise/:exercise_id', action: :exercise_equipment
           post :add_exercise, path: 'exercises'
           delete 'exercises/:workout_exercise_id', action: :remove_exercise
           patch 'exercises/:workout_exercise_id/replace', action: :replace_exercise

@@ -6,7 +6,7 @@ module Api
       TRACKING_FIELDS = MobileWorkoutSetPayload::TRACKING_FIELDS
 
       before_action :find_workout, only: %i[
-        show finish repeat continue update_notes change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise replace_exercise move_exercise equipment exercise_context generate_warmups update_exercise_notes update_variations create_set update_set duplicate_set delete_set
+        show finish repeat continue update_notes change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise replace_exercise move_exercise equipment exercise_equipment exercise_context generate_warmups update_exercise_notes update_variations create_set update_set duplicate_set delete_set
       ]
 
       def index
@@ -117,6 +117,15 @@ module Api
 
       def equipment
         render json: @workout.gym.machines.active.ordered.map { |machine| { id: machine.id, name: machine.name } }
+      end
+
+      def exercise_equipment
+        gym = @workout.gym
+        exercise = Exercise.for_user(mobile_user).find(params[:exercise_id])
+        ranks = gym.recently_used_machine_ids(exercise).each_with_index.to_h
+        render json: gym.machines.active.ordered.map { |machine|
+          { id: machine.id, name: machine.name, recent_rank: ranks[machine.id]&.succ }
+        }
       end
 
       def add_exercise

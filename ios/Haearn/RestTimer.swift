@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -6,6 +7,7 @@ import UserNotifications
 final class RestTimer: ObservableObject {
     static let fallbackDuration = 90
     static let defaultRange = 30...300
+    nonisolated static let finalSeconds = 4
 
     struct Countdown: Codable, Equatable {
         let startedAt: Date
@@ -21,8 +23,19 @@ final class RestTimer: ObservableObject {
         }
     }
 
+    enum Cue: String, Sendable {
+        case tick = "RestTick"
+        case complete = "RestComplete"
+
+        var soundFile: String { rawValue + ".wav" }
+    }
+
     @Published private(set) var countdown: Countdown? {
-        didSet { if oldValue != countdown { onChange?() } }
+        didSet {
+            guard oldValue != countdown else { return }
+            scheduleForegroundCues()
+            onChange?()
+        }
     }
     @Published var isExpanded = false
     var onChange: (() -> Void)?
@@ -43,6 +56,47 @@ final class RestTimer: ObservableObject {
         didSet { UserDefaults.standard.set(notificationId, forKey: Self.notificationKey) }
     }
     private let center = UNUserNotificationCenter.current()
+    private var foreground = false
+    private var cueTask: Task<Void, Never>?
+    private let soundPlayer = RestTimerSoundPlayer()
+
+    func setForeground(_ active: Bool) {
+        guard active != foreground else { return }
+        foreground = active
+        scheduleForegroundCues()
+        if !active { Task { await soundPlayer.stop() } }
+    }
+
+    static func cueSchedule(deadline: Date, after now: Date) -> [(date: Date, cue: Cue)] {
+        (0...finalSeconds).reversed().compactMap { remaining in
+            let date = deadline.addingTimeInterval(-Double(remaining))
+            return date > now ? (date, remaining == 0 ? .complete : .tick) : nil
+        }
+    }
+
+    private func scheduleForegroundCues() {
+        cueTask?.cancel()
+        guard foreground, let deadline else { return }
+        let events = Self.cueSchedule(deadline: deadline, after: .now)
+        cueTask = Task { [weak self] in
+            for (date, cue) in events {
+                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+                guard !Task.isCancelled, UIApplication.shared.applicationState == .active else { return }
+                if Date().timeIntervalSince(date) < 0.7 { self?.play(cue) }
+            }
+        }
+    }
+
+    private func play(_ cue: Cue) {
+        if cue == .complete {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            AccessibilityNotification.Announcement("Rest complete").post()
+        } else {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.75)
+        }
+
+        Task { await soundPlayer.play(cue) }
+    }
 
     func enableAlerts() async throws {
         alertsEnabled = try await center.requestAuthorization(options: [.alert, .sound, .badge])
@@ -87,6 +141,9 @@ final class RestTimer: ObservableObject {
         let updated = max(now, countdown.deadline.addingTimeInterval(TimeInterval(seconds)))
         self.countdown = Countdown(startedAt: countdown.startedAt, deadline: updated)
         schedule(at: updated)
+        if updated == now && foreground && UIApplication.shared.applicationState == .active {
+            play(.complete)
+        }
     }
 
     func clear() {
@@ -107,7 +164,7 @@ final class RestTimer: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = "Rest complete"
         content.body = "Your rest timer has ended."
-        content.sound = .default
+        content.sound = UNNotificationSound(named: UNNotificationSoundName(Cue.complete.soundFile))
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, deadline.timeIntervalSinceNow), repeats: false)
         let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
         Task {
@@ -126,6 +183,26 @@ final class RestTimer: ObservableObject {
         center.removePendingNotificationRequests(withIdentifiers: [notificationId])
         center.removeDeliveredNotifications(withIdentifiers: [notificationId])
         self.notificationId = nil
+    }
+}
+
+private actor RestTimerSoundPlayer {
+    private var players: [RestTimer.Cue: AVAudioPlayer] = [:]
+
+    func play(_ cue: RestTimer.Cue) {
+        if players.isEmpty {
+            // Mix with workout music and honour the device's Silent mode.
+            try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        }
+        if players[cue] == nil, let url = Bundle.main.url(forResource: cue.rawValue, withExtension: "wav") {
+            players[cue] = try? AVAudioPlayer(contentsOf: url)
+        }
+        players[cue]?.currentTime = 0
+        players[cue]?.play()
+    }
+
+    func stop() {
+        for player in players.values { player.stop() }
     }
 }
 
@@ -277,15 +354,6 @@ struct RestTimerDock: View {
         .modifier(TimerGlass(color: accent, intensity: phase.glow))
         .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.75), value: phase)
         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.85), value: expanded)
-        .onChange(of: seconds) { previous, current in
-            guard scenePhase == .active, previous > current else { return }
-            if current == 0 && previous <= 2 {
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                AccessibilityNotification.Announcement("Rest complete").post()
-            } else if (1...4).contains(current) && previous == current + 1 {
-                UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.75)
-            }
-        }
     }
 
     private var expansionHandle: some View {
@@ -327,7 +395,6 @@ struct RestTimerDock: View {
                 .foregroundStyle(phase == .resting ? Color.secondary : accent)
             countdownText(seconds, font: .system(size: min(expandedDigitSize, compactHeight ? 58 : 112),
                                                  weight: .bold, design: .monospaced))
-                .foregroundStyle(phase == .resting ? Color.primary : accent)
                 .accessibilityHidden(phase == .complete)
         }
     }
@@ -367,12 +434,23 @@ struct RestTimerDock: View {
     }
 
     private func countdownText(_ seconds: Int, font: Font) -> some View {
-        Text(clock(seconds))
+        let animated = !reduceMotion && scenePhase == .active
+        let finalTick = (1...RestTimer.finalSeconds).contains(seconds)
+        return Text(clock(seconds))
             .font(font)
             .lineLimit(1)
             .minimumScaleFactor(0.55)
-            .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: seconds)
+            .foregroundStyle(finalTick || seconds == 0 ? hot : Color.primary)
+            .contentTransition(animated ? .numericText(countsDown: true) : .identity)
+            .animation(animated ? .easeOut(duration: finalTick ? 0.32 : 0.20) : nil, value: seconds)
+            .keyframeAnimator(initialValue: 1.0, trigger: animated && finalTick ? seconds : 0) { content, scale in
+                content
+                    .scaleEffect(animated && finalTick ? scale : 1)
+                    .shadow(color: hot.opacity(animated && finalTick ? max(0, (scale - 1) * 3) : 0), radius: 10)
+            } keyframes: { _ in
+                CubicKeyframe(1.18, duration: 0.12)
+                CubicKeyframe(1.0, duration: 0.42)
+            }
             .accessibilityLabel("\(seconds) seconds remaining")
             .accessibilityIdentifier("rest-countdown")
     }
@@ -454,7 +532,7 @@ struct RestTimerDock: View {
 
         init(seconds: Int) {
             if seconds == 0 { self = .complete }
-            else if seconds <= 4 { self = .finalSeconds }
+            else if seconds <= RestTimer.finalSeconds { self = .finalSeconds }
             else { self = .resting }
         }
 

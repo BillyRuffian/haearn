@@ -55,17 +55,46 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeCanCreateGymWhileStartingWorkout() {
+        let app = launch()
+        submitPassword(app, email: "two@example.com")
+        verify(app, code: "31415926")
+
+        tapWhenReady(app.buttons["Start workout"])
+        let picker = app.navigationBars["Choose gym"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        app.buttons["New gym"].tap()
+
+        let editor = app.navigationBars["New gym"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        let save = editor.buttons["Save"]
+        XCTAssertFalse(save.isEnabled)
+        let name = app.textFields["Name"]
+        name.tap()
+        name.typeText("Harbour Training")
+        save.tap()
+
+        let gym = app.buttons["Harbour Training"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 8))
+        gym.tap()
+        XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Harbour Training"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["workout-status"].exists)
+    }
+
+    @MainActor
     func testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection() async throws {
         let scenario = try XCTUnwrap(ProcessInfo.processInfo.environment["HAEARN_LIVE_COACHING"])
         let fixture = try JSONDecoder().decode(LiveCoachingFixture.self, from: Data(scenario.utf8))
+        let prepare = try coachingRequest("prepare_coaching", fixture: fixture)
+        let (_, response) = try await URLSession.shared.data(for: prepare)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
         let app = launch()
         submitPassword(app, email: "coaching@example.com")
         verify(app, code: "31415926")
-        let workout = app.buttons["recent-workout-\(fixture.workoutID)"]
-        XCTAssertTrue(workout.waitForExistence(timeout: 15))
-        workout.tap()
-        app.buttons["Workout coaching"].tap()
-        XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 8))
+        tapWhenReady(app.buttons["recent-workout-\(fixture.workoutID)"])
+        tapWhenReady(app.buttons["Workout coaching"])
+        XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 20))
 
         _ = try await publishCoaching(fixture)
         XCTAssertTrue(app.staticTexts["Live coaching review 1"].waitForExistence(timeout: 10))
@@ -80,9 +109,13 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Live coaching review 2"].waitForExistence(timeout: 8))
 
         XCUIDevice.shared.press(.home)
+        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 15), .completed)
         _ = try await publishCoaching(fixture)
         app.activate()
-        XCTAssertTrue(app.staticTexts["Live coaching review 3"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Live coaching review 3"].waitForExistence(timeout: 30))
     }
 
     private struct LiveCoachingFixture: Decodable {
@@ -97,15 +130,20 @@ final class WorkoutFlowTests: XCTestCase {
         }
     }
 
-    @MainActor
-    private func publishCoaching(_ fixture: LiveCoachingFixture) async throws -> Int {
-        struct Published: Decodable { let id: Int }
+    private func coachingRequest(_ action: String, fixture: LiveCoachingFixture) throws -> URLRequest {
         let port = try XCTUnwrap(ProcessInfo.processInfo.environment["HAEARN_FIXTURE_PORT"])
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/__haearn_fixture__/publish_coaching"))
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/__haearn_fixture__/\(action)"))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(fixture.secret)", forHTTPHeaderField: "Authorization")
-        for _ in 0..<40 {
+        return request
+    }
+
+    @MainActor
+    private func publishCoaching(_ fixture: LiveCoachingFixture) async throws -> Int {
+        struct Published: Decodable { let id: Int }
+        let request = try coachingRequest("publish_coaching", fixture: fixture)
+        for _ in 0..<100 {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode
             if status == 200 { return try JSONDecoder().decode(Published.self, from: data).id }
@@ -131,16 +169,34 @@ final class WorkoutFlowTests: XCTestCase {
         let replacement = app.navigationBars["Replace exercise"]
         XCTAssertTrue(replacement.waitForExistence(timeout: 8))
         let search = app.textFields["Find exercise"]
+        XCTAssertFalse(app.buttons["ZZZ Editing Row"].exists)
         search.tap()
-        search.typeText("Editing Row\n")
-        let row = app.buttons["Editing Row"]
+        search.typeText("ZZZ Editing Row")
+        let row = app.buttons["ZZZ Editing Row"]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         row.tap()
+        let recent = app.buttons["Editing Cable Stack"]
+        let older = app.buttons["A Spare Pulley"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        XCTAssertTrue(older.exists)
+        XCTAssertLessThan(recent.frame.minY, older.frame.minY)
         app.buttons["exercise-picker-equipment"].tap()
-        app.buttons["Editing Cable Stack"].tap()
-        app.buttons["Save replacement"].tap()
+        let equipmentSearch = app.searchFields["Find equipment"]
+        XCTAssertTrue(equipmentSearch.waitForExistence(timeout: 8))
+        equipmentSearch.tap()
+        equipmentSearch.typeText("Spare")
+        XCTAssertTrue(older.waitForExistence(timeout: 8))
+        older.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        recent.tap()
+        let save = replacement.buttons["Save replacement"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true AND hittable == true"),
+                                              object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        save.tap()
+        XCTAssertTrue(replacement.waitForNonExistence(timeout: 8))
 
-        let rowActions = app.buttons["Actions for Editing Row"]
+        let rowActions = app.buttons["Actions for ZZZ Editing Row"]
         XCTAssertTrue(rowActions.waitForExistence(timeout: 8))
         rowActions.tap()
         app.buttons["Move exercise"].tap()
@@ -157,7 +213,7 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(superset.waitForNonExistence(timeout: 8))
         app.buttons["Done editing"].tap()
         checkSummarySet(app, value: "42.5 kg · 9 reps")
-        openExercise(app, named: "Editing Row")
+        openExercise(app, named: "ZZZ Editing Row")
         XCTAssertTrue(app.staticTexts["9 reps"].waitForExistence(timeout: 8))
         let editVariations = app.buttons["Edit variations"]
         for _ in 0..<3 where !editVariations.isHittable { app.swipeUp() }
@@ -433,7 +489,26 @@ final class WorkoutFlowTests: XCTestCase {
         templateName.tap()
         templateName.typeText("Native strength")
         app.navigationBars["New template"].buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["Native strength"].waitForExistence(timeout: 8))
+        let createdTemplate = app.staticTexts["Native strength"]
+        XCTAssertTrue(createdTemplate.waitForExistence(timeout: 8))
+        createdTemplate.tap()
+        let addExercise = app.buttons["Add exercise"]
+        XCTAssertTrue(addExercise.waitForExistence(timeout: 8))
+        addExercise.tap()
+        app.buttons["template-exercise-picker"].tap()
+        let exerciseSearch = app.textFields["Find exercise"]
+        XCTAssertTrue(exerciseSearch.waitForExistence(timeout: 8))
+        exerciseSearch.tap()
+        exerciseSearch.typeText("Bench Press")
+        let bench = app.buttons["Bench Press"]
+        XCTAssertTrue(bench.waitForExistence(timeout: 8))
+        bench.tap()
+        let saveExercise = app.navigationBars["Add template exercise"].buttons["Save"]
+        XCTAssertTrue(saveExercise.waitForExistence(timeout: 8))
+        XCTAssertTrue(saveExercise.isEnabled)
+        saveExercise.tap()
+        XCTAssertTrue(app.staticTexts["Bench Press"].waitForExistence(timeout: 8))
+        app.navigationBars["Native strength"].buttons["Workout templates"].tap()
         app.navigationBars["Workout templates"].buttons["Planning"].tap()
 
         app.buttons["Training programs"].tap()
@@ -706,9 +781,20 @@ final class WorkoutFlowTests: XCTestCase {
 
     @MainActor
     private func openActiveWorkout(_ app: XCUIApplication) {
-        let active = app.buttons["Continue workout"]
-        XCTAssertTrue(active.waitForExistence(timeout: 15))
-        active.tap()
+        tapWhenReady(app.buttons["Continue workout"])
+    }
+
+    @MainActor
+    private func tapWhenReady(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
+            object: element
+        )
+        guard XCTWaiter.wait(for: [ready], timeout: 45) == .completed else {
+            XCTFail("Control did not become ready: \(element)", file: file, line: line)
+            return
+        }
+        element.tap()
     }
 
     @MainActor
@@ -724,11 +810,15 @@ final class WorkoutFlowTests: XCTestCase {
         let search = app.textFields["Find exercise"]
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.tap()
-        search.typeText("Bench Press\n")
+        search.typeText("Bench Press")
         let result = app.buttons["Bench Press"]
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         result.tap()
-        app.buttons["Add to workout"].tap()
+        let add = app.navigationBars["Choose exercise"].buttons["Add to workout"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true AND hittable == true"),
+                                              object: add)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        add.tap()
 
         let added = app.buttons.matching(identifier: "workout-exercise").element(boundBy: 1)
         XCTAssertTrue(added.waitForExistence(timeout: 8))
@@ -879,20 +969,34 @@ final class WorkoutFlowTests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
         email.tap()
-        email.typeText(address)
+        typeCompleteText(address, into: email)
         let password = app.secureTextFields["password"]
-        password.tap()
-        password.typeText("password")
-        app.buttons["Send sign-in code"].tap()
+        tapWhenReady(password)
+        password.typeText("pass")
+        password.typeText("word")
+        tapWhenReady(app.buttons["Send sign-in code"])
     }
 
     @MainActor
     private func verify(_ app: XCUIApplication, code value: String) {
         let code = app.textFields["verification-code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 8))
-        code.tap()
-        code.typeText(value)
-        XCTAssertEqual(code.value as? String, value)
-        app.buttons["Verify and sign in"].tap()
+        tapWhenReady(code)
+        typeCompleteText(value, into: code)
+        tapWhenReady(app.buttons["Verify and sign in"])
+    }
+
+    @MainActor
+    private func typeCompleteText(_ text: String, into field: XCUIElement) {
+        for _ in 0..<3 {
+            let raw = field.value as? String
+            let current = raw == field.placeholderValue ? "" : raw ?? ""
+            if current == text { return }
+            if text.hasPrefix(current) {
+                field.typeText(String(text.dropFirst(current.count)))
+            } else {
+                replaceText(in: field, with: text)
+            }
+        }
+        XCTAssertEqual(field.value as? String, text)
     }
 }

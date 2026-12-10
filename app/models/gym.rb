@@ -30,4 +30,15 @@ class Gym < ApplicationRecord
   validates :name, presence: true
 
   scope :ordered, -> { order(:name) }
+
+  def recently_used_machine_ids(exercise)
+    machines.active
+      .joins(workout_exercises: { workout_block: :workout })
+      .where(workout_exercises: { exercise_id: exercise.id })
+      .where(workouts: { user_id: user_id, gym_id: id, finished_at: ..Time.current })
+      .group('machines.id')
+      .order(Arel.sql('MAX(workouts.started_at) DESC, machines.id ASC'))
+      .limit(3)
+      .pluck('machines.id')
+  end
 end

@@ -18,8 +18,13 @@ class IOSLiveCoachingFixture
   end
 
   def call(env)
-    if env['PATH_INFO'] == '/__haearn_fixture__/publish_coaching' && env['REQUEST_METHOD'] == 'POST'
-      return publish(env['HTTP_AUTHORIZATION'])
+    if env['REQUEST_METHOD'] == 'POST'
+      case env['PATH_INFO']
+      when '/__haearn_fixture__/prepare_coaching'
+        return prepare(env['HTTP_AUTHORIZATION'])
+      when '/__haearn_fixture__/publish_coaching'
+        return publish(env['HTTP_AUTHORIZATION'])
+      end
     end
 
     response = @app.call(env)
@@ -35,10 +40,22 @@ class IOSLiveCoachingFixture
     Process.clock_gettime(Process::CLOCK_MONOTONIC)
   end
 
-  def publish(authorization)
-    unless ActiveSupport::SecurityUtils.secure_compare(authorization.to_s, "Bearer #{@metadata.fetch('secret')}")
-      return [ 404, {}, [] ]
+  def authorized?(authorization)
+    ActiveSupport::SecurityUtils.secure_compare(authorization.to_s, "Bearer #{@metadata.fetch('secret')}")
+  end
+
+  def prepare(authorization)
+    return [ 404, {}, [] ] unless authorized?(authorization)
+
+    @lock.synchronize do
+      # Xcode can spend more than an analysis lease compiling and starting the simulator.
+      Workout.find(@workout_id).workout_analyses.in_flight.find_by!(request_key: 'fixture-coaching-pending').touch
     end
+    [ 204, {}, [] ]
+  end
+
+  def publish(authorization)
+    return [ 404, {}, [] ] unless authorized?(authorization)
 
     @lock.synchronize do
       # Wait through one Action Cable heartbeat before the first live update.

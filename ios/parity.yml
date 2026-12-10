@@ -7,14 +7,14 @@ features:
     paths: ['app/models/{user,session,site_setting}.rb', 'app/controllers/concerns/{authentication,human_verification}.rb', 'app/services/turnstile_*.rb', 'app/mailers/*']
   workouts:
     status: partial
-    evidence: Native workout summary with individual set recaps and whole-exercise management. Focused exercise detail with swipe actions and equipment selection, supersets, exact-equipment history, warm-up generation, load assistance and advanced set recording. Native notes, sharing, repeat, resume, delete, and paginated workout history with calendar filtering. The summary supports changing the gym and reordering exercise blocks while a workout is active. Exercise menus replace the exercise and equipment or move the entry between blocks, preserving its sets. The focused exercise view edits grip, stance, angle, and bar type using Rails options shared with the website.
-    review: Repeat, resume and save as template use shared Rails rules. Both surfaces preserve equipment-specific units and set details. Equipment previews in the picker and workout load account-scoped photos.
+    evidence: Native workout summary with individual set recaps and whole-exercise management. Focused exercise detail with swipe actions and equipment selection, supersets, exact-equipment history, warm-up generation, load assistance and advanced set recording. Native notes, sharing, repeat, resume, delete, and paginated workout history with calendar filtering. The summary supports changing the gym and reordering exercise blocks while a workout is active. The start-workout picker can create a gym and immediately offer it for the session. Exercise menus replace the exercise and equipment or move the entry between blocks, preserving its sets. The focused exercise view edits grip, stance, angle, and bar type using Rails options shared with the website.
+    review: Repeat, resume and save as template use shared Rails rules. Both surfaces preserve equipment-specific units and set details and use the same ranking for recently used machines. Native exercise results update while typing, and current and previous sets use distinct labels and colours. Equipment previews in the picker and workout load account-scoped photos.
     web_controllers: [workouts, workout_exercises, exercise_sets]
     paths: ['app/models/{workout,workout_block,workout_exercise,exercise_set}.rb', 'app/services/{workout_exercise_*,workout_share_text,workout_set_history,warmup_generator,exercise_set_*,weight_converter,training_session_*,mobile_workout_set_payload}.rb']
   catalog:
     status: partial
     evidence: Native gym, equipment and exercise libraries support adding, editing and retiring equipment, choosing a default gym, and browsing, adding and removing equipment photos. Native exercise history shows paginated session sets and notes, records, volume and strength trends, and exact equipment filters including retired machines.
-    review: Global exercises are read-only from the member library. Owners can edit their own records. Both clients use the same exercise history calculations and equipment attachments. Equipment photo routes check machine and attachment ownership and serve private, normalized images.
+    review: Global exercises are read-only from the member library. Owners can edit their own records. Both clients use the same exercise history calculations, equipment attachments, and recently used machine ordering within the workout gym. Equipment photo routes check machine and attachment ownership and serve private, normalized images.
     web_controllers: [gyms, machines, exercises]
     paths: ['app/models/{gym,machine,exercise}.rb', 'app/services/{exercise_history,mobile_exercise_history,private_photo_image}.rb']
   programs:
@@ -37,7 +37,7 @@ features:
   notifications:
     status: partial
     evidence: Native notification center with read state and local rest timer alerts. The app icon badge reconciles on foreground, read and sign-out. APNs sends account-bound, generic alerts for workout reviews and eligible server rest events, with exact review routing. Live Apple delivery on a signed device remains open.
-    review: Native registrations belong to authenticated sessions and are retired on revocation. Native and browser push share account preferences and website presence suppression. iOS suppresses foreground banners and loads private content through the authenticated API.
+    review: Native registrations belong to authenticated sessions and are retired on revocation. Native and browser push share account preferences and website presence suppression. iOS suppresses foreground banners and loads private content through the authenticated API. The local rest timer plays chords in the last four seconds and at completion, and motion respects the device setting.
     web_controllers: [notifications, push_subscriptions]
     paths: ['app/models/{notification,app_presence,push_subscription,mobile_push_registration}.rb', 'app/services/{*notif*,apns_client}.rb', 'app/jobs/*notif*.rb', 'app/javascript/controllers/{app_notifications,notifications_center,notification_permission,rest_timer,sticky_timer}_controller.js']
   administration:
@@ -56,7 +56,7 @@ features:
     evidence: The native API and web app share Rails domain rules. Unmapped web changes require a shared compatibility review.
     web_controllers: []
     paths: ['config/routes.rb', 'config/initializers/**', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
-    review: Both clients share workout formatting and account-scoped Apple Health receipts. The mobile API adds owner-scoped notification lookup and installation registration. The migration skips APNs delivery for existing notifications. The workout exercise editing routes use the browser’s replacement and grouping rules and return the existing workout payload. The mobile coaching socket is restricted to bearer-authenticated sessions and reuses the published review API. Exercise variation changes share the workout model and retain the existing set data.
+    review: Both clients share workout formatting and account-scoped Apple Health receipts. The mobile API adds owner-scoped notification lookup and installation registration. The migration skips APNs delivery for existing notifications. The workout exercise editing routes use the browser’s replacement and grouping rules and return the existing workout payload. The mobile coaching socket is restricted to bearer-authenticated sessions and reuses the published review API. Exercise variation changes share the workout model and retain the existing set data. The additive exercise-equipment route ranks machines in the owned workout gym, with the original catalogue route available for older servers.
 required_ios_tests:
   - MobileAPITests/testProductionCoachingUsesTheFixedSecureSocketAndOrigin()
   - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
@@ -65,10 +65,12 @@ required_ios_tests:
   - MobileAPITests/testSearchUsesAQueryValue()
   - MobileAPITests/testExplicitEmptyWeightCanClearASet()
   - MobileAPITests/testRestTimerUsesAnAbsoluteDeadline()
+  - MobileAPITests/testRestTimerSchedulesFourFinalTicksAndOneCompletionWithoutReplayingOldCues()
   - MobileAPITests/testWorkoutInProgressRequiresAnActiveSessionAndWorkout()
   - MobileAPITests/testWorkoutActivitySummarizesWorkingSetsAndRest()
   - MobileAPITests/testOfflineStoreRequiresMatchingCredentialsAndCanDiscardQueuedData()
   - WorkoutFlowTests/testNativeSignInRejectsIncorrectCodeAndRestoresSession()
+  - WorkoutFlowTests/testNativeCanCreateGymWhileStartingWorkout()
   - WorkoutFlowTests/testNativeExerciseEditingPreservesLoggedSets()
   - WorkoutFlowTests/testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection()
   - WorkoutFlowTests/testNativeWorkoutCanLogASetAndFinish()
