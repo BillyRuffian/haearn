@@ -168,6 +168,7 @@ User
     Machines may also be retired via `retired_at`: retired equipment must remain attached to historical workouts, exports, and history views, but must be excluded from future machine selection flows until reactivated.
     Rank recent workout equipment through the same gym-scoped query for the web and native pickers. Rank active machines for the selected exercise by the most recent completed workout that used them at that gym.
     Serve machine photos through the owner-scoped website or mobile route with no-store headers and metadata stripped. Both clients share the machine attachments, so edits append photos and individual removal applies to both clients.
+    Use these routes for workout previews and thumbnails. Keep Active Storage's generated routes disabled and private images out of the web service worker cache.
 
 23. **Plate Sanity Warnings**: Plate calculator should display inline warnings for impossible/impractical targets (below bar weight, uneven side loading, excessive plate count per side, non-exact combinations) instead of silently failing.
 

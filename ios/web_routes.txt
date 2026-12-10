@@ -70,13 +70,6 @@ GET /progress_photos/:id/image(.:format) progress_photos#image
 GET /progress_photos/compare(.:format) progress_photos#compare
 GET /progress_photos/new(.:format) progress_photos#new
 GET /rails/action_mailbox/mandrill/inbound_emails(.:format) action_mailbox/ingresses/mandrill/inbound_emails#health_check
-GET /rails/active_storage/blobs/:signed_id/*filename(.:format) active_storage/blobs/redirect#show
-GET /rails/active_storage/blobs/proxy/:signed_id/*filename(.:format) active_storage/blobs/proxy#show
-GET /rails/active_storage/blobs/redirect/:signed_id/*filename(.:format) active_storage/blobs/redirect#show
-GET /rails/active_storage/disk/:encoded_key/*filename(.:format) active_storage/disk#show
-GET /rails/active_storage/representations/:signed_blob_id/:variation_key/*filename(.:format) active_storage/representations/redirect#show
-GET /rails/active_storage/representations/proxy/:signed_blob_id/:variation_key/*filename(.:format) active_storage/representations/proxy#show
-GET /rails/active_storage/representations/redirect/:signed_blob_id/:variation_key/*filename(.:format) active_storage/representations/redirect#show
 GET /rails/conductor/action_mailbox/inbound_emails(.:format) rails/conductor/action_mailbox/inbound_emails#index
 GET /rails/conductor/action_mailbox/inbound_emails/:id(.:format) rails/conductor/action_mailbox/inbound_emails#show
 GET /rails/conductor/action_mailbox/inbound_emails/new(.:format) rails/conductor/action_mailbox/inbound_emails#new
@@ -170,7 +163,6 @@ POST /rails/action_mailbox/mandrill/inbound_emails(.:format) action_mailbox/ingr
 POST /rails/action_mailbox/postmark/inbound_emails(.:format) action_mailbox/ingresses/postmark/inbound_emails#create
 POST /rails/action_mailbox/relay/inbound_emails(.:format) action_mailbox/ingresses/relay/inbound_emails#create
 POST /rails/action_mailbox/sendgrid/inbound_emails(.:format) action_mailbox/ingresses/sendgrid/inbound_emails#create
-POST /rails/active_storage/direct_uploads(.:format) active_storage/direct_uploads#create
 POST /rails/conductor/action_mailbox/:inbound_email_id/incinerate(.:format) rails/conductor/action_mailbox/incinerates#create
 POST /rails/conductor/action_mailbox/:inbound_email_id/reroute(.:format) rails/conductor/action_mailbox/reroutes#create
 POST /rails/conductor/action_mailbox/inbound_emails(.:format) rails/conductor/action_mailbox/inbound_emails#create
@@ -202,7 +194,6 @@ PUT /gyms/:id(.:format) gyms#update
 PUT /passwords/:token(.:format) passwords#update
 PUT /programs/:id(.:format) training_programs#update
 PUT /programs/:training_program_id/sessions/:id(.:format) program_sessions#update
-PUT /rails/active_storage/disk/:encoded_token(.:format) active_storage/disk#update
 PUT /session(.:format) sessions#update
 PUT /settings(.:format) settings#update
 PUT /workout_templates/:id(.:format) workout_templates#update

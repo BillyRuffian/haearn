@@ -48,6 +48,7 @@ self.addEventListener('activate', (event) => {
             })
         );
       })
+      .then(() => Promise.all([STATIC_CACHE, DYNAMIC_CACHE].map(removeCachedPrivateImages)))
       .then(() => self.clients.claim())
       .then(() => refreshNotificationBadge())
   );
@@ -58,9 +59,10 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Notification state is private and must never use an offline cached count.
-  if (url.origin === location.origin && url.pathname.startsWith('/notifications')) {
-    event.respondWith(fetch(request));
+  // Private images and notification state require a fresh account check.
+  if (url.origin === location.origin &&
+      (url.pathname.startsWith('/notifications') || isPrivateImagePath(url.pathname))) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
     return;
   }
 
@@ -89,6 +91,22 @@ self.addEventListener('fetch', (event) => {
   // Network-first for everything else
   event.respondWith(networkFirst(request));
 });
+
+function isPrivateImagePath(pathname) {
+  return pathname.startsWith('/rails/active_storage/') ||
+    /^\/gyms\/[^/]+\/machines\/[^/]+\/photos\/[^/]+\/?$/.test(pathname) ||
+    /^\/progress_photos\/[^/]+\/image(?:\.[^/]+)?\/?$/.test(pathname) ||
+    /^\/api\/v1\/(?:library\/equipment\/[^/]+\/photos|progress-photos)\/[^/]+\/image(?:\.[^/]+)?\/?$/.test(pathname);
+}
+
+async function removeCachedPrivateImages(name) {
+  const cache = await caches.open(name);
+  const requests = await cache.keys();
+  await Promise.all(requests.filter(({ url }) => {
+    const parsed = new URL(url);
+    return parsed.origin === location.origin && isPrivateImagePath(parsed.pathname);
+  }).map((request) => cache.delete(request)));
+}
 
 // Check if request is for a static asset
 function isStaticAsset(pathname) {

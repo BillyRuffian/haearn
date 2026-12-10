@@ -26,17 +26,19 @@
             <i class="bi bi-sliders2-vertical me-1"></i><%= workout_exercise.variation_summary %>
           </span>
         <% end %>
-        <% if workout_exercise.machine&.photos&.attached? %>
+        <% machine = workout_exercise.machine %>
+        <% if machine&.photos&.attached? %>
           <span data-controller="photo-preview"
                 data-action="click->photo-preview#show:stop"
-                data-photo-preview-urls-value='<%= workout_exercise.machine.photos.map { |photo| url_for(photo.variant(resize_to_limit: [800, 800])) }.to_json %>'
+                data-photo-preview-urls-value='<%= machine.photos.map { |photo| photo_gym_machine_path(machine.gym_id, machine, photo) }.to_json %>'
                 class="d-inline-block ms-1"
                 style="cursor: pointer; vertical-align: middle;"
-                title="<%= workout_exercise.machine.name %>">
-            <%= image_tag workout_exercise.machine.photos.first.variant(resize_to_limit: [32, 32]),
+                title="<%= machine.name %>">
+            <%= image_tag photo_gym_machine_path(machine.gym_id, machine, machine.photos.first, size: 'thumbnail'),
                 class: "rounded",
                 style: "width: 20px; height: 20px; object-fit: cover;",
-                alt: workout_exercise.machine.name %>
+                loading: "lazy",
+                alt: machine.name %>
           </span>
         <% end %>
       </div>

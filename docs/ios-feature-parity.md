@@ -77,7 +77,7 @@ Open an exercise from the Training Library for all-equipment history, or open Fu
 
 ### Equipment photos
 
-Open Equipment Photos from the training library to browse, add or remove photos for a machine. The workout equipment picker and exercise setup also link to the gallery. Both clients use the machine's Rails attachments, including for retired equipment. The website now serves these images from an authenticated route, and both clients return metadata-stripped images with no-store cache headers. Previously issued Active Storage links remain subject to their original settings.
+Open Equipment Photos from the training library to browse, add or remove photos for a machine. The workout equipment picker and exercise setup also link to the gallery. Both clients use the machine's Rails attachments, including for retired equipment. Website workout previews, thumbnails, and the native gallery serve metadata-stripped images through authenticated, owner-scoped routes with no-store cache headers. The web service worker fetches these images from the server and removes old image entries from its own caches.
 
 ### Body metrics
 
@@ -86,7 +86,7 @@ The native Progress tab shows the latest weigh-in, the shared 90-day trend, and 
 
 ### Progress photos
 
-The Progress tab links to the native photo gallery. Users can choose an image from Photos, record the date and category, add notes, browse older entries, compare two images and delete a photo. Rails checks ownership on each image request. Both the website and iOS deliver private images with a no-store cache policy. The app and server downsample uploads and strip embedded metadata before storage. Camera capture is available when iOS supplies a camera. Testing that path requires a signed build on a physical device. Previously issued Active Storage links are governed by existing Rails link settings.
+The Progress tab links to the native photo gallery. Users can choose an image from Photos, record the date and category, add notes, browse older entries, compare two images and delete a photo. Rails checks ownership on each image request. Both the website and iOS deliver private images with a no-store cache policy. The app and server downsample uploads and strip embedded metadata before storage. Camera capture is available when iOS supplies a camera. Testing that path requires a signed build on a physical device. Old Active Storage links stop resolving after the Rails update deploys. Stored photos remain available through the owner-scoped routes.
 
 
 ### Workout motion and rest timer

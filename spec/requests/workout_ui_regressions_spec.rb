@@ -10,6 +10,41 @@ RSpec.describe 'Workout UI regressions', type: :request do
     sign_in_as(user)
   end
 
+  it 'uses owner-scoped equipment photo URLs in workout previews and thumbnails' do
+    machine = gym.machines.create!(name: 'Seated press', equipment_type: 'machine', display_unit: 'kg')
+    workout = user.workouts.create!(gym: gym, started_at: Time.current)
+    workout.workout_blocks.create!.workout_exercises.create!(exercise: exercise, machine: machine)
+    image = Vips::Image.black(48, 60).jpegsave_buffer
+    machine.photos.attach(io: StringIO.new(image), filename: 'equipment.jpg', content_type: 'image/jpeg')
+    attachment = machine.photos_attachments.first
+    preview_path = photo_gym_machine_path(gym, machine, attachment)
+    thumbnail_path = photo_gym_machine_path(gym, machine, attachment, size: 'thumbnail')
+
+    get workout_path(workout)
+    expect(response).to have_http_status(:ok)
+    preview = Nokogiri::HTML5(response.body).at_css('[data-photo-preview-urls-value]')
+    expect(JSON.parse(preview['data-photo-preview-urls-value'])).to eq([ preview_path ])
+    expect(preview.at_css('img')['src']).to eq(thumbnail_path)
+
+    [ preview_path, thumbnail_path ].each do |path|
+      get path
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq('image/jpeg')
+      expect(response.headers['Cache-Control']).to eq('no-store')
+    end
+
+    sign_in_as(users(:two))
+    get thumbnail_path
+    expect(response).to have_http_status(:not_found)
+  end
+
+  it 'keeps framework storage routes disabled' do
+    storage_routes = Rails.application.routes.routes.select do |route|
+      route.defaults[:controller].to_s.start_with?('active_storage/')
+    end
+    expect(storage_routes).to be_empty
+  end
+
   it 'serves the shared plate catalogue when adding and editing a plate-loaded set' do
     barbell = gym.machines.create!(name: 'Olympic barbell', equipment_type: 'barbell', display_unit: 'lbs')
     workout = user.workouts.create!(gym: gym, started_at: Time.current)
