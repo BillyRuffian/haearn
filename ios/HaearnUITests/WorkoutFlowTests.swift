@@ -642,6 +642,42 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeWorkoutHistoryShowsFilteredTotalsAndSessionDetails() {
+        let app = launch()
+        submitPassword(app, email: "history@example.com")
+        verify(app, code: "31415926")
+
+        tapWhenReady(app.buttons["Workout history and calendar"])
+        let workouts = app.descendants(matching: .any).matching(identifier: "history-total-workouts").firstMatch
+        let sets = app.descendants(matching: .any).matching(identifier: "history-total-sets").firstMatch
+        let volume = app.descendants(matching: .any).matching(identifier: "history-total-volume").firstMatch
+        XCTAssertTrue(workouts.waitForExistence(timeout: 8))
+        XCTAssertEqual(workouts.value as? String, "2")
+        XCTAssertEqual(sets.value as? String, "3")
+        XCTAssertEqual(volume.value as? String, "960 kg·reps")
+
+        let north = app.buttons.matching(identifier: "workout-history-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "North Training")).firstMatch
+        XCTAssertTrue(north.waitForExistence(timeout: 8))
+        for detail in ["1 exercise", "3 sets", "45 min", "760 kg·reps", "Chest"] {
+            XCTAssertTrue(north.label.contains(detail), north.label)
+        }
+
+        tapWhenReady(app.buttons["Filter workouts"])
+        tapWhenReady(app.buttons["workout-history-gym"])
+        tapWhenReady(app.buttons["North Training"])
+        tapWhenReady(app.navigationBars["Filter workouts"].buttons["Apply"])
+        let updated = NSPredicate(format: "value == %@", "1")
+        let expectation = XCTNSPredicateExpectation(predicate: updated, object: workouts)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed)
+        XCTAssertEqual(sets.value as? String, "2")
+        XCTAssertEqual(volume.value as? String, "760 kg·reps")
+        XCTAssertFalse(app.buttons.matching(identifier: "workout-history-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "South Training")).firstMatch.exists)
+        attachScreenshot(app, named: "Filtered workout history")
+    }
+
+    @MainActor
     func testNativeWorkoutShowsPrescriptionAndFormCues() {
         let app = launch()
         submitPassword(app, email: "prescription@example.com")

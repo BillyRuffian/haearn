@@ -3,6 +3,14 @@ import SwiftUI
 struct WorkoutHistoryPage: Decodable {
     let workouts: [WorkoutSummary]
     let nextBeforeId: Int?
+    let totals: Totals?
+
+    struct Totals: Decodable {
+        let workoutCount: Int
+        let workingSetCount: Int
+        let volume: Double
+        let unit: String
+    }
 }
 
 struct WorkoutHistoryFilters: Equatable {
@@ -27,10 +35,12 @@ struct WorkoutHistoryFilters: Equatable {
 
 struct WorkoutHistoryScreen: View {
     @ObservedObject var model: HaearnModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     let openWorkout: (Int) -> Void
     let calendarDay: (day: WorkoutCalendarMonth.Day, unit: String)?
     @State private var workouts: [WorkoutSummary] = []
     @State private var nextBeforeId: Int?
+    @State private var totals: WorkoutHistoryPage.Totals?
     @State private var filters = WorkoutHistoryFilters()
     @State private var loadedFilters: WorkoutHistoryFilters?
     @State private var loading = true
@@ -60,6 +70,9 @@ struct WorkoutHistoryScreen: View {
             }
 
             if loadedFilters == filters {
+                if calendarDay == nil, let totals, totals.workoutCount > 0 {
+                    totalsSection(totals)
+                }
                 if workouts.isEmpty {
                     ContentUnavailableView(calendarDay != nil ? "No workouts on this day" :
                                               (filters.isActive ? "No matching workouts" : "No completed workouts"),
@@ -69,15 +82,7 @@ struct WorkoutHistoryScreen: View {
                     NavigationLink {
                         WorkoutScreen(model: model, id: workout.id, openWorkout: openWorkout)
                     } label: {
-                        LabeledContent {
-                            Text(workout.startedAt.formatted(date: calendarDay == nil ? .abbreviated : .omitted,
-                                                             time: .shortened))
-                        } label: {
-                            Text(workout.gym)
-                            if workout.finishedAt == nil {
-                                Text("In progress").foregroundStyle(.orange)
-                            }
-                        }
+                        workoutRow(workout)
                     }
                     .accessibilityIdentifier("workout-history-row")
                 }
@@ -128,6 +133,64 @@ struct WorkoutHistoryScreen: View {
         .refreshable { await load(filters) }
     }
 
+    private func totalsSection(_ totals: WorkoutHistoryPage.Totals) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return Section("History totals") {
+            layout {
+                total("Workouts", value: totals.workoutCount.formatted(), id: "history-total-workouts")
+                total("Working sets", value: totals.workingSetCount.formatted(), id: "history-total-sets")
+                total("Volume", value: "\(totals.volume.formatted()) \(totals.unit)·reps", id: "history-total-volume")
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func total(_ name: String, value: String, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value).font(.subheadline.monospacedDigit().weight(.semibold))
+            Text(name).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(value)
+        .accessibilityIdentifier(id)
+    }
+
+    private func workoutRow(_ workout: WorkoutSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent {
+                Text(workout.startedAt.formatted(date: calendarDay == nil ? .abbreviated : .omitted, time: .shortened))
+            } label: {
+                Text(workout.gym).font(.headline)
+                if workout.finishedAt == nil {
+                    Text("In progress").foregroundStyle(.orange)
+                }
+            }
+            if let history = workout.history {
+                Text(rowMetrics(history)).font(.subheadline).foregroundStyle(.secondary)
+                if !history.muscleGroups.isEmpty {
+                    let visible = history.muscleGroups.prefix(5).joined(separator: " · ")
+                    let remaining = history.muscleGroups.count - 5
+                    Text(remaining > 0 ? "\(visible) · +\(remaining)" : visible)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func rowMetrics(_ history: WorkoutSummary.HistoryMetrics) -> String {
+        let exercises = history.exerciseCount == 1 ? "exercise" : "exercises"
+        let sets = history.setCount == 1 ? "set" : "sets"
+        var parts = ["\(history.exerciseCount.formatted()) \(exercises)", "\(history.setCount.formatted()) \(sets)"]
+        if let duration = history.durationMinutes { parts.append("\(duration.formatted()) min") }
+        if let unit = totals?.unit ?? calendarDay?.unit { parts.append("\(history.volume.formatted()) \(unit)·reps") }
+        return parts.joined(separator: " · ")
+    }
+
     private func load(_ request: WorkoutHistoryFilters, before: Int? = nil) async {
         guard request == filters else { return }
         if before == nil { loading = true }
@@ -142,6 +205,7 @@ struct WorkoutHistoryScreen: View {
             workouts.append(contentsOf: result.workouts.filter { !existing.contains($0.id) })
         } else {
             workouts = result.workouts
+            totals = result.totals
             loadedFilters = request
         }
         nextBeforeId = result.nextBeforeId

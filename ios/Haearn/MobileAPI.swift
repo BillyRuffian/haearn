@@ -184,6 +184,15 @@ struct WorkoutSummary: Codable, Identifiable {
     let gym: String
     let startedAt: Date
     let finishedAt: Date?
+    var history: HistoryMetrics? = nil
+
+    struct HistoryMetrics: Codable {
+        let exerciseCount: Int
+        let setCount: Int
+        let durationMinutes: Int?
+        let volume: Double
+        let muscleGroups: [String]
+    }
 }
 
 struct WorkoutDetail: Codable, Identifiable {

@@ -112,6 +112,10 @@ class Workout < ApplicationRecord
   # Get list of muscle groups worked in this workout
   # Returns array of muscle group strings (e.g., ["chest", "back", "shoulders"])
   def muscle_groups_worked
+    if association(:workout_exercises).loaded? && workout_exercises.all? { |entry| entry.association(:exercise).loaded? }
+      return workout_exercises.filter_map { |entry| entry.exercise&.primary_muscle_group }.uniq.sort
+    end
+
     workout_exercises
       .joins(:exercise)
       .where.not(exercises: { primary_muscle_group: nil })

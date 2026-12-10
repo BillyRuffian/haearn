@@ -255,6 +255,7 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
 
   test 'history applies owned gyms, inclusive local date bounds and matching cursors together' do
     user = users(:system)
+    user.update!(preferred_unit: 'lbs')
     gym = gyms(:system)
     other_gym = user.gyms.create!(name: 'Other history location')
     make_workout = ->(place, time) do
@@ -267,6 +268,14 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     last = make_workout.call(gym, '2026-03-10T03:59:59Z')
     after = make_workout.call(gym, '2026-03-10T04:00:00Z')
     other = make_workout.call(other_gym, '2026-03-09T23:30:00Z')
+    exercise = exercises(:system_press)
+    first_entry = first.workout_blocks.create!.workout_exercises.create!(exercise: exercise)
+    first_entry.exercise_sets.create!(weight_kg: 25, reps: 4, is_warmup: true)
+    first_entry.exercise_sets.create!(weight_kg: 50, reps: 5, is_warmup: false)
+    last_entry = last.workout_blocks.create!.workout_exercises.create!(exercise: exercise)
+    last_entry.exercise_sets.create!(weight_kg: 50, reps: 4, is_warmup: false)
+    last_entry.exercise_sets.create!(weight_kg: 0, reps: 4)
+    other.workout_blocks.create!.workout_exercises.create!(exercise: exercise).exercise_sets.create!(weight_kg: 100, reps: 10, is_warmup: false)
     path = '/api/v1/workout-history'
     headers = bearer(user)
     filters = { gym_id: gym.id, from: '2026-03-08', to: '2026-03-09', zone: 'America/New_York' }
@@ -275,10 +284,25 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_response :success
     page = response.parsed_body
     assert_equal [ last.id ] + middle.reverse.first(49).map(&:id), page.fetch('workouts').pluck('id')
+    assert_equal({ 'workout_count' => 52, 'working_set_count' => 2, 'volume' => 1212.54, 'unit' => 'lbs' }, page.fetch('totals'))
+    assert_equal({ 'exercise_count' => 1, 'set_count' => 2, 'duration_minutes' => 20, 'volume' => 440.92, 'muscle_groups' => [ 'Chest' ] },
+      page.fetch('workouts').first.fetch('history'))
     get path, params: filters.merge(before_id: page.fetch('next_before_id')), headers: headers
     assert_response :success
     assert_equal [ middle.first.id, first.id ], response.parsed_body.fetch('workouts').pluck('id')
     assert_nil response.parsed_body.fetch('next_before_id')
+    assert_equal page.fetch('totals'), response.parsed_body.fetch('totals')
+    assert_equal [ 2, 771.62 ], response.parsed_body.fetch('workouts').last.fetch('history').values_at('set_count', 'volume')
+
+    sign_in_as(user)
+    Time.use_zone('America/New_York') do
+      get workouts_path, params: filters.except(:zone)
+      assert_response :success
+      assert_select '#workout-history-totals .h5', count: 3 do |metrics|
+        assert_equal [ '52', '2', '1,212.54' ], metrics.map(&:text).map(&:strip)
+      end
+      assert_select '.workout-history-item', count: 52
+    end
 
     [ after, before, other ].each do |cursor|
       get path, params: filters.merge(before_id: cursor.id), headers: headers

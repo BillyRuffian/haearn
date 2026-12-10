@@ -1336,7 +1336,23 @@ paths:
           description: Requested data
           content:
             application/json:
-              schema: {"type": "object", "properties": {"workouts": {"type": "array", "items": {"$ref": "#/components/schemas/WorkoutSummary"}}, "next_before_id": {"type": ["integer", "null"]}}, "required": ["workouts", "next_before_id"]}
+              schema:
+                type: object
+                required: [workouts, next_before_id]
+                properties:
+                  workouts:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkoutSummary" }
+                  next_before_id: { type: [integer, 'null'] }
+                  totals:
+                    type: object
+                    description: Totals for the complete filtered workout history, before pagination.
+                    required: [workout_count, working_set_count, volume, unit]
+                    properties:
+                      workout_count: { type: integer, minimum: 0 }
+                      working_set_count: { type: integer, minimum: 0 }
+                      volume: { type: number, description: Weight times reps for all sets, using the account display unit. }
+                      unit: { enum: [kg, lbs] }
         "401": {"$ref": "#/components/responses/Error"}
         "400": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
@@ -2905,6 +2921,16 @@ components:
         gym: { type: string }
         started_at: { type: string, format: date-time }
         finished_at: { type: [string, "null"], format: date-time }
+        history:
+          type: object
+          description: Detail included in workout history results.
+          required: [exercise_count, set_count, duration_minutes, volume, muscle_groups]
+          properties:
+            exercise_count: { type: integer, minimum: 0 }
+            set_count: { type: integer, minimum: 0 }
+            duration_minutes: { type: [integer, 'null'] }
+            volume: { type: number, description: Weight times reps for all sets, using the account display unit. }
+            muscle_groups: { type: array, items: { type: string } }
         supports_exercise_editing:
           type: boolean
           description: Present on workout details when the server supports replacing and moving entries.

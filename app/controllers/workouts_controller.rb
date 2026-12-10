@@ -10,10 +10,9 @@ class WorkoutsController < ApplicationController
   # GET /workouts
   # Lists all workouts with optional filters (gym, date range)
   def index
-    @workouts = Current.user.workouts.includes(:gym, workout_exercises: [ :exercise, { machine: :photos_attachments }, { exercise_sets: [] } ]).order(started_at: :desc)
-
-    @workouts = filter_workouts(@workouts)
-
+    workouts = Current.user.workouts.order(started_at: :desc)
+    @workouts = filter_workouts(workouts).preload(:gym, :exercise_sets, workout_exercises: :exercise)
+    @history_totals = WorkoutHistoryTotals.for(@workouts)
     @gyms = Current.user.gyms.ordered
     @active_workout = Current.user.active_workout
   end

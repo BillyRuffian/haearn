@@ -15,16 +15,22 @@ module Api
       end
 
       def history
-        workouts = mobile_user.workouts.preload(:gym).order(started_at: :desc, id: :desc)
+        workouts = mobile_user.workouts.order(started_at: :desc, id: :desc)
         workouts = workouts.completed unless include_active_history?
-        workouts = filter_history(workouts)
+        filtered = filter_history(workouts)
+        workouts = filtered
         if params.key?(:before_id)
           before = workouts.find(history_id(params[:before_id]))
           workouts = workouts.where('started_at < :time OR (started_at = :time AND id < :id)', time: before.started_at, id: before.id)
         end
 
-        page = workouts.limit(51).to_a
-        render json: { workouts: page.first(50).map { |record| summary(record) }, next_before_id: page.size > 50 ? page[49].id : nil }
+        page = workouts.limit(51).preload(:gym, :exercise_sets, workout_exercises: :exercise).to_a
+        totals = WorkoutHistoryTotals.for(filtered)
+        render json: {
+          workouts: page.first(50).map { |record| summary(record).merge(history: workout_history_metrics(record)) },
+          next_before_id: page.size > 50 ? page[49].id : nil,
+          totals: totals.except(:volume_kg).merge(unit: mobile_user.preferred_unit, volume: mobile_user.display_weight(totals[:volume_kg]))
+        }
       rescue ArgumentError
         render_error(:bad_request, 'invalid_request')
       end
@@ -345,6 +351,16 @@ module Api
       end
 
       private
+
+      def workout_history_metrics(workout)
+        {
+          exercise_count: workout.workout_exercises.size,
+          set_count: workout.exercise_sets.size,
+          duration_minutes: workout.completed? ? workout.duration_minutes : nil,
+          volume: mobile_user.display_weight(workout.total_volume_kg),
+          muscle_groups: workout.muscle_groups_worked.filter_map { |group| Exercise::MUSCLE_GROUP_LABELS[group] }
+        }
+      end
 
       def include_active_history?
         case params[:include_active]
