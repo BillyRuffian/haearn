@@ -115,7 +115,7 @@
         <div data-controller="chart"
              data-chart-type-value="line"
              data-chart-labels-value="<%= @weight_trend_data.map(&:first).to_json %>"
-             data-chart-points-value="<%= @weight_trend_data.map { |_, w| Current.user.preferred_unit == 'lbs' ? (w * 2.20462).round(1) : w.round(1) }.to_json %>"
+             data-chart-points-value="<%= @weight_trend_data.map(&:second).to_json %>"
              data-chart-label-value="Weight (<%= Current.user.preferred_unit %>)"
              data-chart-color-value="#ff6b35"
              style="height: 250px;">
@@ -154,13 +154,16 @@
                   </td>
                   <td class="text-end">
                     <strong><%= entry.weight_display %></strong>
+                    <% if entry.apple_health_weight_import %>
+                      <span class="d-block text-muted small">Apple Health</span>
+                    <% end %>
                   </td>
                   <td class="text-end">
-                    <% if entry.weight_change_kg %>
-                      <% change = WeightConverter.from_kg(entry.weight_change_kg.abs, Current.user.preferred_unit) %>
-                      <span class="<%= entry.weight_change_kg > 0 ? 'text-success' : 'text-danger' %>">
-                        <%= entry.weight_change_kg > 0 ? '↑' : '↓' %>
-                        <%= change.round(1) %> <%= Current.user.preferred_unit %>
+                    <% if (change_kg = @weight_changes_kg[entry.id]) %>
+                      <% change = WeightConverter.from_kg(change_kg.abs, Current.user.preferred_unit).round(1) %>
+                      <span class="<%= change.zero? ? 'text-muted' : (change_kg.positive? ? 'text-success' : 'text-danger') %>">
+                        <%= change_kg.positive? ? '↑' : '↓' unless change.zero? %>
+                        <%= change %> <%= Current.user.preferred_unit %>
                       </span>
                     <% else %>
                       <span class="text-muted">—</span>

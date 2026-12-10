@@ -17,6 +17,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add native account preferences, workout templates, program schedules and cycles, and Today’s Session with adjustments and skip or restore.
 - [x] Record the template name in the notes of workouts started from a template or a scheduled program session.
 - [x] Add the native Progress tab with body metrics and a bodyweight chart.
+- [x] Share the 90-day bodyweight trend and weigh-in changes with the website, and include every measured field in the measurement history.
 - [x] Let users opt in to importing Apple Health weight readings into their Haearn account.
 - [x] Add native progress photo selection, upload, browsing, comparison and deletion.
 - [x] Pin the iOS rest timer to active workouts with manual start, animated countdown and progress, final-second cues and completion feedback.

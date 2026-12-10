@@ -820,7 +820,17 @@ final class WorkoutFlowTests: XCTestCase {
         weight.typeText("83")
         app.navigationBars["Log body metrics"].buttons["Save"].tap()
 
+        let latest = app.descendants(matching: .any).matching(identifier: "latest-bodyweight").firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 8))
+        let latestReading = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "83 lbs"), object: latest)
+        XCTAssertEqual(XCTWaiter.wait(for: [latestReading], timeout: 8), .completed)
+
+        let filter = app.descendants(matching: .any).matching(identifier: "body-metric-filter").firstMatch
+        for _ in 0..<3 where !filter.isHittable { app.swipeUp() }
+        filter.tap()
+        app.buttons["Weight"].tap()
         let entry = app.buttons["body-metric-entry"].firstMatch
+        for _ in 0..<3 where !entry.isHittable { app.swipeUp() }
         XCTAssertTrue(entry.waitForExistence(timeout: 8))
         entry.tap()
         XCTAssertTrue(weight.waitForExistence(timeout: 8))
@@ -830,12 +840,25 @@ final class WorkoutFlowTests: XCTestCase {
         app.navigationBars["Edit body metrics"].buttons["Save"].tap()
 
         let updated = app.staticTexts["84 lbs"]
+        XCTAssertTrue(app.navigationBars["Edit body metrics"].waitForNonExistence(timeout: 8))
         XCTAssertTrue(updated.waitForExistence(timeout: 8))
-        entry.swipeLeft()
-        app.buttons["Delete"].tap()
+        let tabBar = app.tabBars.firstMatch
+        for _ in 0..<3 where !entry.isHittable || entry.frame.midY >= tabBar.frame.minY {
+            app.swipeUp()
+        }
+        XCTAssertTrue(entry.isHittable)
+        XCTAssertLessThan(entry.frame.midY, tabBar.frame.minY)
+        let rowTrailing = entry.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        let rowLeading = entry.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        rowTrailing.press(forDuration: 0.08, thenDragTo: rowLeading)
+        tapWhenReady(app.buttons["Delete"])
         app.alerts["Delete this entry?"].buttons["Delete"].tap()
         XCTAssertTrue(updated.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["MyText"].exists)
+        for _ in 0..<3 where !filter.isHittable { app.swipeDown() }
+        filter.tap()
+        app.buttons["Measurements"].tap()
+        XCTAssertTrue(app.staticTexts["MyText"].waitForExistence(timeout: 8))
+        for _ in 0..<4 where !app.buttons["Progress photos"].isHittable { app.swipeDown() }
     }
 
     @MainActor

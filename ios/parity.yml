@@ -26,9 +26,9 @@ features:
   progress:
     status: partial
     evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals and workout history. The full personal-record timeline separates heavier sets and single-set load records by exact exercise and equipment. Training cadence, weekday counts, session duration, exercise frequency, muscle training recency and load share use the website calculations, alongside native strength curves, strength scores, muscle load and density. Native body metrics, consent-based Apple Health weight import, and progress photos. Signed-device camera verification remains open.
-    review: The mobile dashboard tests confirm shared calculations and unit conversion. The shared record calculator accepts prior sets without weight. Progress photos share image normalization with equipment photos and keep their own ownership checks and upload limits.
+    review: The mobile dashboard tests confirm shared calculations and unit conversion. Body Metrics shares the 90-day weight trend, date-ordered weigh-in changes and full measurement field set between web and iOS. The shared record calculator accepts prior sets without weight. Progress photos share image normalization with equipment photos and keep their own ownership checks and upload limits.
     web_controllers: [dashboard, body_metrics, progress_photos]
-    paths: ['app/models/{body_metric,apple_health_weight_import,progress_photo}.rb', 'app/services/{*analytics*,dashboard_page_data_builder,pr_calculator,private_photo_image}.rb']
+    paths: ['app/models/{body_metric,apple_health_weight_import,progress_photo}.rb', 'app/services/body_metrics_overview.rb', 'app/services/{*analytics*,dashboard_page_data_builder,pr_calculator,private_photo_image}.rb']
   coaching:
     status: partial
     evidence: Native completed-workout coaching supports requests, review history, equipment-specific recommendations and versioned notification links. A foreground socket receives workout-scoped invalidations and refreshes the authenticated review feed while preserving the selected historical version.

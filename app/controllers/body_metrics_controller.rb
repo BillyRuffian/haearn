@@ -8,19 +8,14 @@ class BodyMetricsController < ApplicationController
   # GET /body_metrics
   # Shows weight trend, measurements timeline, and Wilks score
   def index
-    @body_metrics = Current.user.body_metrics.ordered.limit(100)
-    @recent_weight_entries = Current.user.body_metrics.with_weight.ordered.limit(30)
-    @measurement_entries = Current.user.body_metrics.with_measurements.ordered.limit(10)
-
-    # Weight trend data for chart (last 90 days)
-    @weight_trend_data = Current.user.body_metrics
-      .with_weight
-      .where('measured_at >= ?', 90.days.ago)
-      .order(:measured_at)
-      .pluck(:measured_at, :weight_kg)
-      .map { |date, weight| [ date.to_date.to_s, weight ] }
-
-    @current_weight_kg = Current.user.body_metrics.current_weight_kg
+    overview = BodyMetricsOverview.new(Current.user.body_metrics)
+    @recent_weight_entries = overview.recent_weights
+    @measurement_entries = overview.recent_measurements
+    @weight_changes_kg = overview.weight_changes_kg
+    @weight_trend_data = overview.weight_trend.map do |_, date, weight|
+      [ date.to_date.to_s, WeightConverter.from_kg(weight, Current.user.preferred_unit).round(1) ]
+    end
+    @current_weight_kg = @recent_weight_entries.first&.weight_kg
     @wilks_score = nil
     @relative_strength = {}
   end
@@ -30,17 +25,8 @@ class BodyMetricsController < ApplicationController
   def new
     @body_metric = Current.user.body_metrics.build(measured_at: Time.current)
 
-    # Pre-fill with last known measurements (makes logging weight-only entries fast)
-    last_entry = Current.user.body_metrics.with_measurements.ordered.first
-    if last_entry
- @body_metric.chest_cm = last_entry.chest_cm
-      @body_metric.waist_cm = last_entry.waist_cm
-      @body_metric.hips_cm = last_entry.hips_cm
-      @body_metric.left_arm_cm = last_entry.left_arm_cm
-      @body_metric.right_arm_cm = last_entry.right_arm_cm
-      @body_metric.left_leg_cm = last_entry.left_leg_cm
-      @body_metric.right_leg_cm = last_entry.right_leg_cm
-    end
+    last_entry = Current.user.body_metrics.with_measurements.ordered.order(id: :desc).first
+    @body_metric.assign_attributes(last_entry.slice(*BodyMetric::MEASUREMENT_FIELDS)) if last_entry
   end
 
   # POST /body_metrics

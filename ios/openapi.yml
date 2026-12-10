@@ -2432,6 +2432,27 @@ components:
           type: array
           maxItems: 100
           items: { $ref: "#/components/schemas/BodyMetricEntry" }
+        overview:
+          type: object
+          required: [weight_entries, measurement_entries, weight_trend]
+          properties:
+            weight_entries:
+              type: array
+              maxItems: 30
+              items: { $ref: "#/components/schemas/BodyMetricEntry" }
+            measurement_entries:
+              type: array
+              maxItems: 10
+              items: { $ref: "#/components/schemas/BodyMetricEntry" }
+            weight_trend:
+              type: array
+              items:
+                type: object
+                required: [id, measured_at, weight]
+                properties:
+                  id: { type: integer }
+                  measured_at: { type: string, format: date-time }
+                  weight: { type: number }
     AppleHealthWeightBatch:
       type: object
       required: [account_id, apple_health_weights]
@@ -2461,6 +2482,7 @@ components:
         measured_at: { type: string, format: date-time }
         notes: { type: [string, 'null'] }
         weight: { type: [number, 'null'] }
+        weight_change: { type: [number, 'null'] }
         from_apple_health: { type: boolean }
         chest_cm: { type: [number, 'null'] }
         waist_cm: { type: [number, 'null'] }

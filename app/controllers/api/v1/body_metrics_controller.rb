@@ -1,7 +1,7 @@
 module Api
   module V1
     class BodyMetricsController < BaseController
-      MEASUREMENTS = %i[chest_cm waist_cm hips_cm left_arm_cm right_arm_cm left_leg_cm right_leg_cm].freeze
+      MEASUREMENTS = BodyMetric::MEASUREMENT_FIELDS
       NUMBERS = [ :weight, *MEASUREMENTS ].freeze
       APPLE_HEALTH_UUID = /\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i
       APPLE_HEALTH_BATCH_SIZE = 100
@@ -9,8 +9,23 @@ module Api
       before_action :find_metric, only: %i[update destroy]
 
       def index
-        entries = mobile_user.body_metrics.includes(:apple_health_weight_import).ordered.order(id: :desc).limit(100)
-        render json: { unit: mobile_user.preferred_unit, entries: entries.map { |entry| payload(entry) } }
+        metrics = mobile_user.body_metrics
+        entries = metrics.includes(:apple_health_weight_import).ordered.order(id: :desc).limit(100)
+        overview = BodyMetricsOverview.new(metrics)
+        changes = overview.weight_changes_kg
+        unit = mobile_user.preferred_unit
+
+        render json: {
+          unit: unit,
+          entries: entries.map { |entry| payload(entry, weight_change_kg: changes[entry.id]) },
+          overview: {
+            weight_entries: overview.recent_weights.map { |entry| payload(entry, weight_change_kg: changes[entry.id]) },
+            measurement_entries: overview.recent_measurements.map { |entry| payload(entry) },
+            weight_trend: overview.weight_trend.map do |id, measured_at, weight|
+              { id: id, measured_at: measured_at.iso8601, weight: WeightConverter.from_kg(weight, unit) }
+            end
+          }
+        }
       end
 
       def create
@@ -90,10 +105,12 @@ module Api
         end
       end
 
-      def payload(metric)
+      def payload(metric, weight_change_kg: nil)
         values = MEASUREMENTS.index_with { |name| metric.public_send(name)&.to_f }
+        unit = mobile_user.preferred_unit
         values.merge(id: metric.id, measured_at: metric.measured_at.iso8601, notes: metric.notes,
-          weight: WeightConverter.from_kg(metric.weight_kg, mobile_user.preferred_unit),
+          weight: WeightConverter.from_kg(metric.weight_kg, unit),
+          weight_change: WeightConverter.from_kg(weight_change_kg, unit),
           from_apple_health: metric.apple_health_weight_import.present?)
       end
     end

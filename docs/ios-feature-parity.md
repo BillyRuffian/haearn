@@ -81,7 +81,7 @@ Open Equipment Photos from the training library to browse, add or remove photos 
 
 ### Body metrics
 
-The native Progress tab shows recent body measurements and a bodyweight chart. Users can log, edit and delete bodyweight, measurements and notes through the shared Rails records. Rails scopes each request to the signed-in account and converts weights using the unit selected when the edit began. The parity inventory tracks advanced analytics.
+The native Progress tab shows the latest weigh-in, the shared 90-day trend, and recent weight and measurement entries. Rails supplies the change from each weigh-in to the previous reading at an earlier time. All measurement fields count toward the measurement history on both clients. Users can log, edit and delete bodyweight, measurements and notes through the shared Rails records. Rails scopes each request to the signed-in account and converts weights using the unit selected when the edit began. The parity inventory tracks advanced analytics.
 
 
 ### Progress photos
