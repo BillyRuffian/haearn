@@ -68,6 +68,8 @@ Open Program History in Planning for active, completed and cancelled cycles, inc
 
 ### Exercise history
 
+The Training Library filters by measurement, weighted or bodyweight, and global or personal exercises. Name matches update while typing. The app loads results in pages, and both clients use the same account-scoped filters.
+
 Open an exercise from the Training Library for all-equipment history, or open Full Exercise History while viewing a workout exercise to begin on its exact equipment. The iOS view includes paginated sessions, working sets in the equipment's display unit, session notes, personal records, and recent weight, volume and estimated 1RM trends. Both clients use the same recorded-set scope and Rails calculation rules. Equipment-free logs are a separate option, and retired equipment stays in historical results. Rails scopes every history request and pagination cursor to the signed-in account.
 
 

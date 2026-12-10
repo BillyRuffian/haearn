@@ -7,32 +7,8 @@ class ExercisesController < ApplicationController
   # Lists all exercises with optional filtering
   # Supports filters: type (reps/time/distance), weighted, source (global/mine), and search query
   def index
-    # Shows both global (seeded) exercises and user's custom exercises
-    @exercises = Exercise.for_user(Current.user).ordered
-
-    # Apply filters based on params
-    if params[:type].present? && Exercise::EXERCISE_TYPES.include?(params[:type])
-      @exercises = @exercises.where(exercise_type: params[:type])
-    end
-
-    # Filter by weighted
-    if params[:weighted] == 'true'
-      @exercises = @exercises.where(has_weight: true)
-    elsif params[:weighted] == 'false'
-      @exercises = @exercises.where(has_weight: false)
-    end
-
-    # Filter by source (global vs user)
-    if params[:source] == 'global'
-      @exercises = @exercises.global
-    elsif params[:source] == 'mine'
-      @exercises = @exercises.where(user_id: Current.user.id)
-    end
-
-    # Search by name
-    if params[:q].present?
-      @exercises = @exercises.where('name LIKE ?', "%#{params[:q]}%")
-    end
+    @exercises = Exercise.library_for(Current.user, query: params[:q], type: params[:type],
+      weighted: params[:weighted], source: params[:source])
 
     # For new exercise form
     @exercise = Current.user.exercises.build

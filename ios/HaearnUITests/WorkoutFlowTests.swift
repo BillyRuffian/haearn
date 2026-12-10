@@ -617,6 +617,28 @@ final class WorkoutFlowTests: XCTestCase {
         app.navigationBars["MyString"].buttons["Gyms"].tap()
         app.navigationBars["Gyms"].buttons["Training library"].tap()
         app.buttons["Exercise library"].tap()
+        let filters = app.buttons["exercise-library-filters"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 8))
+        filters.tap()
+        let filterSheet = app.navigationBars["Exercise filters"]
+        XCTAssertTrue(filterSheet.waitForExistence(timeout: 8))
+        app.descendants(matching: .any).matching(identifier: "exercise-source-filter").firstMatch.tap()
+        app.buttons["My exercises"].tap()
+        app.descendants(matching: .any).matching(identifier: "exercise-load-filter").firstMatch.tap()
+        app.buttons["Weighted"].tap()
+        app.descendants(matching: .any).matching(identifier: "exercise-measurement-filter").firstMatch.tap()
+        app.buttons["Reps"].tap()
+        filterSheet.buttons["Done"].tap()
+        XCTAssertTrue(filterSheet.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons.matching(identifier: "exercise-library-filters")
+            .matching(NSPredicate(format: "label == %@", "Filters (3)")).firstMatch.waitForExistence(timeout: 8))
+
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("No such exercise")
+        XCTAssertTrue(app.staticTexts["No matching exercises"].waitForExistence(timeout: 8))
+        replaceText(in: search, with: "Custom Sq")
         let squat = app.staticTexts["Custom Squat"]
         XCTAssertTrue(squat.waitForExistence(timeout: 10))
         squat.tap()
@@ -629,7 +651,15 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1 reps")).firstMatch.exists)
         attachScreenshot(app, named: "Native exercise history")
         app.navigationBars["Custom Squat"].buttons["Exercises"].tap()
-        app.navigationBars["Exercises"].buttons["Training library"].tap()
+        let exerciseNavigation = app.navigationBars["Exercises"]
+        let backToLibrary = exerciseNavigation.buttons["Training library"]
+        if !backToLibrary.exists {
+            let closeSearch = exerciseNavigation.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Cancel"])).firstMatch
+            XCTAssertTrue(closeSearch.waitForExistence(timeout: 8))
+            closeSearch.tap()
+        }
+        XCTAssertTrue(backToLibrary.waitForExistence(timeout: 8))
+        backToLibrary.tap()
         app.navigationBars["Training library"].buttons["Account"].tap()
     }
 

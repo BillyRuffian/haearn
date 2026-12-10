@@ -1,6 +1,8 @@
 module Api
   module V1
     class LibraryController < BaseController
+      EXERCISE_PAGE_SIZE = 50
+
       def options
         render json: {
           exercise_types: Exercise::EXERCISE_TYPES,
@@ -79,6 +81,23 @@ module Api
         render json: records.limit(200).map { |record| exercise_payload(record) }
       end
 
+      def search_exercises
+        query, type, weighted, source, after_id = params.values_at(:q, :type, :weighted, :source, :after_id)
+        return render_error(:bad_request, 'invalid_request') unless valid_exercise_search?(query, type, weighted, source, after_id)
+
+        records = Exercise.library_for(mobile_user, query: query, type: type, weighted: weighted, source: source)
+        if after_id
+          anchor = records.find(after_id)
+          records = records.where('name > :name OR (name = :name AND id > :id)', name: anchor.name, id: anchor.id)
+        end
+        matches = records.limit(EXERCISE_PAGE_SIZE + 1).to_a
+        page = matches.first(EXERCISE_PAGE_SIZE)
+        render json: {
+          exercises: page.map { |record| exercise_payload(record) },
+          next_after_id: (page.last.id if matches.size > EXERCISE_PAGE_SIZE)
+        }
+      end
+
       def create_exercise
         render json: exercise_payload(mobile_user.exercises.create!(exercise_input)), status: :created
       end
@@ -118,6 +137,14 @@ module Api
       end
 
       private
+
+      def valid_exercise_search?(query, type, weighted, source, after_id)
+        (query.nil? || (query.is_a?(String) && query.length <= 80)) &&
+          (type.nil? || Exercise::EXERCISE_TYPES.include?(type)) &&
+          (weighted.nil? || %w[true false].include?(weighted)) &&
+          (source.nil? || %w[global mine].include?(source)) &&
+          (after_id.nil? || (after_id.is_a?(String) && after_id.match?(/\A[1-9]\d{0,18}\z/)))
+      end
 
       def find_gym
         mobile_user.gyms.find(params[:gym_id] || params[:id])

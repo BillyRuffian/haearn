@@ -3,6 +3,81 @@ require 'test_helper'
 class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
   include ActionMailer::TestHelper
 
+  test 'exercise library search shares literal search and visibility rules with the web' do
+    user = users(:system)
+    headers = bearer(user)
+    attributes = { exercise_type: 'time', primary_muscle_group: 'core', has_weight: false }
+    global = Exercise.create!(attributes.merge(name: 'Library test 100% Global'))
+    own = user.exercises.create!(attributes.merge(name: 'Library test 100% Personal'))
+    users(:two).exercises.create!(attributes.merge(name: 'Library test 100% Private'))
+    Exercise.create!(attributes.merge(name: 'Library test 100X Wildcard'))
+    user.exercises.create!(attributes.merge(name: 'Library test 100% Weighted', has_weight: true))
+    user.exercises.create!(attributes.merge(name: 'Library test 100% Reps', exercise_type: 'reps'))
+
+    path = '/api/v1/library/exercises/search'
+    get path
+    assert_response :unauthorized
+
+    filters = { q: 'Library test 100%', type: 'time', weighted: 'false' }
+    get path, params: filters, headers: headers
+    assert_response :ok
+    assert_equal 'no-store', response.headers['Cache-Control']
+    assert_equal [ global.id, own.id ], response.parsed_body.fetch('exercises').pluck('id')
+    assert_nil response.parsed_body.fetch('next_after_id')
+    schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('MobileExerciseSearch')
+    assert schema.valid?(response.parsed_body)
+
+    { 'global' => global.id, 'mine' => own.id }.each do |source, id|
+      get path, params: filters.merge(source: source), headers: headers
+      assert_response :ok
+      assert_equal [ id ], response.parsed_body.fetch('exercises').pluck('id')
+    end
+    get path, params: { weighted: [ 'false' ] }, headers: headers
+    assert_response :bad_request
+
+    sign_in_as(user)
+    get exercises_path, params: filters
+    assert_response :ok
+    assert_includes response.body, 'Library test 100% Global'
+    assert_includes response.body, 'Library test 100% Personal'
+    %w[Private Wildcard Weighted Reps].each do |suffix|
+      refute_match(/Library test 100[%X] #{suffix}/, response.body)
+    end
+  end
+
+  test 'exercise library paging is stable at equal names and scopes cursors to the same filters' do
+    user = users(:system)
+    headers = bearer(user)
+    path = '/api/v1/library/exercises/search'
+    attributes = { name: 'Library paging duplicate', exercise_type: 'time', primary_muscle_group: 'core', has_weight: false }
+    matches = Array.new(53) { user.exercises.create!(attributes) }.map(&:id)
+    private_cursor = users(:two).exercises.create!(attributes)
+    wrong_source = Exercise.create!(attributes)
+
+    params = { source: 'mine', q: 'Library paging duplicate' }
+    get path, params: params, headers: headers
+    assert_response :ok
+    page = response.parsed_body
+    assert_equal matches.first(50), page.fetch('exercises').pluck('id')
+    assert_equal matches[49], page.fetch('next_after_id')
+
+    get path, params: params.merge(after_id: page.fetch('next_after_id')), headers: headers
+    assert_response :ok
+    assert_equal matches.last(3), response.parsed_body.fetch('exercises').pluck('id')
+    assert_nil response.parsed_body.fetch('next_after_id')
+
+    [ private_cursor.id, wrong_source.id ].each do |after_id|
+      get path, params: params.merge(after_id: after_id), headers: headers
+      assert_response :not_found
+    end
+    get path, params: params.merge(after_id: '%'), headers: headers
+    assert_response :bad_request
+
+    get '/api/v1/library/exercises', params: { q: 'Library paging duplicate', owned: 'true' }, headers: headers
+    assert_response :ok
+    assert_equal matches, response.parsed_body.pluck('id')
+  end
+
   test 'exercise history shares records, units and equipment scopes without leaking other accounts' do
     user = users(:system)
     exercise = exercises(:system_press)

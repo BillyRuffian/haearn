@@ -301,38 +301,189 @@ private struct MachineEditor: View {
     }
 }
 
+struct ExerciseSearchPage: Decodable {
+    let exercises: [ExerciseRecord]
+    let nextAfterId: Int?
+}
+
+struct ExerciseSearchFilters: Equatable {
+    var measurement: Measurement = .all
+    var load: Load = .all
+    var source: Source = .all
+
+    var activeCount: Int {
+        [measurement != .all, load != .all, source != .all].filter { $0 }.count
+    }
+
+    enum Measurement: String, CaseIterable {
+        case all, reps, time, distance
+
+        var label: String {
+            self == .all ? "Any measurement" : rawValue.capitalized
+        }
+    }
+
+    enum Load: String, CaseIterable {
+        case all, weighted, bodyweight
+
+        var label: String {
+            self == .all ? "Any load" : rawValue.capitalized
+        }
+    }
+
+    enum Source: String, CaseIterable {
+        case all, global, mine
+
+        var label: String {
+            switch self {
+            case .all: "All exercises"
+            case .global: "Global exercises"
+            case .mine: "My exercises"
+            }
+        }
+    }
+}
+
 private struct ExerciseLibrary: View {
     @ObservedObject var model: HaearnModel
     let openWorkout: (Int) -> Void
-    @State private var records: [ExerciseRecord] = []
+    @State private var records: [ExerciseRecord]?
+    @State private var nextAfterId: Int?
     @State private var search = ""
-    @State private var owned = false
+    @State private var filters = ExerciseSearchFilters()
+    @State private var resolved: SearchRequest?
+    @State private var generation = UUID()
+    @State private var loadingMore = false
+    @State private var pageFailed = false
+    @State private var filtering = false
     @State private var adding = false
 
+    private struct SearchRequest: Equatable {
+        let query: String
+        let filters: ExerciseSearchFilters
+    }
+
+    private var request: SearchRequest {
+        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = String(String.UnicodeScalarView(trimmed.unicodeScalars.prefix(80)))
+        return SearchRequest(query: query, filters: filters)
+    }
+
     var body: some View {
+        let requested = request
         List {
-            Toggle("My exercises only", isOn: $owned)
-            ForEach(records) { record in
-                NavigationLink {
-                    ExerciseHistoryScreen(model: model, exerciseId: record.id, exerciseName: record.name,
-                                          openWorkout: openWorkout, refreshLibrary: load)
-                } label: {
-                    LabeledContent(record.name, value: humanized(record.exerciseType))
+            Button(filters.activeCount > 0 ? "Filters (\(filters.activeCount))" : "Filters",
+                   systemImage: "line.3.horizontal.decrease.circle") { filtering = true }
+                .accessibilityIdentifier("exercise-library-filters")
+
+            if resolved != requested {
+                ProgressView("Finding exercises")
+            } else if let records {
+                if records.isEmpty { Text("No matching exercises").foregroundStyle(.secondary) }
+                ForEach(records) { record in
+                    NavigationLink {
+                        ExerciseHistoryScreen(model: model, exerciseId: record.id, exerciseName: record.name,
+                                              openWorkout: openWorkout, refreshLibrary: reload)
+                    } label: {
+                        LabeledContent(record.name, value: humanized(record.exerciseType))
+                    }
+                    .accessibilityIdentifier("library-exercise-\(record.id)")
                 }
-                .accessibilityIdentifier("library-exercise-\(record.id)")
+                if let cursor = nextAfterId {
+                    Button(pageFailed ? "Retry loading more exercises" : "Load more exercises") {
+                        Task { await loadMore(after: cursor, request: requested) }
+                    }
+                    .disabled(loadingMore)
+                }
+            } else {
+                Button("Retry exercise search", systemImage: "arrow.clockwise") { Task { await reload() } }
             }
         }
         .navigationTitle("Exercises")
-        .searchable(text: $search)
-        .onSubmit(of: .search) { Task { await load() } }
-        .task(id: owned) { await load() }
-        .refreshable { await load() }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search exercises")
+        .task(id: requested) { await load(requested, debounce: true) }
+        .refreshable { await reload() }
         .toolbar { Button("Add exercise", systemImage: "plus") { adding = true } }
-        .sheet(isPresented: $adding) { ExerciseLibraryEditor(model: model, record: nil, refresh: load) }
+        .sheet(isPresented: $adding) { ExerciseLibraryEditor(model: model, record: nil, refresh: reload) }
+        .sheet(isPresented: $filtering) {
+            ExerciseSearchFilterSheet(draft: filters) { filters = $0 }
+        }
     }
 
-    private func load() async {
-        if let result = await model.performPlanning({ try await $0.libraryExercises(search: search, owned: owned) }) { records = result }
+    private func reload() async { await load(request) }
+
+    private func load(_ requested: SearchRequest, debounce: Bool = false) async {
+        let currentGeneration = UUID()
+        generation = currentGeneration
+        resolved = nil
+        loadingMore = false
+        pageFailed = false
+        if debounce && !requested.query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+        guard !Task.isCancelled, requested == request, generation == currentGeneration else { return }
+
+        let page = await model.loadScreen(quietly: true) {
+            try await $0.searchLibraryExercises(query: requested.query, filters: requested.filters)
+        }
+        guard !Task.isCancelled, requested == request, generation == currentGeneration else { return }
+        records = page?.exercises
+        nextAfterId = page?.nextAfterId
+        resolved = requested
+    }
+
+    private func loadMore(after cursor: Int, request requested: SearchRequest) async {
+        guard !loadingMore, requested == request, resolved == requested, nextAfterId == cursor else { return }
+        let currentGeneration = generation
+        loadingMore = true
+        defer { if generation == currentGeneration { loadingMore = false } }
+
+        let page = await model.loadScreen(quietly: true) {
+            try await $0.searchLibraryExercises(query: requested.query, filters: requested.filters, after: cursor)
+        }
+        guard !Task.isCancelled, requested == request, generation == currentGeneration else { return }
+        pageFailed = page == nil
+        guard let page else { return }
+
+        var existing = Set((records ?? []).map(\.id))
+        records?.append(contentsOf: page.exercises.filter { existing.insert($0.id).inserted })
+        nextAfterId = page.nextAfterId
+    }
+}
+
+private struct ExerciseSearchFilterSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var draft: ExerciseSearchFilters
+    let apply: (ExerciseSearchFilters) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Measurement", selection: $draft.measurement) {
+                    ForEach(ExerciseSearchFilters.Measurement.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .accessibilityIdentifier("exercise-measurement-filter")
+                Picker("Load", selection: $draft.load) {
+                    ForEach(ExerciseSearchFilters.Load.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .accessibilityIdentifier("exercise-load-filter")
+                Picker("Source", selection: $draft.source) {
+                    ForEach(ExerciseSearchFilters.Source.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .accessibilityIdentifier("exercise-source-filter")
+                if draft.activeCount > 0 {
+                    Button("Clear filters") { draft = ExerciseSearchFilters() }
+                }
+            }
+            .navigationTitle("Exercise filters")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        apply(draft)
+                        dismiss()
+                    }
+                }
+            }
+        }
     }
 }
 

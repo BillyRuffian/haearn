@@ -1071,9 +1071,14 @@ extension MobileAPI {
         let _: Empty = try await authorized(["library", "gyms", String(gymId), "machines", String(id)], method: "DELETE")
     }
 
-    func libraryExercises(search: String, owned: Bool) async throws -> [ExerciseRecord] {
-        try await authorized(["library", "exercises"], query: [URLQueryItem(name: "q", value: search),
-                                                               URLQueryItem(name: "owned", value: owned ? "true" : "false")])
+    func searchLibraryExercises(query: String, filters: ExerciseSearchFilters, after: Int? = nil) async throws -> ExerciseSearchPage {
+        var parameters: [URLQueryItem] = []
+        if !query.isEmpty { parameters.append(URLQueryItem(name: "q", value: query)) }
+        if filters.measurement != .all { parameters.append(URLQueryItem(name: "type", value: filters.measurement.rawValue)) }
+        if filters.load != .all { parameters.append(URLQueryItem(name: "weighted", value: filters.load == .weighted ? "true" : "false")) }
+        if filters.source != .all { parameters.append(URLQueryItem(name: "source", value: filters.source.rawValue)) }
+        if let after { parameters.append(URLQueryItem(name: "after_id", value: String(after))) }
+        return try await authorized(["library", "exercises", "search"], query: parameters)
     }
 
     func exerciseHistory(_ id: Int, equipment: String, before: Int? = nil) async throws -> ExerciseHistoryPage {
