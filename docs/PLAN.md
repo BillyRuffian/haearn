@@ -59,6 +59,9 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.
 - [x] Run the same iOS parity checks locally and on GitHub, with disposable databases and upload storage.
 - [x] Run the web workout rendering, private photo cache, and plate-loading regressions in the shared Rails API parity gate.
+- [x] Scope the browser workout queue to the signed-in account and keep entries until Rails acknowledges that exact workout change. Verify ownership before replaying older queue entries.
+- [x] Serve the browser replay and plate-loading modules with the JavaScript content type and invalidate stale service-worker assets.
+- [ ] Scope private web pages cached for offline reading to the verified browser session.
 
 ---
 

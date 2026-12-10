@@ -1,7 +1,7 @@
 // Haearn Service Worker
 // Provides offline support and caching for the PWA
 
-const CACHE_VERSION = 'haearn-v8';
+const CACHE_VERSION = 'haearn-v9';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 
@@ -110,7 +110,7 @@ async function removeCachedPrivateImages(name) {
 
 // Check if request is for a static asset
 function isStaticAsset(pathname) {
-  return pathname.match(/\.(js|css|png|jpg|jpeg|gif|svg|woff|woff2|ttf|eot|ico)$/);
+  return pathname.match(/\.(m?js|css|png|jpg|jpeg|gif|svg|woff|woff2|ttf|eot|ico)$/);
 }
 
 // Cache-first strategy - for static assets

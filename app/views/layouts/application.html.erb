@@ -10,6 +10,9 @@
     <meta name="theme-color" content="#121212">
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
+    <% if Current.user %>
+      <meta name="haearn-workout-owner" content="<%= Current.user.id %>">
+    <% end %>
 
     <%= yield :head %>
 

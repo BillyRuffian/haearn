@@ -1,4 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
+import { workoutOwnerId } from "workout_replay"
 
 // Offline workout queue controller
 // Stores workout data in IndexedDB when offline
@@ -21,6 +22,7 @@ export default class extends Controller {
 
   connect() {
     this.form = this.element.tagName === "FORM" ? this.element : this.element.querySelector("form")
+    this.ownerId = workoutOwnerId(document)
     this.queued = false
     this.boundFetchError = this.handleFetchError.bind(this)
     this.form.addEventListener("turbo:fetch-request-error", this.boundFetchError)
@@ -49,10 +51,11 @@ export default class extends Controller {
   }
 
   buildSubmission() {
-    const entries = Array.from(new FormData(this.form).entries())
+    const entries = Array.from(new FormData(this.form).entries()).filter(([name]) => name !== "authenticity_token")
     const requestId = entries.find(([name]) => name === "exercise_set[client_request_id]")?.[1] || this.generateRequestId()
 
     return {
+      ownerId: this.ownerId,
       url: this.urlValue || this.form.action,
       method: this.methodValue || this.form.method?.toUpperCase() || "POST",
       entries,
@@ -70,7 +73,7 @@ export default class extends Controller {
   }
 
   async queueSubmission() {
-    if (this.queued || !this.submission) return
+    if (this.queued || !this.submission?.ownerId) return
 
     await this.queueForSync(this.submission)
     this.queued = true
@@ -143,14 +146,21 @@ export default class extends Controller {
   }
 
   async restorePendingSubmissions() {
-    if (this.kindValue !== "exercise_set") return
+    if (!this.ownerId) return
 
     try {
       const pending = await this.pendingItems()
+      if (!this.element.isConnected || workoutOwnerId(document) !== this.ownerId) return
+
       const matching = pending
-        .filter((item) => item.kind === "exercise_set" && item.url === (this.urlValue || this.form.action))
+        .filter((item) => (item.ownerId === this.ownerId || item.ownerId == null) &&
+          item.kind === this.kindValue && item.url === (this.urlValue || this.form.action))
         .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
 
+      if (this.kindValue === "finish_workout") {
+        if (matching.length > 0) this.renderPendingFinish()
+        return
+      }
       matching.forEach((item) => this.renderPendingSet(item))
       if (matching.length > 0) this.setNumberValue = Math.max(
         this.setNumberValue,
@@ -187,17 +197,18 @@ export default class extends Controller {
       const store = transaction.objectStore("pending")
       const index = store.index("requestId")
       const existingRequest = index.get(item.requestId)
+      let queuedId
 
-      existingRequest.onerror = () => reject(existingRequest.error)
+      transaction.oncomplete = () => resolve(queuedId)
+      transaction.onabort = () => reject(transaction.error || new Error("Could not keep the pending workout change"))
       existingRequest.onsuccess = () => {
         if (existingRequest.result) {
-          resolve(existingRequest.result.id)
+          queuedId = existingRequest.result.id
           return
         }
 
         const request = store.add(item)
-        request.onerror = () => reject(request.error)
-        request.onsuccess = () => resolve(request.result)
+        request.onsuccess = () => { queuedId = request.result }
       }
     })
   }

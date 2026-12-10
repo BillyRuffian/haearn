@@ -2,6 +2,7 @@
 
 pin 'application'
 pin 'plate_loading', to: 'plate_loading.mjs'
+pin 'workout_replay', to: 'workout_replay.mjs'
 pin '@hotwired/turbo-rails', to: 'turbo.min.js'
 pin '@hotwired/stimulus', to: 'stimulus.min.js'
 pin '@hotwired/stimulus-loading', to: 'stimulus-loading.js'

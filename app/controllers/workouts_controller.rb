@@ -2,6 +2,9 @@
 # Supports workout blocks for organizing exercises and enabling supersets
 # Each workout has a start time, optional finish time, gym, and multiple workout blocks
 class WorkoutsController < ApplicationController
+  include OfflineWorkoutReplay
+
+  before_action :verify_offline_workout_owner, only: %i[show finish], if: :offline_workout_replay?
   before_action :set_workout, only: %i[show edit update destroy finish continue_workout add_exercise copy reorder_blocks share_text]
 
   # GET /workouts
@@ -25,6 +28,11 @@ class WorkoutsController < ApplicationController
   # Shows workout detail with all exercises, sets, and statistics
   # This is the main workout logging interface
   def show
+    if request.head? && offline_workout_replay?
+      response.headers['X-Haearn-Workout-Owner'] = Current.user.id.to_s
+      return head :no_content
+    end
+
     # Eager load all nested associations for performance
     @workout_blocks = @workout.workout_blocks.includes(
       workout_exercises: [ :exercise, { machine: :photos_attachments }, :exercise_sets ]
@@ -98,6 +106,8 @@ class WorkoutsController < ApplicationController
   # Marks workout as complete by setting finished_at timestamp
   def finish
     @workout.finish!
+    return acknowledge_offline_workout(@workout) if offline_workout_replay?
+
     redirect_to @workout, notice: 'Workout complete! 🎉'
   end
   # Continue a recently finished workout (within 1 hour)

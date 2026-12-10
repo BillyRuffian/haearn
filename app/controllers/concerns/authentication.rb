@@ -26,6 +26,8 @@ module Authentication
       return unless Current.user&.deactivated?
 
       terminate_session
+      return reject_offline_replay if offline_workout_replay?
+
       redirect_to new_session_path, alert: 'Your account has been deactivated.'
     end
 
@@ -38,8 +40,19 @@ module Authentication
     end
 
     def request_authentication
+      return reject_offline_replay if offline_workout_replay?
+
       session[:return_to_after_authenticating] = request.url
       redirect_to new_session_path
+    end
+
+    def offline_workout_replay?
+      request.headers['X-Haearn-Offline-Replay'] == '1'
+    end
+
+    def reject_offline_replay
+      response.headers['Cache-Control'] = 'no-store'
+      head :unauthorized
     end
 
     def after_authentication_url

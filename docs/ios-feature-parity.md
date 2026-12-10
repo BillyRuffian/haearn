@@ -64,6 +64,8 @@ The feature inventory tracks the workflows and validation that are still open.
 
 Run the same Rails API and simulator suites locally on macOS with `bin/ci-ios`. The API gate also exercises web workout rendering, private image cache handling, and the browser's plate-loading calculations. The local command compares the working tree with the intended base for compatibility and parity review. See the [local check instructions](../ios/README.md#run-the-ci-checks-locally).
 
+The browser shows and replays queued sets and finishes for the signed-in account. Rails confirms the workout before the browser clears an entry. A missing session, rejected edit, or interrupted request leaves it queued. Entries created by older versions are sent only after Rails verifies that the current account owns the target workout.
+
 ### Program cycle history
 
 Open Program History in Planning for active, completed and cancelled cycles, including archived programs. The program screen and Today’s Session also link to cycle history. Browse by week and open a session to see its saved targets, working sets, adjustments, skip reason or linked workout. Rails calculates completion from due sessions and adherence from logged working sets and saved volume targets for both clients. Cycles save their schedule when they close. For older cycles with no saved schedule, both clients display recorded sessions and any measurable adherence.

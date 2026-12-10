@@ -38,8 +38,9 @@ bundle exec rspec \
   spec/requests/equipment_photo_storage_spec.rb \
   spec/requests/exercise_library_removal_spec.rb \
   spec/requests/gym_library_removal_spec.rb \
+  spec/requests/offline_workout_replay_spec.rb \
   spec/requests/workout_ui_regressions_spec.rb \
   spec/services/apns_client_spec.rb \
   spec/services/mobile_notification_delivery_spec.rb \
   spec/jobs/ai_notification_delivery_spec.rb
-node --test test/javascript/plate_loading_test.mjs
+node --test test/javascript/plate_loading_test.mjs test/javascript/workout_replay_test.mjs

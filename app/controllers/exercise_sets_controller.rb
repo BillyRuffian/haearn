@@ -2,24 +2,25 @@
 # Uses Turbo Streams for smooth, inline editing without full page reloads
 class ExerciseSetsController < ApplicationController
   include ActionView::RecordIdentifier
+  include OfflineWorkoutReplay
 
+  before_action :verify_offline_workout_owner, only: :create, if: :offline_workout_replay?
   before_action :set_workout_and_exercise
   before_action :set_exercise_set, only: %i[edit update destroy duplicate]
 
   # POST /workouts/:workout_id/workout_exercises/:workout_exercise_id/exercise_sets
   # Creates a new set and updates the workout stats via Turbo Stream
   def create
-    if exercise_set_params[:client_request_id].present? &&
-        (existing_set = @workout_exercise.exercise_sets.find_by(client_request_id: exercise_set_params[:client_request_id]))
+    return create_offline_set if offline_workout_replay?
+
+    if (existing_set = existing_logged_set)
       @exercise_set = existing_set
       respond_to_replayed_create
       return
     end
 
     # Build new set with auto-incremented position
-    @exercise_set = @workout_exercise.exercise_sets.build(exercise_set_params)
-    @exercise_set.position = @workout_exercise.exercise_sets.count + 1
-    @exercise_set.completed_at = Time.current
+    @exercise_set = build_logged_set
 
     respond_to do |format|
       if @exercise_set.save
@@ -167,6 +168,29 @@ class ExerciseSetsController < ApplicationController
   end
 
   private
+
+  def create_offline_set
+    return head :unprocessable_content if exercise_set_params[:client_request_id].blank?
+
+    result = @workout.with_lock do
+      next :ok if existing_logged_set
+      next :conflict if @workout.completed?
+
+      build_logged_set.save ? :ok : :unprocessable_content
+    end
+    result == :ok ? acknowledge_offline_workout(@workout) : head(result)
+  end
+
+  def existing_logged_set
+    request_id = exercise_set_params[:client_request_id]
+    @workout_exercise.exercise_sets.find_by(client_request_id: request_id) if request_id.present?
+  end
+
+  def build_logged_set
+    @workout_exercise.exercise_sets.build(exercise_set_params.merge(
+      position: @workout_exercise.exercise_sets.count + 1, completed_at: Time.current
+    ))
+  end
 
   # Load workout and workout_exercise from nested route params
   def set_workout_and_exercise
