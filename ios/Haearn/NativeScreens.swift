@@ -771,10 +771,8 @@ final class HaearnModel: ObservableObject {
     private func run(waitForIdle: Bool = false, quietly: Bool = false, _ operation: () async throws -> Void) async -> Bool {
         if waitForIdle {
             guard case let .signedIn(account) = screen else { return false }
-            if busy {
-                for await isBusy in $busy.values {
-                    if !isBusy && !busy { break }
-                }
+            while busy && !Task.isCancelled {
+                for await isBusy in $busy.values where !isBusy { break }
             }
             guard case let .signedIn(current) = screen, current.id == account.id else { return false }
         }
@@ -976,7 +974,9 @@ struct WorkoutListScreen: View {
                     Label("Training dashboard", systemImage: "chart.bar.xaxis")
                 }
                 Section("Training") {
-                    if let active = model.workouts?.activeId {
+                    if model.workouts == nil && model.busy {
+                        ProgressView("Loading workouts")
+                    } else if let active = model.workouts?.activeId {
                         NavigationLink(value: active) { Label("Continue workout", systemImage: "play.circle") }
                             .accessibilityIdentifier("active-workout-\(active)")
                     } else {

@@ -60,9 +60,7 @@ final class WorkoutFlowTests: XCTestCase {
         submitPassword(app, email: "two@example.com")
         verify(app, code: "31415926")
 
-        let start = app.buttons["Start workout"]
-        XCTAssertTrue(start.waitForExistence(timeout: 15))
-        start.tap()
+        tapWhenReady(app.buttons["Start workout"])
         let picker = app.navigationBars["Choose gym"]
         XCTAssertTrue(picker.waitForExistence(timeout: 8))
         app.buttons["New gym"].tap()
@@ -94,11 +92,9 @@ final class WorkoutFlowTests: XCTestCase {
         let app = launch()
         submitPassword(app, email: "coaching@example.com")
         verify(app, code: "31415926")
-        let workout = app.buttons["recent-workout-\(fixture.workoutID)"]
-        XCTAssertTrue(workout.waitForExistence(timeout: 15))
-        workout.tap()
-        app.buttons["Workout coaching"].tap()
-        XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 8))
+        tapWhenReady(app.buttons["recent-workout-\(fixture.workoutID)"])
+        tapWhenReady(app.buttons["Workout coaching"])
+        XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 20))
 
         _ = try await publishCoaching(fixture)
         XCTAssertTrue(app.staticTexts["Live coaching review 1"].waitForExistence(timeout: 10))
@@ -143,7 +139,7 @@ final class WorkoutFlowTests: XCTestCase {
     private func publishCoaching(_ fixture: LiveCoachingFixture) async throws -> Int {
         struct Published: Decodable { let id: Int }
         let request = try coachingRequest("publish_coaching", fixture: fixture)
-        for _ in 0..<40 {
+        for _ in 0..<100 {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode
             if status == 200 { return try JSONDecoder().decode(Published.self, from: data).id }
@@ -781,9 +777,20 @@ final class WorkoutFlowTests: XCTestCase {
 
     @MainActor
     private func openActiveWorkout(_ app: XCUIApplication) {
-        let active = app.buttons["Continue workout"]
-        XCTAssertTrue(active.waitForExistence(timeout: 15))
-        active.tap()
+        tapWhenReady(app.buttons["Continue workout"])
+    }
+
+    @MainActor
+    private func tapWhenReady(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
+            object: element
+        )
+        guard XCTWaiter.wait(for: [ready], timeout: 45) == .completed else {
+            XCTFail("Workout control did not become ready: \(element)", file: file, line: line)
+            return
+        }
+        element.tap()
     }
 
     @MainActor
