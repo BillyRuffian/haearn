@@ -1978,6 +1978,7 @@ paths:
         "422": {"$ref": "#/components/responses/Error"}
     delete:
       operationId: deleteMobileLibraryExercise
+      description: Removing an owned exercise with recorded workout history requires confirmation. If a template still references it, the API returns exercise_in_template and keeps the exercise and its history.
       parameters:
         - {"in": "query", "name": "force", "schema": {"type": "boolean"}}
       responses:

@@ -37,6 +37,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Surface rejected offline workout changes with their original logging context and explicit recovery, including when an exercise is removed remotely.
 - [x] Add the native exercise history screen with session sets, notes, equipment filters, records, and progression charts using shared Rails rules.
 - [x] Give the native exercise library live search, measurement, load and source filters, and paginate the results.
+- [x] Share exercise deletion rules across the website and iPhone. Preserve workout history when a template still references the exercise or a deletion fails.
 - [x] Add private native equipment photo viewing, camera and Photos selection, upload and removal, with previews in workout setup.
 - [x] Serve web workout thumbnails and previews through the same account-scoped equipment photo routes, retire legacy storage routes, and clear cached private images from the web app.
 - [x] Add shared program cycle history with weekly sessions, archived cycles, completion and adherence, and saved prescriptions linked to workouts.

@@ -55,6 +55,36 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeCannotDeleteExerciseUsedByTemplate() {
+        let app = launch()
+        submitPassword(app, email: "editor@example.com")
+        verify(app, code: "31415926")
+        tapWhenReady(app.tabBars.buttons["Account"])
+        tapWhenReady(app.buttons["Training library"])
+        tapWhenReady(app.buttons["Exercise library"])
+        let search = app.searchFields.firstMatch
+        tapWhenReady(search)
+        search.typeText("Editing Press")
+        let exercise = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library-exercise-"))
+            .matching(NSPredicate(format: "label CONTAINS %@", "Editing Press")).firstMatch
+        tapWhenReady(exercise)
+        tapWhenReady(app.navigationBars["Editing Press"].buttons["Edit"])
+        let editor = app.navigationBars["Exercise details"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let remove = app.buttons["Delete exercise"]
+        for _ in 0..<3 where !remove.isHittable { app.swipeUp() }
+        tapWhenReady(remove)
+        let confirm = app.alerts["Delete exercise and its workout sets?"]
+        tapWhenReady(confirm.buttons["Delete"])
+        let warning = app.staticTexts["exercise-removal-message"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 10))
+        XCTAssertEqual(warning.label,
+                       "A workout template still references this exercise. Update the template before deleting the exercise.")
+        XCTAssertTrue(editor.exists)
+        XCTAssertEqual(app.textFields["library-exercise-name"].value as? String, "Editing Press")
+    }
+
+    @MainActor
     func testNativeCanCreateGymWhileStartingWorkout() {
         let app = launch()
         submitPassword(app, email: "two@example.com")

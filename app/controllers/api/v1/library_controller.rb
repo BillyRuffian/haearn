@@ -124,16 +124,11 @@ module Api
 
       def delete_exercise
         exercise = mobile_user.exercises.find(params[:id])
-        removed = exercise.with_lock do
-          next false if exercise.workout_exercises.exists? && params[:force] != 'true'
-
-          exercise.workout_exercises.find_each(&:remove_from_workout!)
-          exercise.destroy!
-          true
+        case exercise.remove_from_library!(force: params[:force] == 'true')
+        when :deleted then head :no_content
+        when :used_in_template then render_error(:conflict, 'exercise_in_template')
+        else render_error(:conflict, 'exercise_in_use')
         end
-        return render_error(:conflict, 'exercise_in_use') unless removed
-
-        head :no_content
       end
 
       private

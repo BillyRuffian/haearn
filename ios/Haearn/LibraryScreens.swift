@@ -512,6 +512,7 @@ struct ExerciseLibraryEditor: View {
     @State private var options: LibraryOptions?
     @State private var draft = ExerciseDraft()
     @State private var confirmDelete = false
+    @State private var removalMessage: String?
 
     private var editable: Bool { record?.owned ?? true }
 
@@ -542,7 +543,19 @@ struct ExerciseLibraryEditor: View {
                 }
                 .disabled(!editable)
                 if record?.owned == true {
-                    Button("Delete exercise", role: .destructive) { confirmDelete = true }
+                    Section {
+                        Button("Delete exercise", role: .destructive) {
+                            removalMessage = nil
+                            confirmDelete = true
+                        }
+                        .disabled(model.busy)
+                        if let removalMessage {
+                            Text(removalMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("exercise-removal-message")
+                        }
+                    }
                 }
             }
             .navigationTitle(record == nil ? "New exercise" : "Exercise details")
@@ -573,17 +586,27 @@ struct ExerciseLibraryEditor: View {
             .alert("Delete exercise and its workout sets?", isPresented: $confirmDelete) {
                 Button("Cancel", role: .cancel) {}
                 Button("Delete", role: .destructive) {
-                    if let record {
-                        Task {
-                            if await model.performPlanning({ try await $0.deleteLibraryExercise(record.id); return true }) == true {
-                                dismiss()
-                                if let afterDelete { await afterDelete() } else { await onChange(nil) }
-                            }
-                        }
-                    }
+                    if let record { Task { await delete(record) } }
                 }
             }
         }
+    }
+
+    private func delete(_ record: ExerciseRecord) async {
+        let removed = await model.performPlanning { api in
+            do {
+                try await api.deleteLibraryExercise(record.id)
+                return true
+            } catch let error as APIError {
+                guard case .rejected(status: 409, code: _) = error else { throw error }
+                removalMessage = error.localizedDescription
+                return false
+            }
+        }
+        guard removed == true else { return }
+
+        dismiss()
+        if let afterDelete { await afterDelete() } else { await onChange(nil) }
     }
 
     private func loadOptions() async {

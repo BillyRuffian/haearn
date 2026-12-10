@@ -14,6 +14,8 @@ end
 source = workout.workout_blocks.create!.workout_exercises.create!(exercise: press)
 source.exercise_sets.create!(weight_kg: 42.5, reps: 9, is_warmup: false, completed_at: Time.current)
 workout.workout_blocks.create!.workout_exercises.create!(exercise: curl)
+template = user.workout_templates.create!(name: 'Editing template')
+template.template_blocks.create!(position: 1).template_exercises.create!(exercise: press)
 
 user.exercises.insert_all!(Array.new(101) { |index|
   { name: "Catalog exercise #{index}", exercise_type: 'reps', has_weight: true, primary_muscle_group: 'chest' }

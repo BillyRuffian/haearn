@@ -94,21 +94,18 @@ class ExercisesController < ApplicationController
       return redirect_to exercises_path, alert: 'You can only delete your own exercises.'
     end
 
-    # Check if exercise has been used in workouts
-    usage_count = @exercise.workout_exercises.count
-
-    if usage_count > 0 && params[:force] != 'true'
-      # Redirect back with info about usage - the view will show a confirmation modal
-      redirect_to exercises_path, alert: "This exercise has been used #{usage_count} #{'time'.pluralize(usage_count)} in your workouts. Use the delete button again to confirm deletion of all associated data."
-    else
-      # Delete associated workout_exercises first (this cascades to sets)
-      @exercise.workout_exercises.destroy_all if usage_count > 0
-      @exercise.destroy
-
+    case @exercise.remove_from_library!(force: params[:force] == 'true')
+    when :deleted
       respond_to do |format|
         format.turbo_stream { render turbo_stream: turbo_stream.remove(@exercise) }
         format.html { redirect_to exercises_path, notice: 'Exercise deleted.' }
       end
+    when :confirmation_required
+      redirect_to exercises_path, status: :see_other, alert: 'Confirm deletion from the exercise list to remove its recorded sets.'
+    when :used_in_template
+      redirect_to exercises_path, status: :see_other, alert: 'A workout template still references this exercise. Update the template before deleting the exercise.'
+    else
+      redirect_to exercises_path, status: :see_other, alert: 'This exercise is still in use. Its workout history was kept.'
     end
   end
 
