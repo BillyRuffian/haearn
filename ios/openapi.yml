@@ -1329,7 +1329,8 @@ paths:
         - {in: query, name: gym_id, schema: {type: integer, minimum: 1}, description: An owned gym.}
         - {in: query, name: from, schema: {type: string, format: date}, description: Inclusive starting date in zone.}
         - {in: query, name: to, schema: {type: string, format: date}, description: Inclusive ending date in zone.}
-      description: Date range bounds may be used independently. Use day for a single date or from and to for a range.
+        - {in: query, name: include_active, schema: {type: boolean, default: false}, description: Include an in-progress workout when querying one day.}
+      description: Date range bounds may be used independently. Use day for a single date or from and to for a range. The default contains completed workouts only.
       responses:
         "200":
           description: Requested data
@@ -1339,6 +1340,20 @@ paths:
         "401": {"$ref": "#/components/responses/Error"}
         "400": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
+  /workout-calendar:
+    get:
+      operationId: getWorkoutCalendarMonth
+      parameters:
+        - {in: query, name: month, schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, description: Calendar month in the requested zone. Defaults to the current month.}
+        - {in: query, name: zone, schema: {type: string}, description: Time zone for grouping workouts by their start date. Defaults to UTC.}
+      responses:
+        "200":
+          description: Account-scoped calendar with Monday-to-Sunday weeks, counts and display-unit volume.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WorkoutCalendarMonth"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
   /workouts/{id}/save_template:
     parameters:
       - {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
@@ -2853,6 +2868,31 @@ components:
         created_at: {type: string, format: date-time}
         workout_id: {type: [integer, 'null']}
         analysis_id: {type: [integer, 'null']}
+    WorkoutCalendarMonth:
+      type: object
+      required: [month, today, previous_month, next_month, unit, workout_count, training_days, volume, days]
+      properties:
+        month: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}
+        today: {type: string, format: date}
+        previous_month: {type: [string, 'null']}
+        next_month: {type: [string, 'null']}
+        unit: {type: string, enum: [kg, lbs]}
+        workout_count: {type: integer, minimum: 0}
+        training_days: {type: integer, minimum: 0, maximum: 31}
+        volume: {type: number, minimum: 0}
+        days:
+          type: array
+          minItems: 28
+          maxItems: 42
+          items:
+            type: object
+            required: [date, workout_count, active_count, set_count, volume]
+            properties:
+              date: {type: string, format: date}
+              workout_count: {type: integer, minimum: 0}
+              active_count: {type: integer, minimum: 0}
+              set_count: {type: integer, minimum: 0}
+              volume: {type: number, minimum: 0}
     WorkoutSummary:
       type: object
       required: [id, gym, started_at, finished_at]

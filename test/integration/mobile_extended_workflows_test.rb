@@ -169,6 +169,65 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_empty first.fetch('sessions').pluck('id') & second.fetch('sessions').pluck('id')
   end
 
+  test 'calendar groups the owners workouts and set volume by the requested local date' do
+    user = users(:system)
+    user.update!(preferred_unit: 'lbs')
+    active = workouts(:active_logging)
+    completed = workouts(:previous_logging)
+    active.update!(started_at: '2026-03-08T05:00:00Z')
+    completed.update!(started_at: '2026-03-08T04:59:59Z', finished_at: '2026-03-08T05:20:00Z')
+    workouts(:two).update!(started_at: active.started_at, finished_at: active.started_at + 45.minutes)
+    user.workouts.create!(gym: active.gym, started_at: '2026-04-01T12:00:00Z', finished_at: '2026-04-01T13:00:00Z')
+    headers = bearer(user)
+    zone = 'America/New_York'
+    path = '/api/v1/workout-calendar'
+    get path, params: { month: '2026-03', zone: zone }
+    assert_response :unauthorized
+
+    get path, params: { month: '2026-03', zone: zone }, headers: headers
+    assert_response :ok
+    assert_equal 'no-store', response.headers['Cache-Control']
+    data = response.parsed_body
+    schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('WorkoutCalendarMonth')
+    assert schema.valid?(data)
+    assert_equal [ '2026-03', '2026-02', '2026-04', 'lbs', 2, 2 ], data.values_at('month', 'previous_month', 'next_month', 'unit', 'workout_count', 'training_days')
+    assert_in_delta user.display_weight(completed.total_volume_kg + active.total_volume_kg), data.fetch('volume')
+    days = data.fetch('days').index_by { |day| day.fetch('date') }
+    assert_equal [ '2026-02-23', '2026-04-05' ], [ days.keys.first, days.keys.last ]
+    assert_equal [ 1, 0, 2 ], days.fetch('2026-03-07').values_at('workout_count', 'active_count', 'set_count')
+    assert_equal [ 1, 1, 1 ], days.fetch('2026-03-08').values_at('workout_count', 'active_count', 'set_count')
+    assert_equal 1, days.fetch('2026-04-01').fetch('workout_count')
+    assert_in_delta user.display_weight(active.total_volume_kg), days.fetch('2026-03-08').fetch('volume')
+
+    sign_in_as user
+    Time.use_zone(zone) do
+      get calendar_workouts_path(month: '2026-03')
+      assert_response :ok
+      assert_select '.calendar-month-meta', text: /2 workouts.*2 training days/m
+      march_day = workouts_path(from: '2026-03-08', to: '2026-03-08')
+      assert_select 'a.calendar-day-link[href=?]', march_day do |links|
+        assert_equal '1', links.first.parent.at_css('.calendar-day-count').text
+        assert_equal '1', links.first.parent.at_css('.calendar-day-sets .calendar-metric-number').text
+      end
+    end
+
+    filters = { day: '2026-03-08', zone: zone }
+    get '/api/v1/workout-history', params: filters, headers: headers
+    assert_empty response.parsed_body.fetch('workouts')
+    get '/api/v1/workout-history', params: filters.merge(include_active: true), headers: headers
+    assert_response :ok
+    assert_equal [ active.id ], response.parsed_body.fetch('workouts').pluck('id')
+    get '/api/v1/workout-history', params: filters.merge(include_active: true, before_id: workouts(:two).id), headers: headers
+    assert_response :not_found
+    get '/api/v1/workout-history', params: { include_active: true }, headers: headers
+    assert_response :bad_request
+
+    [ { month: '2026-13' }, { month: [ '2026-03' ] }, { zone: 'Incorrect/Zone' } ].each do |params|
+      get path, params: params, headers: headers
+      assert_response :bad_request
+    end
+  end
+
   test 'history lists completed workouts on the selected local day and rejects foreign cursors' do
     user = users(:system)
     completed = workouts(:previous_logging)

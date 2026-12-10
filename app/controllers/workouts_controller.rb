@@ -16,16 +16,9 @@ class WorkoutsController < ApplicationController
   end
 
   def calendar
-    @month = parsed_calendar_month
-    @prev_month = @month.prev_month
-    @next_month = @month.next_month
-    @start_date = @month.beginning_of_month.beginning_of_week(:monday)
-    @end_date = @month.end_of_month.end_of_week(:monday)
-    @workout_days = Current.user.workouts
-      .includes(:gym, :exercise_sets, :workout_exercises)
-      .where(started_at: @start_date.beginning_of_day..@end_date.end_of_day)
-      .order(:started_at)
-      .group_by { |workout| workout.started_at.to_date }
+    @calendar = WorkoutCalendar.new(Current.user, month: params[:month].presence)
+  rescue ArgumentError
+    @calendar = WorkoutCalendar.new(Current.user)
   end
 
   # GET /workouts/:id
@@ -255,13 +248,5 @@ class WorkoutsController < ApplicationController
   rescue ArgumentError
     @history_filter_error = 'Enter valid dates with the end date on or after the start date.'
     workouts.none
-  end
-
-  def parsed_calendar_month
-    return Date.current.beginning_of_month if params[:month].blank?
-
-    Date.strptime(params[:month], '%Y-%m').beginning_of_month
-  rescue ArgumentError
-    Date.current.beginning_of_month
   end
 end

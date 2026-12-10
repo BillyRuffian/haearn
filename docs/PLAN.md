@@ -49,6 +49,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Create and select a personal exercise or gym equipment without leaving the native workout picker.
 - [x] Correct workout times in the native app and website while preserving workout state.
 - [x] Filter native workout history by gym, one day or an inclusive date range with either bound optional.
+- [x] Add a native workout calendar with shared Rails month totals, local training days, and access to active or completed sessions from a selected day.
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
 - [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.

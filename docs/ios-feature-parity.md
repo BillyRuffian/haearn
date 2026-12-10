@@ -74,6 +74,9 @@ The Training Library filters by measurement, weighted or bodyweight, and global 
 
 Open an exercise from the Training Library for all-equipment history, or open Full Exercise History while viewing a workout exercise to begin on its exact equipment. The iOS view includes paginated sessions, working sets in the equipment's display unit, session notes, personal records, and recent weight, volume and estimated 1RM trends. Both clients use the same recorded-set scope and Rails calculation rules. Equipment-free logs are a separate option, and retired equipment stays in historical results. Rails scopes every history request and pagination cursor to the signed-in account.
 
+### Workout calendar
+
+Open the calendar from Workout History to browse a month at a time. Highlighted dates show how many workouts started that day, with a lightning bolt for an active session. Tap a date to see set count, load volume, and its workouts, including an active session. The month summary shows workouts, training days, and volume. Rails shares the calculation with the website. The native calendar and its day list both use the phone's time zone.
 
 ### Equipment photos
 

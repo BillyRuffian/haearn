@@ -894,10 +894,17 @@ extension MobileAPI {
         let values: [(String, String?)] = [
             ("before_id", before.map(String.init)), ("gym_id", filters.gym.map { String($0.id) }),
             ("day", filters.day), ("from", filters.from), ("to", filters.to),
-            ("zone", filters.hasDateFilter ? filters.timeZone.identifier : nil)
+            ("zone", filters.hasDateFilter ? filters.timeZone.identifier : nil),
+            ("include_active", filters.includeActive ? "true" : nil)
         ]
         let query = values.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
         return try await authorized(["workout-history"], query: query)
+    }
+
+    func workoutCalendar(month: String?, timeZone: TimeZone) async throws -> WorkoutCalendarMonth {
+        var query = [URLQueryItem(name: "zone", value: timeZone.identifier)]
+        if let month { query.append(URLQueryItem(name: "month", value: month)) }
+        return try await authorized(["workout-calendar"], query: query)
     }
 
     func saveWorkoutTemplate(_ id: Int, name: String, description: String) async throws -> CatalogItem {

@@ -15,7 +15,8 @@ module Api
       end
 
       def history
-        workouts = mobile_user.workouts.completed.preload(:gym).order(started_at: :desc, id: :desc)
+        workouts = mobile_user.workouts.preload(:gym).order(started_at: :desc, id: :desc)
+        workouts = workouts.completed unless include_active_history?
         workouts = filter_history(workouts)
         if params.key?(:before_id)
           before = workouts.find(history_id(params[:before_id]))
@@ -24,6 +25,24 @@ module Api
 
         page = workouts.limit(51).to_a
         render json: { workouts: page.first(50).map { |record| summary(record) }, next_before_id: page.size > 50 ? page[49].id : nil }
+      rescue ArgumentError
+        render_error(:bad_request, 'invalid_request')
+      end
+
+      def calendar
+        calendar = WorkoutCalendar.new(mobile_user, month: params[:month], zone: history_zone)
+        render json: {
+          month: calendar.month.strftime('%Y-%m'), today: calendar.today.iso8601,
+          previous_month: calendar.previous_month&.strftime('%Y-%m'), next_month: calendar.next_month&.strftime('%Y-%m'),
+          unit: mobile_user.preferred_unit,
+          workout_count: calendar.month_days.sum { |day| day.workouts.size },
+          training_days: calendar.month_days.size,
+          volume: mobile_user.display_weight(calendar.month_days.sum(&:volume_kg)).to_f,
+          days: calendar.days.map do |day|
+            { date: day.date.iso8601, workout_count: day.workouts.size, active_count: day.workouts.count(&:in_progress?),
+              set_count: day.set_count, volume: mobile_user.display_weight(day.volume_kg).to_f }
+          end
+        }
       rescue ArgumentError
         render_error(:bad_request, 'invalid_request')
       end
@@ -327,6 +346,26 @@ module Api
 
       private
 
+      def include_active_history?
+        case params[:include_active]
+        when nil, 'false' then false
+        when 'true'
+          raise ArgumentError if params[:day].blank?
+
+          true
+        else
+          raise ArgumentError
+        end
+      end
+
+      def history_zone
+        name = params[:zone].presence || 'UTC'
+        zone = Time.find_zone(name) if name.is_a?(String) && name.bytesize <= 100
+        raise ArgumentError unless zone
+
+        zone
+      end
+
       def filter_history(workouts)
         day = params[:day].presence
         from = params[:from]
@@ -334,11 +373,7 @@ module Api
         raise ArgumentError if day && (params.key?(:from) || params.key?(:to))
 
         if day || params.key?(:from) || params.key?(:to)
-          zone_name = params[:zone].presence || 'UTC'
-          zone = Time.find_zone(zone_name) if zone_name.is_a?(String)
-          raise ArgumentError unless zone
-
-          workouts = workouts.started_on_local_days(from: day || from, through: day || to, zone: zone)
+          workouts = workouts.started_on_local_days(from: day || from, through: day || to, zone: history_zone)
         end
         if params.key?(:gym_id)
           workouts = workouts.where(gym: mobile_user.gyms.find(history_id(params[:gym_id])))

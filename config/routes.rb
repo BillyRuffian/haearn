@@ -187,6 +187,7 @@ Rails.application.routes.draw do
         patch :read, on: :member
       end
       get 'workout-history', to: 'workouts#history'
+      get 'workout-calendar', to: 'workouts#calendar'
       get 'coaching-events', to: ActionCable.server, format: false
       resources :workouts, only: %i[index show create destroy] do
         resources :coaching, only: %i[index show create], controller: 'coaching' do

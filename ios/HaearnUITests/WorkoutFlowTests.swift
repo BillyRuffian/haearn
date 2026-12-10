@@ -180,6 +180,43 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeWorkoutCalendarOpensAnActiveDay() {
+        let app = launch()
+        submitPassword(app, email: "editor@example.com")
+        verify(app, code: "31415926")
+        tapWhenReady(app.buttons["Workout history and calendar"])
+        tapWhenReady(app.buttons["workout-calendar"])
+        let calendar = app.navigationBars["Workout calendar"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 8))
+
+        let heading = app.staticTexts["workout-calendar-month"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 8))
+        let currentMonth = heading.label
+        app.buttons["Previous month"].tap()
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label != %@", currentMonth), object: heading
+        )], timeout: 10) == .completed)
+        app.buttons["Next month"].tap()
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label == %@", currentMonth), object: heading
+        )], timeout: 10) == .completed)
+
+        let today = app.buttons["workout-calendar-today"]
+        for _ in 0..<3 where !today.isHittable { app.swipeUp() }
+        XCTAssertTrue(today.exists)
+        let selectedDate = today.label
+        attachScreenshot(app, named: "Native workout calendar")
+        tapWhenReady(today)
+        XCTAssertTrue(app.navigationBars[selectedDate].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Sets"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Volume"].exists)
+        let workout = app.buttons.matching(identifier: "workout-history-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
+        tapWhenReady(workout)
+        XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testNativeExerciseEditingPreservesLoggedSets() {
         let app = launch()
         submitPassword(app, email: "editor@example.com")
