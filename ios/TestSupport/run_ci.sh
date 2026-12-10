@@ -39,13 +39,27 @@ for attempt in {1..30}; do
 done
 
 device="${HAEARN_SIMULATOR_ID:-$(xcrun simctl list devices available --json | ruby -rjson -e '
-  runtimes = JSON.parse(STDIN.read).fetch("devices").select { |runtime, _| runtime.include?(".iOS-") }
-  candidates = runtimes.sort_by { |runtime, _| runtime.split(".iOS-").last.split("-").map(&:to_i) }.reverse
-  device = candidates.flat_map(&:last).find { |candidate| candidate.fetch("name").start_with?("iPhone") }
+  candidates = JSON.parse(STDIN.read).fetch("devices").flat_map do |runtime, devices|
+    version = runtime.match(/\.iOS-(\d+)(?:-(\d+))?(?:-(\d+))?/)
+    next [] unless version
+
+    devices.select do |candidate|
+      candidate["deviceTypeIdentifier"].to_s.include?(".iPhone-") || candidate.fetch("name").start_with?("iPhone")
+    end.map { |candidate| [version.captures.map(&:to_i), candidate] }
+  end
+  device = candidates.max_by do |version, candidate|
+    standard = candidate.fetch("name").match?(/\AiPhone \d/)
+    [version, standard ? 1 : 0, candidate["state"] == "Booted" ? 1 : 0]
+  end&.last
   abort "No available iPhone simulator" unless device
   puts device.fetch("udid")
 ')}"
-xcrun simctl bootstatus "$device" -b
+boot_log="$fixture_root/simulator-boot.log"
+xcrun simctl bootstatus "$device" -b 2>&1 | tee "$boot_log"
+if [[ $(<"$boot_log") == *"Data Migration Failed"* ]]; then
+  echo "The simulator could not migrate its data. Choose a working iPhone with HAEARN_SIMULATOR_ID." >&2
+  exit 1
+fi
 export TEST_RUNNER_HAEARN_FIXTURE_PORT="$port"
 export TEST_RUNNER_HAEARN_LIVE_COACHING="$(cat "$fixture_root/coaching.json")"
 export TEST_RUNNER_HAEARN_OFFLINE_WORKOUT="$(cat "$fixture_root/offline-workout.json")"
