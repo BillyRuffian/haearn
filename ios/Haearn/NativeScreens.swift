@@ -893,7 +893,7 @@ struct SignedInScreen: View {
         TabView(selection: $tab) {
             WorkoutListScreen(model: model, path: $workoutPath)
                 .tabItem { Label("Workouts", systemImage: "dumbbell") }.tag(Tab.workouts)
-            PlanningScreen(model: model)
+            PlanningScreen(model: model, weightUnit: PlanningWeightUnit(rawValue: profile.preferredUnit) ?? .kg)
                 .tabItem { Label("Planning", systemImage: "calendar") }.tag(Tab.planning)
             BodyMetricsScreen(model: model)
                 .tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }.tag(Tab.progress)

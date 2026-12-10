@@ -642,6 +642,39 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeTemplateTargetUsesTheAccountWeightUnit() {
+        let app = launch()
+        submitPassword(app, email: "two@example.com")
+        verify(app, code: "31415926")
+
+        tapWhenReady(app.tabBars.buttons["Planning"])
+        tapWhenReady(app.buttons["Workout templates"])
+        tapWhenReady(app.navigationBars["Workout templates"].buttons["New template"])
+        let name = app.textFields["template-name"]
+        tapWhenReady(name)
+        name.typeText("Pound targets")
+        tapWhenReady(app.navigationBars["New template"].buttons["Save"])
+        tapWhenReady(app.staticTexts["Pound targets"])
+        tapWhenReady(app.buttons["Add exercise"])
+        tapWhenReady(app.buttons["template-exercise-picker"])
+        let search = app.textFields["Find exercise"]
+        tapWhenReady(search)
+        search.typeText("Bench Press")
+        tapWhenReady(app.buttons["Bench Press"])
+
+        let weight = app.textFields["template-target-weight"]
+        tapWhenReady(weight)
+        XCTAssertEqual(weight.label, "Target weight (lbs)")
+        weight.typeText("100")
+        tapWhenReady(app.navigationBars["Add template exercise"].buttons["Save"])
+        XCTAssertTrue(app.staticTexts["100 lbs"].waitForExistence(timeout: 8))
+
+        tapWhenReady(app.staticTexts["Bench Press"])
+        XCTAssertTrue(weight.waitForExistence(timeout: 8))
+        XCTAssertEqual(weight.value as? String, "100")
+    }
+
+    @MainActor
     func testNativePlanningCreatesATemplateAndProgram() {
         let app = launch()
         submitPassword(app, email: "one@example.com")

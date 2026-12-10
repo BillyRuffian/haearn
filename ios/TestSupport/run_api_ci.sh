@@ -39,6 +39,7 @@ bundle exec rspec \
   spec/requests/exercise_library_removal_spec.rb \
   spec/requests/gym_library_removal_spec.rb \
   spec/requests/offline_workout_replay_spec.rb \
+  spec/requests/template_target_weight_spec.rb \
   spec/requests/workout_cache_privacy_spec.rb \
   spec/requests/workout_ui_regressions_spec.rb \
   spec/services/apns_client_spec.rb \

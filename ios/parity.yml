@@ -20,7 +20,7 @@ features:
   programs:
     status: partial
     evidence: Native template editing, reordering, archive and exercise restore, program schedules and cycles, and Today’s Session with adjustments and skip or restore. Program history includes archived cycles, weekly entries, completion and adherence, saved prescriptions and linked workouts.
-    review: Both clients use the same cycle history and adherence calculations. Cycles save the calendar when they close, and launched or skipped sessions retain their prescriptions after template edits. Older cycles show recorded sessions when no calendar was saved.
+    review: Both clients use the same cycle history and adherence calculations. Cycles save the calendar when they close, and launched or skipped sessions retain their prescriptions after template edits. Older cycles show recorded sessions when no calendar was saved. Both template editors use the account’s display unit and store targets in kilograms. Today’s Session displays the prescription in the account’s unit.
     web_controllers: [workout_templates, template_exercises, template_blocks, training_programs, program_sessions, program_cycles, todays_sessions]
     paths: ['app/models/{workout_template,template_*,training_program,program_*}.rb', 'app/services/{workout_template_*,program_*,todays_prescription,planning_payload}.rb']
   progress:
@@ -59,6 +59,7 @@ features:
     paths: ['config/application.rb', 'config/routes.rb', 'config/initializers/**', 'app/controllers/application_controller.rb', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
     review: Both clients share workout formatting and account-scoped Apple Health receipts. The mobile API adds owner-scoped notification lookup and installation registration. The migration skips APNs delivery for existing notifications. The workout exercise editing routes use the browser’s replacement and grouping rules and return the existing workout payload. The mobile coaching socket is restricted to bearer-authenticated sessions and reuses the published review API. Exercise variation changes share the workout model and retain the existing set data. The additive exercise-equipment route ranks machines in the owned workout gym, with the original catalogue route available for older servers. Importmap serves the browser’s plate-loading module and both clients read the same plate catalogue. The paginated exercise search has a separate route, preserving the existing mobile exercise list response. The workout time correction route validates the workout state and returns corrected times in the existing workout detail. Local and hosted iOS checks share the same API, route and simulator suites. Each run uses isolated Rails fixtures and private test uploads. Active Storage remains responsible for storing attachments while the application owns every member photo route. The workout calendar uses an additive API route, and existing workout history requests still return completed workouts by default. The browser workout queue uses its own account-bound replay acknowledgments while sharing the signed-in Rails workout rules. Rails serves the browser replay and plate-loading modules with a JavaScript content type. Private HTML uses no-store and disables Turbo snapshots.
 required_ios_tests:
+  - MobileAPITests/testPlanningTargetsConvertPoundsAndKeepKilogramsCanonical()
   - MobileAPITests/testPlateLoadingUsesBundledStandardsAndClosestSymmetricLoad()
   - MobileAPITests/testProductionCoachingUsesTheFixedSecureSocketAndOrigin()
   - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
@@ -81,3 +82,4 @@ required_ios_tests:
   - WorkoutFlowTests/testNativeWorkoutCanLogASetAndFinish()
   - WorkoutFlowTests/testNativeOfflineSetSurvivesRemovedExerciseAndUnblocksWorkout()
   - WorkoutFlowTests/testNativePlanningCreatesATemplateAndProgram()
+  - WorkoutFlowTests/testNativeTemplateTargetUsesTheAccountWeightUnit()

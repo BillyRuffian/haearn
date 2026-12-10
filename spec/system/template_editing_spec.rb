@@ -63,8 +63,10 @@ RSpec.describe 'Stored template editing', type: :system, js: true do
     expect(template_block.reload.removed_at).to be_nil
 
     within("[data-block-id='#{template_block.id}'] .card-header") do
-      find('[data-bs-toggle="dropdown"]').click unless has_button?('Delete Block', wait: 0)
-      accept_confirm('Delete this entire block?') { click_button 'Delete Block' }
+      find('[data-bs-toggle="dropdown"]').click unless has_css?('.dropdown-menu.show', wait: 0)
+      within('.dropdown-menu.show') do
+        accept_confirm('Delete this entire block?') { click_button 'Delete Block' }
+      end
     end
     expect(page).to have_text('Block removed from template.')
     expect(page).to have_no_css("[data-block-id='#{template_block.id}']")

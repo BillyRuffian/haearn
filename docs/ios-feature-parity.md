@@ -72,6 +72,8 @@ The browser shows and replays queued sets and finishes for the signed-in account
 
 Open Program History in Planning for active, completed and cancelled cycles, including archived programs. The program screen and Today’s Session also link to cycle history. Browse by week and open a session to see its saved targets, working sets, adjustments, skip reason or linked workout. Rails calculates completion from due sessions and adherence from logged working sets and saved volume targets for both clients. Cycles save their schedule when they close. For older cycles with no saved schedule, both clients display recorded sessions and any measurable adherence.
 
+Template target weights use the account’s weight unit on the website and iPhone, including the prescription on Today’s Session. Both clients store targets in kilograms. Existing templates and saved prescriptions retain their recorded values.
+
 ### Exercise history
 
 The Training Library filters by measurement, weighted or bodyweight, and global or personal exercises. Name matches update while typing. The app loads results in pages, and both clients use the same account-scoped filters.

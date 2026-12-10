@@ -75,18 +75,19 @@ struct AccountPreferencesScreen: View {
 
 struct PlanningScreen: View {
     @ObservedObject var model: HaearnModel
+    let weightUnit: PlanningWeightUnit
     @State private var workout: OpenWorkout?
 
     var body: some View {
         NavigationStack {
             List {
                 NavigationLink {
-                    TodayTrainingScreen(model: model, openWorkout: showWorkout)
+                    TodayTrainingScreen(model: model, weightUnit: weightUnit, openWorkout: showWorkout)
                 } label: {
                     Label("Today’s session", systemImage: "calendar.day.timeline.left")
                 }
                 NavigationLink {
-                    TemplateLibraryScreen(model: model, openWorkout: showWorkout)
+                    TemplateLibraryScreen(model: model, weightUnit: weightUnit, openWorkout: showWorkout)
                 } label: {
                     Label("Workout templates", systemImage: "list.clipboard")
                 }
@@ -129,13 +130,14 @@ struct TrainingGymPicker: View {
 
 struct TemplateLibraryScreen: View {
     @ObservedObject var model: HaearnModel
+    let weightUnit: PlanningWeightUnit
     let openWorkout: (Int) -> Void
     @State private var templates: [TrainingTemplate] = []
 
     var body: some View {
         List(templates) { template in
             NavigationLink {
-                TemplateDetailScreen(model: model, initial: template, openWorkout: openWorkout)
+                TemplateDetailScreen(model: model, initial: template, weightUnit: weightUnit, openWorkout: openWorkout)
             } label: {
                 Label(template.name, systemImage: template.pinned ? "pin.fill" : "list.bullet.rectangle")
             }
@@ -194,6 +196,7 @@ private struct TemplateEditor: View {
 private struct TemplateDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: HaearnModel
+    let weightUnit: PlanningWeightUnit
     let openWorkout: (Int) -> Void
     @State private var template: TrainingTemplate
     @State private var gymId: Int?
@@ -201,8 +204,9 @@ private struct TemplateDetailScreen: View {
     @State private var confirmDelete = false
     @State private var ordering = false
 
-    init(model: HaearnModel, initial: TrainingTemplate, openWorkout: @escaping (Int) -> Void) {
+    init(model: HaearnModel, initial: TrainingTemplate, weightUnit: PlanningWeightUnit, openWorkout: @escaping (Int) -> Void) {
         self.model = model
+        self.weightUnit = weightUnit
         self.openWorkout = openWorkout
         _template = State(initialValue: initial)
     }
@@ -227,7 +231,8 @@ private struct TemplateDetailScreen: View {
                 Section("Block \(index + 1)") {
                     ForEach(block.exercises) { entry in
                         NavigationLink {
-                            TemplateExerciseEditor(model: model, templateId: template.id, blockId: block.id, entry: entry) {
+                            TemplateExerciseEditor(model: model, templateId: template.id, blockId: block.id, entry: entry,
+                                                   weightUnit: weightUnit) {
                                 template = $0
                             }
                         } label: {
@@ -244,7 +249,8 @@ private struct TemplateDetailScreen: View {
                         }
                     }
                     NavigationLink("Add to block") {
-                        TemplateExerciseEditor(model: model, templateId: template.id, blockId: block.id, entry: nil) { template = $0 }
+                        TemplateExerciseEditor(model: model, templateId: template.id, blockId: block.id, entry: nil,
+                                               weightUnit: weightUnit) { template = $0 }
                     }
                     Button("Archive block", role: .destructive) {
                         Task { await apply { try await $0.archiveTemplateBlock(templateId: template.id, blockId: block.id) } }
@@ -253,7 +259,8 @@ private struct TemplateDetailScreen: View {
             }
             Section {
                 NavigationLink("Add exercise") {
-                    TemplateExerciseEditor(model: model, templateId: template.id, blockId: nil, entry: nil) { template = $0 }
+                    TemplateExerciseEditor(model: model, templateId: template.id, blockId: nil, entry: nil,
+                                           weightUnit: weightUnit) { template = $0 }
                 }
                 if (template.blocks?.count ?? 0) > 1 { Button("Reorder blocks") { ordering = true } }
             }
@@ -301,7 +308,9 @@ private struct TemplateDetailScreen: View {
         var parts: [String] = []
         if let count = entry.targetSets { parts.append("\(count) sets") }
         if let reps = entry.targetReps { parts.append("\(reps) reps") }
-        if let weight = entry.targetWeightKg { parts.append("\(weight.formatted()) kg") }
+        if let weight = entry.targetWeightKg {
+            parts.append("\(weightUnit.formatted(kilograms: weight)) \(weightUnit.rawValue)")
+        }
         return parts.joined(separator: " · ")
     }
 }
@@ -333,21 +342,26 @@ private struct BlockOrderScreen: View {
 
 private struct TemplateExerciseEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @ObservedObject var model: HaearnModel
     let templateId: Int
     let entry: TrainingTemplate.Entry?
     let onSave: (TrainingTemplate) -> Void
     @State private var draft: TemplateExerciseDraft
+    @State private var weightUnit: PlanningWeightUnit
+    @State private var targetWeight: String
     @State private var selectedExercise: CatalogItem?
     @State private var equipment: [CatalogItem] = []
     @State private var search = ""
 
-    init(model: HaearnModel, templateId: Int, blockId: Int?, entry: TrainingTemplate.Entry?,
+    init(model: HaearnModel, templateId: Int, blockId: Int?, entry: TrainingTemplate.Entry?, weightUnit: PlanningWeightUnit,
          onSave: @escaping (TrainingTemplate) -> Void) {
         self.model = model
         self.templateId = templateId
         self.entry = entry
         self.onSave = onSave
+        _weightUnit = State(initialValue: weightUnit)
+        _targetWeight = State(initialValue: entry?.targetWeightKg.map { weightUnit.formatted(kilograms: $0) } ?? "")
         _draft = State(initialValue: TemplateExerciseDraft(exerciseId: entry?.exerciseId ?? 0, machineId: entry?.machineId,
             blockId: blockId, targetSets: entry?.targetSets, targetReps: entry?.targetReps,
             targetWeightKg: entry?.targetWeightKg, persistentNotes: entry?.persistentNotes ?? ""))
@@ -371,26 +385,41 @@ private struct TemplateExerciseEditor: View {
             }
             TextField("Target sets", value: $draft.targetSets, format: .number).keyboardType(.numberPad)
             TextField("Target reps", value: $draft.targetReps, format: .number).keyboardType(.numberPad)
-            TextField("Target weight (kg)", value: $draft.targetWeightKg, format: .number).keyboardType(.decimalPad)
+            let weightLabel = "Target weight (\(weightUnit.rawValue))"
+            LabeledContent(weightLabel) {
+                TextField("", text: $targetWeight, prompt: Text("Optional"))
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("template-target-weight")
+            }
             TextField("Setup notes", text: $draft.persistentNotes, axis: .vertical)
         }
         .navigationTitle(entry == nil ? "Add template exercise" : "Edit template exercise")
         .toolbar {
             Button("Save") {
+                draft.targetWeightKg = targetKilograms
+                let input = draft
                 Task {
                     if let result = await model.performPlanning({
-                        try await $0.saveTemplateExercise(templateId: templateId, entryId: entry?.id, draft: draft)
+                        try await $0.saveTemplateExercise(templateId: templateId, entryId: entry?.id, draft: input)
                     }) {
                         onSave(result)
                         dismiss()
                     }
                 }
             }
-            .disabled(draft.exerciseId == 0 || model.busy)
+            .disabled(draft.exerciseId == 0 || model.busy || (!targetWeight.isEmpty && targetKilograms == nil))
         }
         .task {
             if let items = await model.performPlanning({ try await $0.templateEquipment() }) { equipment = items }
         }
+    }
+
+    private var targetKilograms: Double? {
+        let digits = targetWeight.map { $0.wholeNumberValue.map(String.init) ?? String($0) }.joined()
+        let number = digits.replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
+        guard let value = SetNumber.decimal(number), value >= 0 else { return nil }
+        return weightUnit.kilograms(from: value)
     }
 }
 
