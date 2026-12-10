@@ -2972,6 +2972,9 @@ components:
         session_notes: { type: [string, "null"] }
         persistent_notes: { type: [string, "null"] }
         equipment_setup: { type: [string, "null"] }
+        form_cues:
+          type: array
+          items: { type: string }
         variations: { $ref: "#/components/schemas/WorkoutVariations" }
         variation_summary: { type: [string, 'null'] }
         plate_loaded: { type: boolean }

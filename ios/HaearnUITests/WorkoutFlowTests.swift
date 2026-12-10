@@ -642,6 +642,42 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeWorkoutShowsPrescriptionAndFormCues() {
+        let app = launch()
+        submitPassword(app, email: "prescription@example.com")
+        verify(app, code: "31415926")
+
+        tapWhenReady(app.buttons["Continue workout"])
+        let exercise = app.buttons["workout-exercise"]
+        XCTAssertTrue(exercise.waitForExistence(timeout: 8))
+        XCTAssertTrue(exercise.label.contains("1 of 3 working"))
+        tapWhenReady(exercise)
+
+        let load = app.staticTexts["prescription-target"]
+        XCTAssertTrue(load.waitForExistence(timeout: 8))
+        XCTAssertEqual(load.label, "3 sets · 8 reps · 200 lbs")
+        let progress = app.descendants(matching: .any).matching(identifier: "prescription-working-sets").firstMatch
+        XCTAssertEqual(progress.value as? String, "1 of 3")
+
+        tapWhenReady(app.buttons["Form cues"])
+        XCTAssertTrue(app.staticTexts["Keep your chest still"].exists)
+        XCTAssertTrue(app.staticTexts["Pause at the finish"].exists)
+
+        tapWhenReady(app.buttons["log-set"])
+        let setTarget = app.descendants(matching: .any).matching(identifier: "set-prescription-target").firstMatch
+        XCTAssertTrue(setTarget.waitForExistence(timeout: 8))
+        XCTAssertEqual(setTarget.value as? String, "3 sets · 8 reps · 200 lbs")
+        XCTAssertEqual(app.textFields["set-weight"].value as? String, "200")
+        tapWhenReady(app.buttons["save-set"])
+
+        let updated = NSPredicate(format: "value == %@", "2 of 3")
+        let expectation = XCTNSPredicateExpectation(predicate: updated, object: progress)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed)
+        tapWhenReady(app.buttons["finish-exercise"])
+        XCTAssertTrue(exercise.label.contains("2 of 3 working"))
+    }
+
+    @MainActor
     func testNativeTemplateTargetUsesTheAccountWeightUnit() {
         let app = launch()
         submitPassword(app, email: "two@example.com")

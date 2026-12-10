@@ -1579,7 +1579,8 @@ struct WorkoutScreen: View {
 
     private func exerciseSummary(_ exercise: WorkoutDetail.Exercise) -> some View {
         let warmups = exercise.sets.filter(\.isWarmup).count
-        let working = exercise.sets.count - warmups
+        let working = exercise.workingSetCount
+        let workingSummary = exercise.prescription.map { "\(working) of \($0.sets) working" } ?? "\(working) working"
         let pending = model.pendingSets.filter { $0.workoutId == id && $0.exerciseId == exercise.id }
         return VStack(alignment: .leading, spacing: 7) {
             VStack(alignment: .leading, spacing: 3) {
@@ -1590,10 +1591,10 @@ struct WorkoutScreen: View {
                 if let variations = exercise.variationSummary {
                     Text(variations).font(.caption).foregroundStyle(.secondary)
                 }
-                if exercise.sets.isEmpty && pending.isEmpty {
+                if exercise.sets.isEmpty && pending.isEmpty && exercise.prescription == nil {
                     Text("No sets yet").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text(warmups > 0 ? "\(working) working · \(warmups) warm-up" : "\(working) working")
+                    Text(warmups > 0 ? "\(workingSummary) · \(warmups) warm-up" : workingSummary)
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                         .contentTransition(reduceMotion ? .identity : .numericText())
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: working)

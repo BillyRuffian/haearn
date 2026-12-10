@@ -220,7 +220,10 @@ class MobilePlanningTest < ActionDispatch::IntegrationTest
     travel_to Time.zone.local(2026, 11, 23, 12) do
       template = user.workout_templates.create!(name: 'Monday training')
       block = template.template_blocks.create!(position: 1, rest_seconds: 90)
-      block.template_exercises.create!(exercise: exercises(:one), target_sets: 4, target_reps: 8, target_weight_kg: 50)
+      exercise = exercises(:one)
+      exercise.update!(form_cues: "  Control the lowering  \n\n <Hold the pause> ")
+      machine = gym.machines.create!(name: 'Training Pulley', equipment_type: 'cables', display_unit: 'lbs', weight_ratio: 0.5)
+      block.template_exercises.create!(exercise: exercise, machine: machine, target_sets: 4, target_reps: 8, target_weight_kg: 50)
       post '/api/v1/programs', params: { program: { name: 'Native cycle', weeks_count: 2 } }, headers: headers, as: :json
       assert_response :created
       program_id = response.parsed_body.fetch('id')
@@ -263,7 +266,28 @@ class MobilePlanningTest < ActionDispatch::IntegrationTest
       template.update!(name: 'Renamed training')
       get "/api/v1/workouts/#{workout.id}", headers: headers
       assert_response :ok
-      assert_equal 'Started from Monday training', response.parsed_body.fetch('notes')
+      workout_data = response.parsed_body
+      assert schema('WorkoutDetail').valid?(workout_data), schema('WorkoutDetail').validate(workout_data).first.inspect
+      assert_equal 'Started from Monday training', workout_data.fetch('notes')
+      entry = workout_data.fetch('blocks').sole.fetch('exercises').sole
+      assert_equal [ 'Control the lowering', '<Hold the pause>' ], entry.fetch('form_cues')
+      assert_equal 'lbs', entry.fetch('unit')
+      assert_equal({ 'sets' => 2, 'reps' => 8, 'weight' => 176.37 }, entry.fetch('prescription'))
+
+      get workout_path(workout)
+      assert_response :ok
+      assert_select '.workout-prescription-cue', text: /2 × 8\s+@ 176\.37 lbs\s+0\/2 sets/
+      assert_select '.form-cues span', text: '<Hold the pause>'
+      assert_not_includes response.body, '<Hold the pause>'
+
+      logged_exercise = workout.workout_exercises.sole
+      logged_exercise.exercise_sets.create!(weight_kg: 20, reps: 5, is_warmup: true)
+      logged_exercise.exercise_sets.create!(weight_kg: 40, reps: 8, is_warmup: false)
+      get workout_path(workout)
+      assert_select '.workout-prescription-cue', text: /1\/2 sets/
+
+      get "/api/v1/workouts/#{workout.id}", headers: bearer(users(:two))
+      assert_response :not_found
       post "/api/v1/today/#{session_id}/skip", params: { execution: { skip_reason: 'fatigue' } }, headers: headers, as: :json
       assert_response :conflict
       patch "/api/v1/workouts/#{workout.id}/finish", params: {}, headers: headers, as: :json

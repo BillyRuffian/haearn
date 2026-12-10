@@ -522,6 +522,7 @@ module Api
           has_weight: entry.exercise.has_weight?, machine: machine&.name, unit: unit,
           session_notes: entry.session_notes, persistent_notes: entry.persistent_notes, logging_context: logging_context(entry),
           equipment_setup: machine&.setup_memory_summary.presence,
+          form_cues: entry.exercise.cues_list,
           variations: entry.attributes.slice(*WorkoutExercise::VARIATION_FIELDS.map(&:to_s)).transform_values(&:presence),
           variation_summary: entry.variation_summary.presence,
           plate_loaded: machine&.plate_loaded? || false,

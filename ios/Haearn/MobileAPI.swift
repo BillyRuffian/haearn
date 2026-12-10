@@ -225,10 +225,13 @@ struct WorkoutDetail: Codable, Identifiable {
         let loggingContext: WorkoutLoggingContext?
         let sets: [LoggedSet]
         var equipmentSetup: String? = nil
+        var formCues: [String]? = nil
         var variations: WorkoutVariations? = nil
         var variationSummary: String? = nil
         var plateLoaded: Bool? = nil
         var prescription: SetPrescription? = nil
+
+        var workingSetCount: Int { sets.lazy.filter { !$0.isWarmup }.count }
     }
 
     struct LoggedSet: Codable, Identifiable {

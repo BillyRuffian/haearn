@@ -121,9 +121,9 @@
         <span class="section-header">Prescribed</span>
         <strong><%= prescription['target_sets'] %> × <%= prescription['target_reps'].presence || '—' %></strong>
         <% if prescription['target_weight_kg'].to_f.positive? %>
-          <span>@ <%= Current.user.format_weight(prescription['target_weight_kg']) %> <%= Current.user.preferred_unit %></span>
+          <span>@ <%= input_weight_value_for(prescription['target_weight_kg'], workout_exercise) %> <%= input_unit %></span>
         <% end %>
-        <span class="ms-auto"><%= workout_exercise.exercise_sets.count { |set| set.is_warmup == false } %>/<%= prescription['target_sets'] %> sets</span>
+        <span class="ms-auto"><%= workout_exercise.exercise_sets.count(&:working?) %>/<%= prescription['target_sets'] %> sets</span>
       </div>
     <% end %>
     <% if workout_exercise.machine&.setup_memory? %>
