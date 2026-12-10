@@ -10,6 +10,23 @@ RSpec.describe 'Workout UI regressions', type: :request do
     sign_in_as(user)
   end
 
+  it 'serves the shared plate catalogue when adding and editing a plate-loaded set' do
+    barbell = gym.machines.create!(name: 'Olympic barbell', equipment_type: 'barbell', display_unit: 'lbs')
+    workout = user.workouts.create!(gym: gym, started_at: Time.current)
+    entry = workout.workout_blocks.create!.workout_exercises.create!(exercise: exercise, machine: barbell)
+    set = entry.exercise_sets.create!(reps: 8, weight_kg: 54.4310844, completed_at: Time.current)
+
+    [ workout_path(workout), edit_workout_workout_exercise_exercise_set_path(workout, entry, set) ].each do |path|
+      get path
+      expect(response).to have_http_status(:ok)
+      panel = Nokogiri::HTML5(response.body).at_css('[data-plate-calculator-standard-value]')
+      expect(panel['data-plate-calculator-unit-value']).to eq('lbs')
+      expect(JSON.parse(panel['data-plate-calculator-standard-value'])).to eq(PlateLoadingHelper::STANDARDS.fetch('lbs'))
+      expect(panel.at_css('[data-action~="input->plate-calculator#updateWeight"]')).to be_present
+      expect(panel.at_css('[data-plate-calculator-target="display"]')).to be_present
+    end
+  end
+
   it 'shows add exercise FAB only for in-progress workouts' do
     active_workout = user.workouts.create!(gym: gym, started_at: Time.current, finished_at: nil)
     active_block = active_workout.workout_blocks.create!(position: 1, rest_seconds: 90)
@@ -34,6 +51,50 @@ RSpec.describe 'Workout UI regressions', type: :request do
     expect(response).to have_http_status(:ok)
     expect(response.body).not_to include('workout-fab')
     expect(response.body).not_to include(add_exercise_workout_path(completed_workout))
+  end
+
+  it 'saves the dates submitted by the workout edit form' do
+    workout = workouts(:one)
+    start_time = Time.zone.local(2026, 2, 2, 20, 15)
+    end_time = start_time + 45.minutes
+    attributes = {
+      gym_id: gym.id, notes: 'Corrected the time',
+      started_at: start_time.strftime('%Y-%m-%dT%H:%M'), finished_at: end_time.strftime('%Y-%m-%dT%H:%M')
+    }
+
+    patch workout_path(workout), params: { workout: attributes }
+    expect(response).to redirect_to(workout)
+    expect(workout.reload).to have_attributes(started_at: start_time, finished_at: end_time, notes: 'Corrected the time')
+
+    patch workout_path(workout), params: { workout: attributes.merge(finished_at: '') }
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(workout.reload.finished_at).to eq(end_time)
+
+    patch workout_path(workout), params: { workout: attributes.merge(gym_id: gyms(:two).id) }
+    expect(response).to have_http_status(:not_found)
+    expect(workout.reload.gym).to eq(gym)
+
+    expect do
+      post workouts_path, params: { workout: { gym_id: gyms(:two).id } }
+    end.not_to change(Workout, :count)
+    expect(response).to have_http_status(:not_found)
+  end
+
+  it 'combines the owned gym and inclusive day range in workout history' do
+    first_day = Time.zone.local(2026, 4, 1)
+    filtered = user.workouts.create!(gym: gym, started_at: first_day + 13.hours, finished_at: first_day + 14.hours)
+    other_gym = user.gyms.create!(name: 'Other gym')
+    elsewhere = user.workouts.create!(gym: other_gym, started_at: first_day + 13.hours, finished_at: first_day + 14.hours)
+    later = user.workouts.create!(gym: gym, started_at: first_day + 1.day, finished_at: first_day + 1.day + 1.hour)
+
+    get workouts_path, params: { gym_id: gym.id, from: '2026-04-01', to: '2026-04-01' }
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include(workout_path(filtered))
+    expect(response.body).not_to include(workout_path(elsewhere), workout_path(later))
+
+    get workouts_path, params: { from: '2026-02-31' }
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include('Enter valid dates')
   end
 
   it 'keeps the calendar link visible on the workout history page' do

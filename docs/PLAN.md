@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 9, 2026
+> Last Updated: December 10, 2026
 
 ## Overview
 
@@ -35,6 +35,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add native training density, muscle load and strength analytics, camera capture, app icon badge reconciliation, and an audited administrator dashboard with account search and key administration actions.
 - [x] Surface rejected offline workout changes with their original logging context and explicit recovery, including when an exercise is removed remotely.
 - [x] Add the native exercise history screen with session sets, notes, equipment filters, records, and progression charts using shared Rails rules.
+- [x] Give the native exercise library live search, measurement, load and source filters, and paginate the results.
 - [x] Add private native equipment photo viewing, camera and Photos selection, upload and removal, with previews in workout setup.
 - [x] Add shared program cycle history with weekly sessions, archived cycles, completion and adherence, and saved prescriptions linked to workouts.
 - [x] Add encrypted, session-bound APNs registrations and native delivery for review and eligible server rest alerts, with exact review routing.
@@ -43,10 +44,13 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Edit grip, stance, incline angle, and bar type in the native focused exercise screen.
 - [x] Surface recently used equipment, add live exercise search, distinguish current sets from past sets, and give the rest timer audible and visual cues.
 - [x] Create and select a gym from the native start-workout picker.
+- [x] Correct workout times in the native app and website while preserving workout state.
+- [x] Filter native workout history by gym, one day or an inclusive date range with either bound optional.
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
 - [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.
+- [x] Run the same iOS parity checks locally and on GitHub, with disposable databases and upload storage.
 
 ---
 
@@ -302,7 +306,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
   - Standard Olympic plate colors (Red=25kg, Blue=20kg, Yellow=15kg, Green=10kg, White=5kg, etc.)
   - Plates sized proportionally to weight
   - Show one side of the bar (plates are symmetric)
-- [x] Calculate optimal plate combination for target weight
+- [x] Calculate the closest symmetric load using the fewest plates and share the plate catalogue with the native set editor
 - [x] Display below weight input on set form for barbell machines
 - [x] Per-exercise session notes display
 - [x] Per-exercise persistent notes (copied from previous workout)
@@ -1016,7 +1020,7 @@ $text-muted: #6c757d;
 - [x] Add offline confidence mode showing queued action count and sync status at a glance _(Added global offline confidence widget with online/offline/syncing/error state, queued action count, last synced timestamp, and manual retry action wired to `offline_controller` queue sync.)_
 - [x] Add locker-room quick log flow (voice/one-thumb fast entry between stations) _(Added Quick Log mode toggle on active workouts and simplified one-thumb set form layout with larger inputs and single-tap “Log Set” submission.)_
 - [x] Add personal equipment setup memory surfaced by gym + machine (seat/pin/handle defaults) _(Added `seat_setting`/`pin_setting`/`handle_setting` on machines, with summary display on machine cards and active workout exercise cards.)_
-- [x] Add plate-load sanity checks for impossible combinations by selected bar/machine _(Plate calculator now surfaces warnings for below-bar targets, uneven side loading, impractical plate count per side, and non-exact plate combinations.)_
+- [x] Add plate-load sanity checks for impossible combinations by selected bar/machine _(Plate calculator now surfaces warnings for below-bar targets, impractical plate counts per side, and targets the standard symmetric plate combinations cannot match.)_
 
 ---
 

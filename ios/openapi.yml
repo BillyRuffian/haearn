@@ -261,6 +261,29 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Workout" }
         default: { $ref: "#/components/responses/Error" }
+  /workouts/{id}/times:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+    patch:
+      operationId: correctWorkoutTimes
+      description: Correct workout times while preserving its active or completed state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [started_at, finished_at]
+              properties:
+                started_at: { type: string, format: date-time }
+                finished_at:
+                  type: [string, "null"]
+                  format: date-time
+                  description: Send null for an active workout, or its end time for a completed workout.
+      responses:
+        "200": { $ref: "#/components/responses/Workout" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /workouts/{id}/gym:
     parameters:
       - { $ref: "#/components/parameters/WorkoutId" }
@@ -1303,6 +1326,10 @@ paths:
         - {"in": "query", "name": "day", "schema": {"type": "string", "format": "date"}}
         - {"in": "query", "name": "zone", "schema": {"type": "string"}}
         - {"in": "query", "name": "before_id", "schema": {"type": "integer"}}
+        - {in: query, name: gym_id, schema: {type: integer, minimum: 1}, description: An owned gym.}
+        - {in: query, name: from, schema: {type: string, format: date}, description: Inclusive starting date in zone.}
+        - {in: query, name: to, schema: {type: string, format: date}, description: Inclusive ending date in zone.}
+      description: Date range bounds may be used independently. Use day for a single date or from and to for a range.
       responses:
         "200":
           description: Requested data
@@ -1872,6 +1899,25 @@ paths:
         "401": {"$ref": "#/components/responses/Error"}
         "400": {"$ref": "#/components/responses/Error"}
         "422": {"$ref": "#/components/responses/Error"}
+  /library/exercises/search:
+    get:
+      operationId: searchMobileLibraryExercises
+      description: Search the signed-in account’s visible exercise library in name and ID order. Pass the last returned cursor with the same filters to retrieve the next page.
+      parameters:
+        - {in: query, name: q, schema: {type: string, maxLength: 80}}
+        - {in: query, name: type, schema: {type: string, enum: [reps, time, distance]}}
+        - {in: query, name: weighted, schema: {type: boolean}}
+        - {in: query, name: source, schema: {type: string, enum: [global, mine]}}
+        - {in: query, name: after_id, schema: {type: integer, minimum: 1}}
+      responses:
+        "200":
+          description: A page of visible exercises. The cursor is null at the end of the results.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MobileExerciseSearch"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /library/exercises/{id}/history:
     parameters:
       - {name: id, in: path, required: true, schema: {type: integer}}
@@ -2045,6 +2091,14 @@ components:
         pin_setting: {"type": ["string", "null"]}
         handle_setting: {"type": ["string", "null"]}
         retired: {"type": "boolean"}
+    MobileExerciseSearch:
+      type: object
+      required: [exercises, next_after_id]
+      properties:
+        exercises:
+          type: array
+          items: {$ref: "#/components/schemas/MobileLibraryExercise"}
+        next_after_id: {type: [integer, "null"], minimum: 1}
     MobileLibraryExercise:
       type: object
       required: ["id", "name", "exercise_type", "has_weight", "owned"]

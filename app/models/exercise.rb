@@ -92,6 +92,19 @@ class Exercise < ApplicationRecord
   scope :for_user, ->(user) { where(user_id: [ nil, user.id ]) }  # Global + user's custom
   scope :ordered, -> { order(:name) }
 
+  def self.library_for(user, query:, type:, weighted:, source:)
+    records = for_user(user).ordered.order(:id)
+    records = records.where(exercise_type: type) if EXERCISE_TYPES.include?(type)
+    records = records.where(has_weight: weighted == 'true') if %w[true false].include?(weighted)
+    records = records.global if source == 'global'
+    records = records.where(user_id: user.id) if source == 'mine'
+
+    term = query.strip if query.is_a?(String)
+    return records if term.blank?
+
+    records.where("name LIKE ? ESCAPE '!'", "%#{sanitize_sql_like(term, '!')}%")
+  end
+
   # Check if this is a global (seeded) exercise vs user-created
   def global?
     user_id.nil?

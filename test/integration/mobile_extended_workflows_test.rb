@@ -3,6 +3,81 @@ require 'test_helper'
 class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
   include ActionMailer::TestHelper
 
+  test 'exercise library search shares literal search and visibility rules with the web' do
+    user = users(:system)
+    headers = bearer(user)
+    attributes = { exercise_type: 'time', primary_muscle_group: 'core', has_weight: false }
+    global = Exercise.create!(attributes.merge(name: 'Library test 100% Global'))
+    own = user.exercises.create!(attributes.merge(name: 'Library test 100% Personal'))
+    users(:two).exercises.create!(attributes.merge(name: 'Library test 100% Private'))
+    Exercise.create!(attributes.merge(name: 'Library test 100X Wildcard'))
+    user.exercises.create!(attributes.merge(name: 'Library test 100% Weighted', has_weight: true))
+    user.exercises.create!(attributes.merge(name: 'Library test 100% Reps', exercise_type: 'reps'))
+
+    path = '/api/v1/library/exercises/search'
+    get path
+    assert_response :unauthorized
+
+    filters = { q: 'Library test 100%', type: 'time', weighted: 'false' }
+    get path, params: filters, headers: headers
+    assert_response :ok
+    assert_equal 'no-store', response.headers['Cache-Control']
+    assert_equal [ global.id, own.id ], response.parsed_body.fetch('exercises').pluck('id')
+    assert_nil response.parsed_body.fetch('next_after_id')
+    schema = JSONSchemer.openapi(YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))).schema('MobileExerciseSearch')
+    assert schema.valid?(response.parsed_body)
+
+    { 'global' => global.id, 'mine' => own.id }.each do |source, id|
+      get path, params: filters.merge(source: source), headers: headers
+      assert_response :ok
+      assert_equal [ id ], response.parsed_body.fetch('exercises').pluck('id')
+    end
+    get path, params: { weighted: [ 'false' ] }, headers: headers
+    assert_response :bad_request
+
+    sign_in_as(user)
+    get exercises_path, params: filters
+    assert_response :ok
+    assert_includes response.body, 'Library test 100% Global'
+    assert_includes response.body, 'Library test 100% Personal'
+    %w[Private Wildcard Weighted Reps].each do |suffix|
+      refute_match(/Library test 100[%X] #{suffix}/, response.body)
+    end
+  end
+
+  test 'exercise library paging is stable at equal names and scopes cursors to the same filters' do
+    user = users(:system)
+    headers = bearer(user)
+    path = '/api/v1/library/exercises/search'
+    attributes = { name: 'Library paging duplicate', exercise_type: 'time', primary_muscle_group: 'core', has_weight: false }
+    matches = Array.new(53) { user.exercises.create!(attributes) }.map(&:id)
+    private_cursor = users(:two).exercises.create!(attributes)
+    wrong_source = Exercise.create!(attributes)
+
+    params = { source: 'mine', q: 'Library paging duplicate' }
+    get path, params: params, headers: headers
+    assert_response :ok
+    page = response.parsed_body
+    assert_equal matches.first(50), page.fetch('exercises').pluck('id')
+    assert_equal matches[49], page.fetch('next_after_id')
+
+    get path, params: params.merge(after_id: page.fetch('next_after_id')), headers: headers
+    assert_response :ok
+    assert_equal matches.last(3), response.parsed_body.fetch('exercises').pluck('id')
+    assert_nil response.parsed_body.fetch('next_after_id')
+
+    [ private_cursor.id, wrong_source.id ].each do |after_id|
+      get path, params: params.merge(after_id: after_id), headers: headers
+      assert_response :not_found
+    end
+    get path, params: params.merge(after_id: '%'), headers: headers
+    assert_response :bad_request
+
+    get '/api/v1/library/exercises', params: { q: 'Library paging duplicate', owned: 'true' }, headers: headers
+    assert_response :ok
+    assert_equal matches, response.parsed_body.pluck('id')
+  end
+
   test 'exercise history shares records, units and equipment scopes without leaking other accounts' do
     user = users(:system)
     exercise = exercises(:system_press)
@@ -117,6 +192,103 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_equal 2, response.parsed_body.fetch('workouts').size
     assert_nil response.parsed_body.fetch('next_before_id')
     assert_empty first.fetch('workouts').pluck('id') & response.parsed_body.fetch('workouts').pluck('id')
+  end
+
+  test 'history applies owned gyms, inclusive local date bounds and matching cursors together' do
+    user = users(:system)
+    gym = gyms(:system)
+    other_gym = user.gyms.create!(name: 'Other history location')
+    make_workout = ->(place, time) do
+      start = Time.iso8601(time)
+      user.workouts.create!(gym: place, started_at: start, finished_at: start + 20.minutes)
+    end
+    before = make_workout.call(gym, '2026-03-08T04:59:59Z')
+    first = make_workout.call(gym, '2026-03-08T05:00:00Z')
+    middle = 50.times.map { make_workout.call(gym, '2026-03-09T21:00:00Z') }
+    last = make_workout.call(gym, '2026-03-10T03:59:59Z')
+    after = make_workout.call(gym, '2026-03-10T04:00:00Z')
+    other = make_workout.call(other_gym, '2026-03-09T23:30:00Z')
+    path = '/api/v1/workout-history'
+    headers = bearer(user)
+    filters = { gym_id: gym.id, from: '2026-03-08', to: '2026-03-09', zone: 'America/New_York' }
+
+    get path, params: filters, headers: headers
+    assert_response :success
+    page = response.parsed_body
+    assert_equal [ last.id ] + middle.reverse.first(49).map(&:id), page.fetch('workouts').pluck('id')
+    get path, params: filters.merge(before_id: page.fetch('next_before_id')), headers: headers
+    assert_response :success
+    assert_equal [ middle.first.id, first.id ], response.parsed_body.fetch('workouts').pluck('id')
+    assert_nil response.parsed_body.fetch('next_before_id')
+
+    [ after, before, other ].each do |cursor|
+      get path, params: filters.merge(before_id: cursor.id), headers: headers
+      assert_response :not_found
+    end
+    get path, params: filters.merge(gym_id: gyms(:two).id), headers: headers
+    assert_response :not_found
+    get path, params: filters.merge(before_id: [ first.id ]), headers: headers
+    assert_response :bad_request
+    get path, params: filters.merge(gym_id: '9223372036854775808'), headers: headers
+    assert_response :bad_request
+    get path, params: filters.merge(from: '2026-03-10'), headers: headers
+    assert_response :bad_request
+    get path, params: filters.merge(day: '2026-03-08'), headers: headers
+    assert_response :bad_request
+
+    get path, params: filters.except(:from).merge(to: '2026-03-07'), headers: headers
+    assert_response :success
+    ids = response.parsed_body.fetch('workouts').pluck('id')
+    assert_includes ids, before.id
+    assert_not_includes ids, first.id
+    get path, params: filters.except(:to).merge(from: '2026-03-10'), headers: headers
+    assert_response :success
+    assert_equal [ after.id ], response.parsed_body.fetch('workouts').pluck('id')
+  end
+
+  test 'corrects the owned workout times and keeps its active or completed state' do
+    active = workouts(:active_logging)
+    completed = workouts(:previous_logging)
+    headers = bearer(active.user)
+    active_path = "/api/v1/workouts/#{active.id}/times"
+    completed_path = "/api/v1/workouts/#{completed.id}/times"
+    corrected_start = '2026-03-04T09:15:00+01:00'
+    corrected_end = '2026-03-04T08:45:00Z'
+    payload = { started_at: corrected_start, finished_at: corrected_end }
+
+    patch completed_path, params: payload, as: :json
+    assert_response :unauthorized
+    patch completed_path, params: payload, as: :json, headers: bearer(users(:two))
+    assert_response :not_found
+
+    patch active_path, params: payload, as: :json, headers: headers
+    assert_response :conflict
+    patch completed_path, params: payload.merge(finished_at: nil), as: :json, headers: headers
+    assert_response :conflict
+    patch completed_path, params: { started_at: corrected_start }, as: :json, headers: headers
+    assert_response :bad_request
+    patch completed_path, params: payload.merge(started_at: '2026-02-31T09:15:00Z'), as: :json, headers: headers
+    assert_response :bad_request
+    patch completed_path, params: payload.merge(started_at: '2026-03-04T09:15:00+99:00'), as: :json, headers: headers
+    assert_response :bad_request
+    patch completed_path, params: payload.merge(finished_at: '2026-03-04T08:14:59Z'), as: :json, headers: headers
+    assert_response :unprocessable_content
+    patch completed_path, params: payload.merge(finished_at: 1.day.from_now.iso8601), as: :json, headers: headers
+    assert_response :unprocessable_content
+    assert_equal completed.finished_at, completed.reload.finished_at
+
+    set_ids = completed.exercise_sets.ids
+    patch completed_path, params: payload, as: :json, headers: headers
+    assert_response :success
+    assert_equal '2026-03-04T08:15:00Z', response.parsed_body.fetch('started_at')
+    assert_equal corrected_end, response.parsed_body.fetch('finished_at')
+    assert_equal 30.minutes, completed.reload.duration
+    assert_equal set_ids, completed.exercise_sets.ids
+
+    patch active_path, params: { started_at: corrected_start, finished_at: nil }, as: :json, headers: headers
+    assert_response :success
+    assert_nil response.parsed_body.fetch('finished_at')
+    assert_equal active.id, active.user.active_workout.id
   end
 
   test 'save workout as template copies equipment and set targets through the shared service' do

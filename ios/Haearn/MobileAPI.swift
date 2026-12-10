@@ -79,6 +79,10 @@ enum APIError: LocalizedError, Equatable {
             "Too many attempts. Please try again shortly."
         case .rejected(_, "workout_finished"):
             "This workout has already finished."
+        case .rejected(_, "workout_state_changed"):
+            "The workout status changed. Reload the workout before editing its times."
+        case .rejected(_, "invalid_workout_times"):
+            "Workout times must be in the past and the end must be at or after the start."
         case .rejected(_, "workout_cannot_continue"):
             "You can resume a workout for up to one hour after finishing it."
         case .rejected(_, "active_workout_exists"):
@@ -464,6 +468,12 @@ final class MobileAPI {
         try await authorized(["workouts", String(id), "notes"], method: "PATCH", body: WorkoutNotesInput(notes: notes))
     }
 
+    func correctWorkoutTimes(_ id: Int, startedAt: Date, finishedAt: Date?) async throws -> WorkoutDetail {
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let body = WorkoutTimesInput(startedAt: format.format(startedAt), finishedAt: finishedAt.map(format.format))
+        return try await authorized(["workouts", String(id), "times"], method: "PATCH", body: body)
+    }
+
     func changeWorkoutGym(_ id: Int, gymId: Int) async throws -> WorkoutDetail {
         try await authorized(["workouts", String(id), "gym"], method: "PATCH", body: StartInput(gymId: gymId))
     }
@@ -479,6 +489,19 @@ final class MobileAPI {
     }
 
     private struct WorkoutNotesInput: Encodable { let notes: String }
+
+    private struct WorkoutTimesInput: Encodable {
+        let startedAt: String
+        let finishedAt: String?
+
+        enum CodingKeys: String, CodingKey { case startedAt, finishedAt }
+
+        func encode(to encoder: Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(startedAt, forKey: .startedAt)
+            try values.encode(finishedAt, forKey: .finishedAt)
+        }
+    }
 
     func addExercise(_ workoutId: Int, exerciseId: Int, machineId: Int?, blockId: Int?) async throws -> WorkoutDetail {
         try await authorized(["workouts", String(workoutId), "exercises"], method: "POST",
@@ -866,13 +889,13 @@ extension MobileAPI {
         let currentPassword: String
     }
 
-    func workoutHistory(before: Int?, day: String?) async throws -> WorkoutHistoryPage {
-        var query: [URLQueryItem] = []
-        if let before { query.append(URLQueryItem(name: "before_id", value: String(before))) }
-        if let day {
-            query.append(URLQueryItem(name: "day", value: day))
-            query.append(URLQueryItem(name: "zone", value: TimeZone.current.identifier))
-        }
+    func workoutHistory(before: Int?, filters: WorkoutHistoryFilters) async throws -> WorkoutHistoryPage {
+        let values: [(String, String?)] = [
+            ("before_id", before.map(String.init)), ("gym_id", filters.gym.map { String($0.id) }),
+            ("day", filters.day), ("from", filters.from), ("to", filters.to),
+            ("zone", filters.hasDateFilter ? filters.timeZone.identifier : nil)
+        ]
+        let query = values.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
         return try await authorized(["workout-history"], query: query)
     }
 
@@ -1048,9 +1071,14 @@ extension MobileAPI {
         let _: Empty = try await authorized(["library", "gyms", String(gymId), "machines", String(id)], method: "DELETE")
     }
 
-    func libraryExercises(search: String, owned: Bool) async throws -> [ExerciseRecord] {
-        try await authorized(["library", "exercises"], query: [URLQueryItem(name: "q", value: search),
-                                                               URLQueryItem(name: "owned", value: owned ? "true" : "false")])
+    func searchLibraryExercises(query: String, filters: ExerciseSearchFilters, after: Int? = nil) async throws -> ExerciseSearchPage {
+        var parameters: [URLQueryItem] = []
+        if !query.isEmpty { parameters.append(URLQueryItem(name: "q", value: query)) }
+        if filters.measurement != .all { parameters.append(URLQueryItem(name: "type", value: filters.measurement.rawValue)) }
+        if filters.load != .all { parameters.append(URLQueryItem(name: "weighted", value: filters.load == .weighted ? "true" : "false")) }
+        if filters.source != .all { parameters.append(URLQueryItem(name: "source", value: filters.source.rawValue)) }
+        if let after { parameters.append(URLQueryItem(name: "after_id", value: String(after))) }
+        return try await authorized(["library", "exercises", "search"], query: parameters)
     }
 
     func exerciseHistory(_ id: Int, equipment: String, before: Int? = nil) async throws -> ExerciseHistoryPage {

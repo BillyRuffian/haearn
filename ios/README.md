@@ -59,6 +59,8 @@ Leave simulator signing enabled so the UI suite can exercise the real Keychain. 
 
 ## Run the CI checks locally
 
-Run `bash ios/TestSupport/run_ci.sh` from a disposable checkout to seed a new Rails database, run the simulator suite, and check that every required test passed. If the manual fixture is already running, use `HAEARN_FIXTURE_PORT=38472` to select a separate loopback port. Set `HAEARN_SIMULATOR_ID` to select a specific installed iPhone simulator. The script stops its own Rails process when the run ends.
+On a Mac with the project’s Ruby bundle, libvips and an Xcode iPhone simulator installed, run `bin/ci-ios` from the repo. It runs the hosted Rails API and route tests, checks compatibility and review against the merge base with `origin/main`, and verifies all required simulator tests. Both suites use scratch databases and upload directories. Pass a base ref as the first argument and a new `.xcresult` path as the second to override the defaults.
+
+Use `bin/ci` for the Rails lint, security, and application suite. For simulator-only work, use `bash ios/TestSupport/run_ci.sh`. Set `HAEARN_FIXTURE_PORT` to a free port if a fixture server is already running, or `HAEARN_SIMULATOR_ID` to select a specific iPhone simulator. Optionally set `HAEARN_IOS_DERIVED_DATA` to a dedicated directory to reuse builds across sequential runs. The simulator script stops its own Rails process on exit.
 
 The [feature inventory](parity.yml) lists current coverage. For a web change, record its impact in the relevant feature entry. Update the [route snapshot](web_routes.txt) if website routes change. The API compatibility check compares the OpenAPI contract with the pull request base.

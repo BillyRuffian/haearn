@@ -192,6 +192,7 @@ User
     Duplicate-set rest-timer restarts should behave like normal set submissions and restart the timer from the user's configured default.
     Keep add-set and edit-set forms on the same mobile-first visual hierarchy and field order; mode-specific differences should be limited to context, actions, and add-only helpers such as copying the last set.
     Keep RPE and RIR in the main native set form. Typing a value clears the other field, and RIR zero remains a valid entry. Preserve both values on existing sets until a field is edited, and prefer RPE when prefilling a new set from a legacy pair.
+    Keep the browser and iOS plate-loading guides on the same catalogue in `config/plate_loading.json`. For a target between available loads, show the closest symmetric load without going over. Keep the assumed bar weight visible and use the fewest plates.
     Keep native set inputs labeled and stack paired fields at larger text sizes. Tie workout motion to state changes such as logging a set or adjusting rest, and honor Reduce Motion for transforms and numeric transitions.
 
 29. **Rest Timer Defaults**: The rest timer should always bootstrap from the user's configured `default_rest_seconds` (or the app fallback if none is set). Do not introduce per-block rest overrides into workout logging; block `rest_seconds` can remain as stored model data, but the active workout timer UX should use the user-level default consistently. When workout logging creates a brand new `WorkoutBlock`, still rely on `WorkoutBlock` model defaults instead of hardcoding `rest_seconds` in controllers.
@@ -208,6 +209,7 @@ User
 31. **Workout Block Header Layout**: On active workout logging screens, keep the block header compact and right-weighted: show the block number on the left, then keep the `+ S.Set` action grouped on the right as a compact control. Favor the block number over drag-handle clutter in the visible layout; the whole header can still act as the drag handle.
     For superset blocks, make the grouping visually explicit at the block level with a clear superset label, stronger shared container styling, and obvious A1/A2 alternation cues so the user never mistakes them for unrelated standalone exercises.
 30. **Alphabetical Picker Rule**: When controllers fetch exercise or equipment collections for UI selection, admin review, or user-facing export lists, default to alphabetical ordering through the model `ordered` scopes. If a flow needs a "recent" subset, choose the subset by recency but present that subset alphabetically.
+    The web and native exercise libraries share literal name search and the same measurement, load, and source filters. Mobile exercise-library cursors must belong to the filtered, account-scoped results.
 31. **Exercise Seed Naming Rule**: Global seeded exercises should name the movement, not the equipment, whenever the app already models equipment separately. Keep true movement differences like incline/decline/close-grip, but merge deprecated equipment-prefixed seed aliases into the canonical movement exercise on reseed.
 32. **Workout Show Contracts**: Completed workout pages should not render add-exercise entry points. The workout page must keep the rest-timer stage-panel markup (`rest-timer-stage`, `rest-timer-panel`) present for smooth transitions, and completed workouts should surface AI coaching without legacy progression or plateau hints.
     Plaintext clipboard summaries must include per-exercise session notes and each set's recorded RPE/RIR, including RIR 0, alongside the overall workout notes. Omit absent optional values. When neither RPE nor RIR is nonzero, treat the pair as unrecorded and omit both, treating blank/nil values the same as zero for this check; preserve RIR 0 when paired with a recorded nonzero RPE.
@@ -369,6 +371,7 @@ export default class extends Controller {
 - Stylesheets: `app/assets/stylesheets/`
 - Tests: `test/`
 - iOS: `ios/`. Build native SwiftUI screens backed by the versioned Rails API and keep loopback transport in the simulator-only fixture build. Keep the workout summary and exercise logging on separate screens. Show a recap of every set and add or remove entire exercises on the summary. The exercise screen owns its set editor, swipe actions, equipment details, and exact-equipment history. Track feature coverage in `docs/ios-feature-parity.md`.
+  Run the iOS parity checks with `bin/ci-ios`. Keep its API and simulator scripts shared with GitHub Actions, use isolated test databases and uploads, and check the working tree against the intended base.
   Keep the workout screen-awake setting device-local and restore the iOS idle timer outside foreground workouts, including after a workout is marked finished offline.
 
 ## Remember

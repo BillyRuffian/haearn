@@ -23,21 +23,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips-tools
       - name: Verify mobile contract and tracked web routes
         env:
-          RAILS_ENV: test
-          SKIP_CSS_BUILD: "1"
-        run: |
-          bin/rails db:prepare
-          bin/rails test test/channels/mobile_coaching_channel_test.rb test/channels/mobile_coaching_connection_test.rb test/integration/mobile_api_test.rb test/integration/mobile_planning_test.rb test/integration/mobile_body_metrics_test.rb test/integration/mobile_dashboard_test.rb test/integration/mobile_workout_sets_test.rb test/integration/mobile_progress_photos_test.rb test/integration/mobile_equipment_photos_test.rb test/integration/mobile_extended_workflows_test.rb test/integration/mobile_push_test.rb test/integration/ios_parity_test.rb
-          bundle exec rspec spec/requests/equipment_photo_storage_spec.rb spec/services/apns_client_spec.rb spec/services/mobile_notification_delivery_spec.rb spec/jobs/ai_notification_delivery_spec.rb
-      - name: Require compatibility and parity review
-        if: github.event_name == 'pull_request'
-        env:
           PARITY_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git cat-file -e "$PARITY_BASE:ios/parity.yml" && git cat-file -e "$PARITY_BASE:ios/openapi.yml"; then
-            ruby bin/check_ios_parity "$PARITY_BASE"
+          if [ -n "$PARITY_BASE" ]; then
+            bash ios/TestSupport/run_api_ci.sh "$PARITY_BASE"
           else
-            echo "Initial checked-in parity inventory and API contract."
+            bash ios/TestSupport/run_api_ci.sh
           fi
 
   native-simulator:

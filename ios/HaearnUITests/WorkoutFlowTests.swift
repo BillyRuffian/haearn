@@ -160,6 +160,15 @@ final class WorkoutFlowTests: XCTestCase {
         submitPassword(app, email: "editor@example.com")
         verify(app, code: "31415926")
         openActiveWorkout(app)
+        let editTimes = app.buttons["Edit workout times"]
+        if !editTimes.isHittable { app.swipeUp() }
+        tapWhenReady(editTimes)
+        let timesEditor = app.navigationBars["Workout times"]
+        XCTAssertTrue(timesEditor.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "workout-start-time").firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "workout-end-time").firstMatch.exists)
+        timesEditor.buttons["Save"].tap()
+        XCTAssertTrue(timesEditor.waitForNonExistence(timeout: 8))
         app.buttons["Edit exercises"].tap()
 
         let pressActions = app.buttons["Actions for Editing Press"]
@@ -175,7 +184,7 @@ final class WorkoutFlowTests: XCTestCase {
         let row = app.buttons["ZZZ Editing Row"]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         row.tap()
-        let recent = app.buttons["Editing Cable Stack"]
+        let recent = app.buttons["Editing Smith Machine"]
         let older = app.buttons["A Spare Pulley"]
         XCTAssertTrue(recent.waitForExistence(timeout: 8))
         XCTAssertTrue(older.exists)
@@ -215,6 +224,20 @@ final class WorkoutFlowTests: XCTestCase {
         checkSummarySet(app, value: "42.5 kg · 9 reps")
         openExercise(app, named: "ZZZ Editing Row")
         XCTAssertTrue(app.staticTexts["9 reps"].waitForExistence(timeout: 8))
+        let loggedSet = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "logged-set-")).firstMatch
+        XCTAssertTrue(loggedSet.waitForExistence(timeout: 8))
+        loggedSet.tap()
+        let editSet = app.navigationBars["Edit set"]
+        XCTAssertTrue(editSet.waitForExistence(timeout: 8))
+        let plateBreakdown = app.staticTexts["plate-loading-breakdown"]
+        for _ in 0..<3 where !plateBreakdown.isHittable { app.swipeUp() }
+        XCTAssertTrue(plateBreakdown.waitForExistence(timeout: 8))
+        XCTAssertEqual(plateBreakdown.label, "1 × 10 kg + 1 × 1.25 kg")
+        XCTAssertEqual(app.staticTexts["plate-loading-total"].label, "Total load: 42.5 kg")
+        attachScreenshot(app, named: "Plate loading guide")
+        editSet.buttons["Cancel"].tap()
+        XCTAssertTrue(editSet.waitForNonExistence(timeout: 8))
+
         let editVariations = app.buttons["Edit variations"]
         for _ in 0..<3 where !editVariations.isHittable { app.swipeUp() }
         XCTAssertTrue(editVariations.isHittable)
@@ -594,6 +617,28 @@ final class WorkoutFlowTests: XCTestCase {
         app.navigationBars["MyString"].buttons["Gyms"].tap()
         app.navigationBars["Gyms"].buttons["Training library"].tap()
         app.buttons["Exercise library"].tap()
+        let filters = app.buttons["exercise-library-filters"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 8))
+        filters.tap()
+        let filterSheet = app.navigationBars["Exercise filters"]
+        XCTAssertTrue(filterSheet.waitForExistence(timeout: 8))
+        app.descendants(matching: .any).matching(identifier: "exercise-source-filter").firstMatch.tap()
+        app.buttons["My exercises"].tap()
+        app.descendants(matching: .any).matching(identifier: "exercise-load-filter").firstMatch.tap()
+        app.buttons["Weighted"].tap()
+        app.descendants(matching: .any).matching(identifier: "exercise-measurement-filter").firstMatch.tap()
+        app.buttons["Reps"].tap()
+        filterSheet.buttons["Done"].tap()
+        XCTAssertTrue(filterSheet.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons.matching(identifier: "exercise-library-filters")
+            .matching(NSPredicate(format: "label == %@", "Filters (3)")).firstMatch.waitForExistence(timeout: 8))
+
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("No such exercise")
+        XCTAssertTrue(app.staticTexts["No matching exercises"].waitForExistence(timeout: 8))
+        replaceText(in: search, with: "Custom Sq")
         let squat = app.staticTexts["Custom Squat"]
         XCTAssertTrue(squat.waitForExistence(timeout: 10))
         squat.tap()
@@ -606,7 +651,15 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1 reps")).firstMatch.exists)
         attachScreenshot(app, named: "Native exercise history")
         app.navigationBars["Custom Squat"].buttons["Exercises"].tap()
-        app.navigationBars["Exercises"].buttons["Training library"].tap()
+        let exerciseNavigation = app.navigationBars["Exercises"]
+        let backToLibrary = exerciseNavigation.buttons["Training library"]
+        if !backToLibrary.exists {
+            let closeSearch = exerciseNavigation.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Cancel"])).firstMatch
+            XCTAssertTrue(closeSearch.waitForExistence(timeout: 8))
+            closeSearch.tap()
+        }
+        XCTAssertTrue(backToLibrary.waitForExistence(timeout: 8))
+        backToLibrary.tap()
         app.navigationBars["Training library"].buttons["Account"].tap()
     }
 
@@ -646,7 +699,23 @@ final class WorkoutFlowTests: XCTestCase {
     private func checkPreviousWorkout(_ app: XCUIApplication) {
         app.buttons["Workout history and calendar"].tap()
         XCTAssertTrue(app.navigationBars["Workout history"].waitForExistence(timeout: 15))
-        let previous = app.staticTexts["System Gym"].firstMatch
+        app.buttons["Filter workouts"].tap()
+        let editor = app.navigationBars["Filter workouts"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        tapWhenReady(app.buttons["workout-history-gym"])
+        app.buttons["System Gym"].tap()
+        tapWhenReady(app.buttons["workout-history-dates"])
+        app.buttons["Date range"].tap()
+        editor.buttons["Apply"].tap()
+        XCTAssertTrue(app.staticTexts["No matching workouts"].waitForExistence(timeout: 15))
+
+        app.buttons["Filter workouts"].tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        tapWhenReady(app.buttons["workout-history-dates"])
+        app.buttons["Any date"].tap()
+        editor.buttons["Apply"].tap()
+        let previous = app.buttons.matching(identifier: "workout-history-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "System Gym")).firstMatch
         XCTAssertTrue(previous.waitForExistence(timeout: 20))
         previous.tap()
         let coaching = app.buttons["Workout coaching"]

@@ -5,7 +5,7 @@ abort 'Workout editing fixtures require an isolated database' unless database.st
 
 user = User.create!(email_address: 'editor@example.com', name: 'Workout Editor', password: 'password', preferred_unit: 'kg')
 gym = user.gyms.create!(name: 'Editing Gym')
-recent_machine = gym.machines.create!(name: 'Editing Cable Stack', equipment_type: 'machine', display_unit: 'kg')
+recent_machine = gym.machines.create!(name: 'Editing Smith Machine', equipment_type: 'smith_machine', display_unit: 'kg')
 older_machine = gym.machines.create!(name: 'A Spare Pulley', equipment_type: 'cables', display_unit: 'kg')
 workout = user.workouts.create!(gym: gym, started_at: Time.current)
 press, row, curl = [ 'Editing Press', 'ZZZ Editing Row', 'Editing Curl' ].map do |name|

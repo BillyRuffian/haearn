@@ -46,7 +46,9 @@ class IOSParityCheck
   private
 
   def changed_web_paths
-    read_git('diff', '--name-only', '--no-renames', '-z', @base, 'HEAD', '--').split("\0").select do |path|
+    tracked = read_git('diff', '--name-only', '--no-renames', '-z', @base, '--')
+    untracked = read_git('ls-files', '--others', '--exclude-standard', '-z')
+    (tracked.split("\0") | untracked.split("\0")).select do |path|
       path.start_with?('app/', 'config/', 'db/') && !path.start_with?('app/controllers/api/')
     end
   end
@@ -80,8 +82,26 @@ class IOSParityCheck
         additions.each { |key| errors << "Changed API v1 contract at #{(path + [ key ]).join(' → ')}" }
       end
     elsif previous != current
+      if path.first == 'paths' && path.size == 4 && HTTP_METHODS.include?(path[2]) && path.last == 'parameters'
+        return if optional_query_parameters_appended?(previous, current)
+      end
+
       errors << "Changed API v1 contract at #{path.join(' → ')}"
     end
+  end
+
+  def optional_query_parameters_appended?(previous, current)
+    return false unless previous.is_a?(Array) && current.is_a?(Array) && current.take(previous.length) == previous
+    return false unless previous.all? { |parameter| parameter.is_a?(Hash) && !parameter.key?('$ref') }
+
+    added = current.drop(previous.length)
+    return false unless added.all? do |parameter|
+      parameter.is_a?(Hash) && parameter['in'] == 'query' && !parameter.key?('$ref') &&
+        parameter['name'].is_a?(String) && !parameter['name'].empty? && parameter.fetch('required', false) == false
+    end
+
+    names = current.filter_map { |parameter| parameter['name'] if parameter['in'] == 'query' }
+    names.size == names.uniq.size
   end
 
   def read_yaml(path)

@@ -153,6 +153,7 @@ Rails.application.routes.draw do
         get 'equipment/:machine_id/photos/:id/image', to: 'equipment_photos#image'
         delete 'equipment/:machine_id/photos/:id', to: 'equipment_photos#destroy'
         get 'exercises', to: 'library#exercises'
+        get 'exercises/search', to: 'library#search_exercises'
         get 'exercises/:id/history', to: 'library#exercise_history'
         post 'exercises', to: 'library#create_exercise'
         patch 'exercises/:id', to: 'library#update_exercise'
@@ -205,6 +206,7 @@ Rails.application.routes.draw do
           post :repeat
           patch :continue
           patch :update_notes, path: 'notes'
+          patch :update_times, path: 'times'
           patch :change_gym, path: 'gym'
           patch :reorder_blocks
           patch :finish

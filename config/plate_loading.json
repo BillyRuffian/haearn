@@ -1,0 +1,31 @@
+{
+  "kg": {
+    "barWeight": 20,
+    "increment": 1.25,
+    "practicalCount": 6,
+    "maximumCount": 24,
+    "plates": [
+      { "weight": 25, "color": "#dc2626", "height": 48, "width": 14 },
+      { "weight": 20, "color": "#2563eb", "height": 44, "width": 14 },
+      { "weight": 15, "color": "#eab308", "height": 38, "width": 12 },
+      { "weight": 10, "color": "#16a34a", "height": 32, "width": 12 },
+      { "weight": 5, "color": "#f8fafc", "height": 26, "width": 10 },
+      { "weight": 2.5, "color": "#dc2626", "height": 22, "width": 8 },
+      { "weight": 1.25, "color": "#f8fafc", "height": 20, "width": 8 }
+    ]
+  },
+  "lbs": {
+    "barWeight": 45,
+    "increment": 2.5,
+    "practicalCount": 6,
+    "maximumCount": 24,
+    "plates": [
+      { "weight": 45, "color": "#2563eb", "height": 48, "width": 14 },
+      { "weight": 35, "color": "#eab308", "height": 42, "width": 12 },
+      { "weight": 25, "color": "#16a34a", "height": 36, "width": 12 },
+      { "weight": 10, "color": "#f8fafc", "height": 28, "width": 10 },
+      { "weight": 5, "color": "#dc2626", "height": 24, "width": 8 },
+      { "weight": 2.5, "color": "#16a34a", "height": 20, "width": 8 }
+    ]
+  }
+}

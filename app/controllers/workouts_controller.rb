@@ -9,18 +9,7 @@ class WorkoutsController < ApplicationController
   def index
     @workouts = Current.user.workouts.includes(:gym, workout_exercises: [ :exercise, { machine: :photos_attachments }, { exercise_sets: [] } ]).order(started_at: :desc)
 
-    # Apply filters
-    if params[:gym_id].present?
-      @workouts = @workouts.where(gym_id: params[:gym_id])
-    end
-
-    if params[:from].present?
-      @workouts = @workouts.where('started_at >= ?', Date.parse(params[:from]).beginning_of_day)
-    end
-
-    if params[:to].present?
-      @workouts = @workouts.where('started_at <= ?', Date.parse(params[:to]).end_of_day)
-    end
+    @workouts = filter_workouts(@workouts)
 
     @gyms = Current.user.gyms.ordered
     @active_workout = Current.user.active_workout
@@ -75,7 +64,8 @@ class WorkoutsController < ApplicationController
       return
     end
 
-    @workout = Current.user.workouts.build(workout_params)
+    input = params.require(:workout).permit(:gym_id, :notes)
+    @workout = Current.user.workouts.build(owned_workout_attributes(input))
     @workout.started_at = Time.current
 
     if @workout.save
@@ -91,11 +81,18 @@ class WorkoutsController < ApplicationController
   end
 
   def update
-    if @workout.update(workout_params)
+    input = params.require(:workout).permit(:gym_id, :notes, :started_at, :finished_at)
+    attributes = owned_workout_attributes(input)
+    updated = if input.key?(:started_at) || input.key?(:finished_at)
+      update_workout_times(input, attributes)
+    else
+      @workout.update(attributes)
+    end
+    if updated
       redirect_to @workout, notice: 'Workout updated.'
     else
       @gyms = Current.user.gyms.ordered
-      render :edit, status: :unprocessable_entity
+      render :edit, status: :unprocessable_content
     end
   end
 
@@ -221,8 +218,43 @@ class WorkoutsController < ApplicationController
     @workout = Current.user.workouts.find(params[:id])
   end
 
-  def workout_params
-    params.require(:workout).permit(:gym_id, :notes)
+  def owned_workout_attributes(input)
+    attributes = input.slice(:gym_id, :notes).to_h.symbolize_keys
+    attributes[:gym_id] = Current.user.gyms.find(attributes[:gym_id]).id if attributes[:gym_id].present?
+    attributes
+  end
+
+  def update_workout_times(input, attributes)
+    start_time = local_workout_time(input[:started_at])
+    finish_time = local_workout_time(input[:finished_at])
+    if input.key?(:finished_at) && !finish_time
+      @workout.errors.add(:finished_at, 'must be a valid date and time')
+      return false
+    end
+
+    result = @workout.correct_times(started_at: start_time, finished_at: finish_time, attributes: attributes)
+    @workout.errors.add(:base, 'Workout status changed. Reload the workout before editing its times.') if result == :state_changed
+    result == :updated
+  end
+
+  def local_workout_time(value)
+    return unless value.is_a?(String) && /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?\z/.match?(value)
+
+    parsed = Time.zone.iso8601(value)
+    precision = value.length == 16 ? '%Y-%m-%dT%H:%M' : '%Y-%m-%dT%H:%M:%S'
+    parsed if parsed.strftime(precision) == value
+  rescue ArgumentError
+    nil
+  end
+
+  def filter_workouts(workouts)
+    filtered = workouts.started_on_local_days(from: params[:from].presence, through: params[:to].presence)
+    return filtered unless params[:gym_id].present?
+
+    filtered.where(gym_id: Current.user.gyms.where(id: params[:gym_id]))
+  rescue ArgumentError
+    @history_filter_error = 'Enter valid dates with the end date on or after the start date.'
+    workouts.none
   end
 
   def parsed_calendar_month

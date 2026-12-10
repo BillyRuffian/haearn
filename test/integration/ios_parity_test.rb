@@ -25,6 +25,8 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       FileUtils.mkdir_p(File.join(root, 'app/controllers'))
       FileUtils.cp(Rails.root.join('ios/parity.yml'), File.join(root, 'ios/parity.yml'))
       FileUtils.cp(Rails.root.join('ios/openapi.yml'), File.join(root, 'ios/openapi.yml'))
+      workout_controller = File.join(root, 'app/controllers/workouts_controller.rb')
+      File.write(workout_controller, "# baseline\n")
       git(root, 'init', '--quiet')
       git(root, 'add', '.')
       git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Baseline')
@@ -36,7 +38,13 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       check = IOSParityCheck.new(root, base)
       assert_empty check.review_errors
 
-      File.write(File.join(root, 'app/controllers/workouts_controller.rb'), "# changed\n")
+      new_controller = File.join(root, 'app/controllers/exercise_sets_controller.rb')
+      File.write(new_controller, "# untracked web change\n")
+      assert_includes check.review_errors.join, 'for workouts'
+      File.delete(new_controller)
+
+      File.write(workout_controller, "# unstaged web change\n")
+      assert_includes check.review_errors.join, 'for workouts'
       git(root, 'add', '.')
       git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Web change')
       assert_includes check.review_errors.join, 'for workouts'
@@ -64,6 +72,25 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       contract.fetch('components').fetch('schemas').fetch('WorkoutSummary').fetch('properties')['new_label'] = { 'type' => 'string' }
       File.write(contract_path, YAML.dump(contract))
       assert_empty check.compatibility_errors
+
+      parameters = contract.dig('paths', '/workout-history', 'get', 'parameters')
+      timestamp_filter = { 'in' => 'query', 'name' => 'last_changed_at', 'schema' => { 'type' => 'string' } }
+      parameters << timestamp_filter
+      File.write(contract_path, YAML.dump(contract))
+      assert_empty check.compatibility_errors
+
+      timestamp_filter['required'] = true
+      File.write(contract_path, YAML.dump(contract))
+      assert_includes check.compatibility_errors.join, 'workout-history → get → parameters'
+      timestamp_filter.delete('required')
+
+      parameters << timestamp_filter.dup
+      File.write(contract_path, YAML.dump(contract))
+      assert_includes check.compatibility_errors.join, 'workout-history → get → parameters'
+      parameters.pop
+      parameters.shift
+      File.write(contract_path, YAML.dump(contract))
+      assert_includes check.compatibility_errors.join, 'workout-history → get → parameters'
 
       contract.fetch('paths').fetch('/workouts').fetch('get').fetch('responses').delete('200')
       File.write(contract_path, YAML.dump(contract))

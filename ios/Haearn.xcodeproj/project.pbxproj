@@ -94,6 +94,8 @@
 				00000000000000000000AB01,
 				00000000000000000000AA07,
 				00000000000000000000AA09,
+				00000000000000000000AF01,
+				00000000000000000000AF03,
 				000000000000000000000011,
 				000000000000000000000012,
 				000000000000000000000013,
@@ -231,6 +233,26 @@
 			isa = PBXBuildFile;
 			fileRef = 00000000000000000000AA09;
 		};
+		00000000000000000000AF01 /* PlateLoading.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PlateLoading.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000AF02 /* build.PlateLoading.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AF01;
+		};
+		00000000000000000000AF03 /* plate_loading.json */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.json;
+			path = ../config/plate_loading.json;
+			sourceTree = SOURCE_ROOT;
+		};
+		00000000000000000000AF04 /* build.plate_loading.json */ = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000AF03;
+		};
 		000000000000000000000011 /* file.Assets.xcassets */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = folder.assetcatalog;
@@ -273,6 +295,7 @@
 				00000000000000000000AC22,
 				00000000000000000000AC24,
 				00000000000000000000AC26,
+				00000000000000000000AF02,
 				00000000000000000000AD08,
 				00000000000000000000AD0A,
 				00000000000000000000AD0C,
@@ -304,6 +327,7 @@
 				000000000000000000000017,
 				00000000000000000000AA08,
 				00000000000000000000AA0A,
+				00000000000000000000AF04,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -60,6 +60,22 @@ class Workout < ApplicationRecord
   after_commit :request_workout_coaching, on: %i[create update],
     if: -> { completed? && previous_changes.key?('finished_at') && previous_changes['finished_at'].first.nil? }
 
+  def self.started_on_local_days(from: nil, through: nil, zone: Time.zone)
+    first_day, last_day = [ from, through ].map do |value|
+      next if value.nil?
+      raise ArgumentError, 'Invalid workout history date' unless value.is_a?(String) && /\A\d{4}-\d{2}-\d{2}\z/.match?(value)
+
+      Date.iso8601(value)
+    end
+    raise ArgumentError, 'Workout history dates are reversed' if first_day && last_day && first_day > last_day
+    return all unless first_day || last_day
+
+    starts_at, ends_before = [ first_day, last_day&.next_day ].map do |day|
+      zone.local(day.year, day.month, day.day) if day
+    end
+    where(started_at: starts_at...ends_before)
+  end
+
   # Check workout state
   def in_progress?
     finished_at.nil?
@@ -111,6 +127,25 @@ class Workout < ApplicationRecord
 
       update!(finished_at: Time.current)
       program_session_execution&.complete_from_workout!
+    end
+  end
+
+  def correct_times(started_at:, finished_at:, attributes: {})
+    with_lock do
+      next :state_changed if completed? != finished_at.present?
+
+      now = Time.current
+      unless started_at && started_at <= now && (!finished_at || finished_at.between?(started_at, now))
+        errors.add(:base, 'Workout times must be in the past and the end must be at or after the start.')
+        next :invalid_times
+      end
+
+      next :invalid_details unless update(attributes.merge(started_at: started_at, finished_at: finished_at))
+
+      if saved_change_to_finished_at? && program_session_execution&.completed?
+        program_session_execution.update!(completed_at: finished_at)
+      end
+      :updated
     end
   end
 
