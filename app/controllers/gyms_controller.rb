@@ -65,11 +65,18 @@ class GymsController < ApplicationController
   end
 
   def destroy
-    @gym.destroy
-
-    respond_to do |format|
-      format.turbo_stream { render turbo_stream: turbo_stream.remove(@gym) }
-      format.html { redirect_to gyms_path, notice: 'Gym deleted.' }
+    case @gym.remove_from_library!
+    when :deleted
+      respond_to do |format|
+        format.turbo_stream { render turbo_stream: turbo_stream.remove(@gym) }
+        format.html { redirect_to gyms_path, notice: 'Gym deleted.' }
+      end
+    when :used_in_workout
+      redirect_to gyms_path, status: :see_other, alert: 'This gym or its equipment is used in workout history.'
+    when :used_in_template
+      redirect_to gyms_path, status: :see_other, alert: 'A workout template still uses equipment at this gym. Update the template before deleting the gym.'
+    else
+      redirect_to gyms_path, status: :see_other, alert: 'This gym is still in use. The gym and its equipment were kept.'
     end
   end
 

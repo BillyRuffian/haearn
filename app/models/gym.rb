@@ -31,6 +31,22 @@ class Gym < ApplicationRecord
 
   scope :ordered, -> { order(:name) }
 
+  def remove_from_library!
+    owner = user
+    owner.with_lock(requires_new: true) do
+      lock!
+      equipment_ids = machines.select(:id)
+      next :used_in_workout if workouts.exists? || WorkoutExercise.exists?(machine_id: equipment_ids)
+      next :used_in_template if TemplateExercise.exists?(machine_id: equipment_ids)
+
+      owner.update_columns(default_gym_id: nil, updated_at: Time.current) if owner.default_gym_id == id
+      destroy!
+      :deleted
+    end
+  rescue ActiveRecord::InvalidForeignKey, ActiveRecord::RecordNotDestroyed
+    :in_use
+  end
+
   def recently_used_machine_ids(exercise)
     machines.active
       .joins(workout_exercises: { workout_block: :workout })

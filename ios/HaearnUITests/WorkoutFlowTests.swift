@@ -57,18 +57,18 @@ final class WorkoutFlowTests: XCTestCase {
     @MainActor
     func testNativeCannotDeleteExerciseUsedByTemplate() {
         let app = launch()
-        submitPassword(app, email: "editor@example.com")
+        submitPassword(app, email: "exercise-removal@example.com")
         verify(app, code: "31415926")
         tapWhenReady(app.tabBars.buttons["Account"])
         tapWhenReady(app.buttons["Training library"])
         tapWhenReady(app.buttons["Exercise library"])
         let search = app.searchFields.firstMatch
         tapWhenReady(search)
-        search.typeText("Editing Press")
+        search.typeText("Protected Press")
         let exercise = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library-exercise-"))
-            .matching(NSPredicate(format: "label CONTAINS %@", "Editing Press")).firstMatch
+            .matching(NSPredicate(format: "label CONTAINS %@", "Protected Press")).firstMatch
         tapWhenReady(exercise)
-        tapWhenReady(app.navigationBars["Editing Press"].buttons["Edit"])
+        tapWhenReady(app.navigationBars["Protected Press"].buttons["Edit"])
         let editor = app.navigationBars["Exercise details"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         let remove = app.buttons["Delete exercise"]
@@ -81,7 +81,7 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertEqual(warning.label,
                        "A workout template still references this exercise. Update the template before deleting the exercise.")
         XCTAssertTrue(editor.exists)
-        XCTAssertEqual(app.textFields["library-exercise-name"].value as? String, "Editing Press")
+        XCTAssertEqual(app.textFields["library-exercise-name"].value as? String, "Protected Press")
     }
 
     @MainActor
@@ -244,6 +244,41 @@ final class WorkoutFlowTests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
         tapWhenReady(workout)
         XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testNativeGymAndEquipmentRemovalPreservesReferences() {
+        let app = launch()
+        submitPassword(app, email: "library-editor@example.com")
+        verify(app, code: "31415926")
+        tapWhenReady(app.tabBars.buttons["Account"])
+        tapWhenReady(app.buttons["Training library"])
+        tapWhenReady(app.buttons["Gyms and equipment"])
+        let spareGym = app.staticTexts["Spare Test Gym"]
+        tapWhenReady(spareGym)
+        tapWhenReady(app.buttons["Delete gym"])
+        tapWhenReady(app.alerts["Delete this gym?"].buttons["Delete"])
+        XCTAssertTrue(app.navigationBars["Gyms"].waitForExistence(timeout: 10))
+        XCTAssertTrue(spareGym.waitForNonExistence(timeout: 10))
+
+        tapWhenReady(app.staticTexts["History Gym"])
+        tapWhenReady(app.buttons["Delete gym"])
+        tapWhenReady(app.alerts["Delete this gym?"].buttons["Delete"])
+        let gymWarning = app.staticTexts["gym-removal-message"]
+        XCTAssertTrue(gymWarning.waitForExistence(timeout: 8))
+        XCTAssertEqual(gymWarning.label, "This gym or its equipment is used in workout history.")
+        XCTAssertTrue(app.buttons["Make default gym"].exists)
+
+        tapWhenReady(app.staticTexts["Template Cable"])
+        let deleteEquipment = app.buttons["Delete equipment"]
+        for _ in 0..<3 where !deleteEquipment.isHittable { app.swipeUp() }
+        tapWhenReady(deleteEquipment)
+        tapWhenReady(app.alerts["Delete this equipment?"].buttons["Delete"])
+        let equipmentWarning = app.staticTexts["equipment-removal-message"]
+        XCTAssertTrue(equipmentWarning.waitForExistence(timeout: 8))
+        XCTAssertEqual(equipmentWarning.label,
+                       "A workout template still uses this equipment. Update the template before deleting it.")
+        XCTAssertTrue(app.navigationBars["Equipment details"].exists)
     }
 
     @MainActor

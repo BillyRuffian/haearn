@@ -43,6 +43,7 @@
                 method: :delete, 
                 class: "btn btn-sm btn-outline-danger", 
                 title: usage_count > 0 ? "#{usage_count} logged sessions" : "Delete",
+                form: { data: { turbo_frame: "_top" } },
                 data: { turbo_confirm: confirm_msg } do %>
               <i class="bi bi-trash"></i>
               <% if usage_count > 0 %>

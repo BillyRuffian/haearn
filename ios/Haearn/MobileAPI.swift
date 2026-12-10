@@ -72,7 +72,15 @@ enum APIError: LocalizedError, Equatable {
         case .rejected(_, "registration_closed"):
             "Registration is closed."
         case .rejected(_, "gym_in_use"):
-            "This gym is used in workout history."
+            "This gym or its equipment is used in workout history."
+        case .rejected(_, "gym_equipment_in_template"):
+            "A workout template still uses equipment at this gym. Update the template before deleting the gym."
+        case .rejected(_, "gym_removal_conflict"):
+            "This gym is still in use. The gym and its equipment were kept."
+        case .rejected(_, "equipment_in_template"):
+            "A workout template still uses this equipment. Update the template before deleting it."
+        case .rejected(_, "equipment_in_use"):
+            "This equipment is still in use. You can retire it to keep its history."
         case .rejected(_, "exercise_in_template"):
             "A workout template still references this exercise. Update the template before deleting the exercise."
         case .rejected(_, "exercise_in_use"):

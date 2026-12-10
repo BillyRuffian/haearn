@@ -74,6 +74,8 @@ The Training Library filters by measurement, weighted or bodyweight, and global 
 
 Both clients ask before deleting a personal exercise with recorded sets. Rails deletes the exercise and its workout entries in one transaction, retaining other exercises in the same workout. Deletion keeps all history if a template still references the exercise or the transaction fails.
 
+The website and iPhone keep gyms that are used in workout history directly or through their equipment. Removing an unused gym clears it as the account default if it was selected. Both clients explain when a template still uses equipment and preserve the template's reference. Equipment retirement remains available.
+
 Open an exercise from the Training Library for all-equipment history, or open Full Exercise History while viewing a workout exercise to begin on its exact equipment. The iOS view includes paginated sessions, working sets in the equipment's display unit, session notes, personal records, and recent weight, volume and estimated 1RM trends. Both clients use the same recorded-set scope and Rails calculation rules. Equipment-free logs are a separate option, and retired equipment stays in historical results. Rails scopes every history request and pagination cursor to the signed-in account.
 
 ### Workout calendar

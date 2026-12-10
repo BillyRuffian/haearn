@@ -742,6 +742,18 @@ final class HaearnModel: ObservableObject {
         return result
     }
 
+    func removeLibraryRecord(_ operation: (MobileAPI) async throws -> Void) async -> Result<Void, APIError>? {
+        await performPlanning { api in
+            do {
+                try await operation(api)
+                return .success(())
+            } catch let error as APIError {
+                guard case .rejected(status: 409, code: _) = error else { throw error }
+                return .failure(error)
+            }
+        }
+    }
+
     func loadScreen<Result>(quietly: Bool = false, _ operation: (MobileAPI) async throws -> Result) async -> Result? {
         var result: Result?
         await run(waitForIdle: true, quietly: quietly) { result = try await operation(api) }

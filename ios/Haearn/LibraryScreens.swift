@@ -114,6 +114,7 @@ private struct GymLibraryDetail: View {
     @State private var editing = false
     @State private var machineEditor: MachineSelection?
     @State private var confirmDelete = false
+    @State private var removalMessage: String?
 
     private struct MachineSelection: Identifiable { let id = UUID(); let machine: MachineRecord? }
 
@@ -142,7 +143,18 @@ private struct GymLibraryDetail: View {
                 }
                 Button("Add equipment", systemImage: "plus") { machineEditor = MachineSelection(machine: nil) }
             }
-            Button("Delete gym", role: .destructive) { confirmDelete = true }
+            Section {
+                Button("Delete gym", role: .destructive) {
+                    removalMessage = nil
+                    confirmDelete = true
+                }
+                if let removalMessage {
+                    Text(removalMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("gym-removal-message")
+                }
+            }
         }
         .navigationTitle(gym.name)
         .toolbar { Button("Edit") { editing = true } }
@@ -160,9 +172,14 @@ private struct GymLibraryDetail: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
                 Task {
-                    if await model.performPlanning({ try await $0.deleteGym(gym.id); return true }) == true {
+                    switch await model.removeLibraryRecord({ try await $0.deleteGym(gym.id) }) {
+                    case .success?:
                         dismiss()
                         await refresh()
+                    case .failure(let error)?:
+                        removalMessage = error.localizedDescription
+                    case nil:
+                        break
                     }
                 }
             }
@@ -222,6 +239,7 @@ struct MachineEditor: View {
     @State private var draft = MachineDraft()
     @State private var options: LibraryOptions?
     @State private var confirmDelete = false
+    @State private var removalMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -264,7 +282,22 @@ struct MachineEditor: View {
                             }
                         }
                     }
-                    Button("Delete equipment", role: .destructive) { confirmDelete = true }
+                    Button("Delete equipment", role: .destructive) {
+                        removalMessage = nil
+                        confirmDelete = true
+                    }
+                    .disabled(model.busy)
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let removalMessage {
+                    Text(removalMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .background(.regularMaterial)
+                        .accessibilityIdentifier("equipment-removal-message")
                 }
             }
             .navigationTitle(machine == nil ? "New equipment" : "Equipment details")
@@ -297,9 +330,14 @@ struct MachineEditor: View {
                 Button("Delete", role: .destructive) {
                     if let machine {
                         Task {
-                            if await model.performPlanning({ try await $0.deleteMachine(gymId, machine.id); return true }) == true {
+                            switch await model.removeLibraryRecord({ try await $0.deleteMachine(gymId, machine.id) }) {
+                            case .success?:
                                 dismiss()
                                 await onChange(nil)
+                            case .failure(let error)?:
+                                removalMessage = error.localizedDescription
+                            case nil:
+                                break
                             }
                         }
                     }
@@ -593,20 +631,15 @@ struct ExerciseLibraryEditor: View {
     }
 
     private func delete(_ record: ExerciseRecord) async {
-        let removed = await model.performPlanning { api in
-            do {
-                try await api.deleteLibraryExercise(record.id)
-                return true
-            } catch let error as APIError {
-                guard case .rejected(status: 409, code: _) = error else { throw error }
-                removalMessage = error.localizedDescription
-                return false
-            }
+        switch await model.removeLibraryRecord({ try await $0.deleteLibraryExercise(record.id) }) {
+        case .success?:
+            dismiss()
+            if let afterDelete { await afterDelete() } else { await onChange(nil) }
+        case .failure(let error)?:
+            removalMessage = error.localizedDescription
+        case nil:
+            break
         }
-        guard removed == true else { return }
-
-        dismiss()
-        if let afterDelete { await afterDelete() } else { await onChange(nil) }
     }
 
     private func loadOptions() async {

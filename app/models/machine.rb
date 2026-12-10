@@ -62,6 +62,18 @@ class Machine < ApplicationRecord
   scope :retired, -> { where.not(retired_at: nil) }
   scope :with_setup_memory, -> { where.not(seat_setting: [ nil, '' ]).or(where.not(pin_setting: [ nil, '' ])).or(where.not(handle_setting: [ nil, '' ])) }
 
+  def remove_from_library!
+    with_lock(requires_new: true) do
+      next :used_in_template if TemplateExercise.exists?(machine_id: id)
+      next :in_use if workout_exercises.joins(:workout).where.not(workouts: { user_id: gym.user_id }).exists?
+
+      destroy!
+      :deleted
+    end
+  rescue ActiveRecord::InvalidForeignKey, ActiveRecord::RecordNotDestroyed
+    :in_use
+  end
+
   # Calculate the actual weight lifted for cable/pulley machines
   # For cable machines: actual weight = displayed weight × ratio
   # Example: 100kg stack with 2:1 pulley (ratio=0.5) = 50kg actual

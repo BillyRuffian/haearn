@@ -27,7 +27,8 @@
           <%= link_to edit_gym_path(gym), class: "btn btn-sm btn-outline-secondary", data: { turbo_frame: dom_id(gym) } do %>
             <i class="bi bi-pencil"></i>
           <% end %>
-          <%= button_to gym_path(gym), method: :delete, class: "btn btn-sm btn-outline-danger", data: { turbo_confirm: "Delete #{gym.name}?" } do %>
+          <%= button_to gym_path(gym), method: :delete, class: "btn btn-sm btn-outline-danger",
+              form: { data: { turbo_frame: "_top" } }, data: { turbo_confirm: "Delete #{gym.name} and its equipment?" } do %>
             <i class="bi bi-trash"></i>
           <% end %>
         </div>

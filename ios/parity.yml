@@ -14,7 +14,7 @@ features:
   catalog:
     status: partial
     evidence: Native gym, equipment and exercise libraries support adding, editing and retiring equipment, choosing a default gym, and browsing, adding and removing equipment photos. Native exercise history shows paginated session sets and notes, records, volume and strength trends, and exact equipment filters including retired machines.
-    review: Global exercises are read-only from the member library. Owners can edit their own records. Both clients use one transaction for confirmed exercise deletion. A template reference or deletion failure keeps the workout history intact. Both clients use the same exercise history calculations, equipment attachments, and recently used machine ordering within the workout gym. Website and app equipment photo routes check machine and attachment ownership and serve private, normalized images. Legacy Rails storage URLs are disabled. The exercise library shares live name search, measurement, load and source filters across both clients. Mobile pages validate cursors against the same account and filters. The in-workout creation flows reuse the member library editors and owner-scoped API.
+    review: Global exercises are read-only from the member library. Owners can edit their own records. Both clients use one transaction for confirmed exercise deletion. A template reference or deletion failure keeps the workout history intact. Both clients preserve gyms linked to workout history and equipment used in templates. Deleting an unused default gym clears the account preference in the same transaction. Both clients use the same exercise history calculations, equipment attachments, and recently used machine ordering within the workout gym. Website and app equipment photo routes check machine and attachment ownership and serve private, normalized images. Legacy Rails storage URLs are disabled. The exercise library shares live name search, measurement, load and source filters across both clients. Mobile pages validate cursors against the same account and filters. The in-workout creation flows reuse the member library editors and owner-scoped API.
     web_controllers: [gyms, machines, exercises]
     paths: ['app/models/{gym,machine,exercise}.rb', 'app/services/{exercise_history,mobile_exercise_history,private_photo_image}.rb', 'app/javascript/controllers/photo_preview_controller.js']
   programs:
@@ -75,6 +75,7 @@ required_ios_tests:
   - WorkoutFlowTests/testNativeCannotDeleteExerciseUsedByTemplate()
   - WorkoutFlowTests/testNativeCanCreateGymWhileStartingWorkout()
   - WorkoutFlowTests/testNativeExerciseEditingPreservesLoggedSets()
+  - WorkoutFlowTests/testNativeGymAndEquipmentRemovalPreservesReferences()
   - WorkoutFlowTests/testNativeWorkoutCalendarOpensAnActiveDay()
   - WorkoutFlowTests/testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection()
   - WorkoutFlowTests/testNativeWorkoutCanLogASetAndFinish()

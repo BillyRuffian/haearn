@@ -374,6 +374,7 @@ export default class extends Controller {
 - Tests: `test/`
 - iOS: `ios/`. Build native SwiftUI screens backed by the versioned Rails API and keep loopback transport in the simulator-only fixture build. Keep the workout summary and exercise logging on separate screens. Show a recap of every set and add or remove entire exercises on the summary. The exercise screen owns its set editor, swipe actions, equipment details, and exact-equipment history. Track feature coverage in `docs/ios-feature-parity.md`.
   Use the shared Rails exercise removal operation for both clients. Keep template references and another account's data intact, and roll back workout changes if a confirmed library deletion fails.
+  Keep gyms linked to workout history, including through equipment. Clear the owner’s default only when deleting an unused gym succeeds. Keep equipment that a template still references.
   Group calendar workouts with the shared `WorkoutCalendar` rules. Use the same local date and zone for a month and its day links. The native history API includes active workouts only when the client explicitly requests them for a day.
   Run the iOS parity checks with `bin/ci-ios`. Keep its API and simulator scripts shared with GitHub Actions, use isolated test databases and uploads, and check the working tree against the intended base.
   Keep the workout screen-awake setting device-local and restore the iOS idle timer outside foreground workouts, including after a workout is marked finished offline.

@@ -32,11 +32,12 @@ module Api
       end
 
       def delete_gym
-        gym = find_gym
-        return render_error(:conflict, 'gym_in_use') if gym.workouts.exists?
-
-        gym.destroy!
-        head :no_content
+        case find_gym.remove_from_library!
+        when :deleted then head :no_content
+        when :used_in_workout then render_error(:conflict, 'gym_in_use')
+        when :used_in_template then render_error(:conflict, 'gym_equipment_in_template')
+        else render_error(:conflict, 'gym_removal_conflict')
+        end
       end
 
       def default_gym
@@ -59,8 +60,11 @@ module Api
       end
 
       def delete_machine
-        find_machine.destroy!
-        head :no_content
+        case find_machine.remove_from_library!
+        when :deleted then head :no_content
+        when :used_in_template then render_error(:conflict, 'equipment_in_template')
+        else render_error(:conflict, 'equipment_in_use')
+        end
       end
 
       def machine_availability
