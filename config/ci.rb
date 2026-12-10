@@ -10,6 +10,7 @@ CI.run do
   step 'Security: Importmap vulnerability audit', 'bin/importmap audit'
   step 'Security: Brakeman code analysis', 'bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error'
   step 'Tests: Rails', 'bin/rails test'
+  step 'Tests: Plate loading', 'node --test test/javascript/plate_loading_test.mjs'
   step 'Tests: Seeds', 'env RAILS_ENV=test bin/rails db:seed:replant'
 
   # Optional: Run system tests

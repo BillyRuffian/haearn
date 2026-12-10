@@ -1,11 +1,12 @@
 <%= turbo_frame_tag set, data: { controller: "inline-set-edit", add_set_toggle_target: "editingForm" } do %>
   <% input_unit = input_weight_unit_for(workout_exercise) %>
+  <% weight_value = set.weight_kg ? input_weight_value_for(set.weight_kg, workout_exercise) : nil %>
+  <% plate_loading = plate_loading_data(workout_exercise, input_unit, weight_value) %>
   <%= form_with model: set, 
       url: workout_workout_exercise_exercise_set_path(workout, workout_exercise, set),
       method: :patch,
       class: "set-entry-form edit-set-form",
-      data: { turbo_frame: dom_id(set) } do |form| %>
-    <% weight_value = set.weight_kg ? input_weight_value_for(set.weight_kg, workout_exercise) : nil %>
+      data: { turbo_frame: dom_id(set) }.merge(plate_loading) do |form| %>
 
     <div class="set-entry-form__header">
       <div>
@@ -24,7 +25,10 @@
         form: form,
         workout_exercise: workout_exercise,
         input_unit: input_unit,
-        weight_value: weight_value %>
+        weight_value: weight_value,
+        weight_input_data: plate_loading.present? ? { action: "input->plate-calculator#updateWeight" } : {} %>
+
+    <%= render "exercise_sets/plate_loading" if plate_loading.present? %>
 
     <div class="set-entry-form__actions">
       <div class="set-entry-form__action-tools">

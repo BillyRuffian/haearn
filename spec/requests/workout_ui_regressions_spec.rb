@@ -10,6 +10,23 @@ RSpec.describe 'Workout UI regressions', type: :request do
     sign_in_as(user)
   end
 
+  it 'serves the shared plate catalogue when adding and editing a plate-loaded set' do
+    barbell = gym.machines.create!(name: 'Olympic barbell', equipment_type: 'barbell', display_unit: 'lbs')
+    workout = user.workouts.create!(gym: gym, started_at: Time.current)
+    entry = workout.workout_blocks.create!.workout_exercises.create!(exercise: exercise, machine: barbell)
+    set = entry.exercise_sets.create!(reps: 8, weight_kg: 54.4310844, completed_at: Time.current)
+
+    [ workout_path(workout), edit_workout_workout_exercise_exercise_set_path(workout, entry, set) ].each do |path|
+      get path
+      expect(response).to have_http_status(:ok)
+      panel = Nokogiri::HTML5(response.body).at_css('[data-plate-calculator-standard-value]')
+      expect(panel['data-plate-calculator-unit-value']).to eq('lbs')
+      expect(JSON.parse(panel['data-plate-calculator-standard-value'])).to eq(PlateLoadingHelper::STANDARDS.fetch('lbs'))
+      expect(panel.at_css('[data-action~="input->plate-calculator#updateWeight"]')).to be_present
+      expect(panel.at_css('[data-plate-calculator-target="display"]')).to be_present
+    end
+  end
+
   it 'shows add exercise FAB only for in-progress workouts' do
     active_workout = user.workouts.create!(gym: gym, started_at: Time.current, finished_at: nil)
     active_block = active_workout.workout_blocks.create!(position: 1, rest_seconds: 90)

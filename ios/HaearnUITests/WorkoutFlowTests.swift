@@ -184,7 +184,7 @@ final class WorkoutFlowTests: XCTestCase {
         let row = app.buttons["ZZZ Editing Row"]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         row.tap()
-        let recent = app.buttons["Editing Cable Stack"]
+        let recent = app.buttons["Editing Smith Machine"]
         let older = app.buttons["A Spare Pulley"]
         XCTAssertTrue(recent.waitForExistence(timeout: 8))
         XCTAssertTrue(older.exists)
@@ -224,6 +224,20 @@ final class WorkoutFlowTests: XCTestCase {
         checkSummarySet(app, value: "42.5 kg · 9 reps")
         openExercise(app, named: "ZZZ Editing Row")
         XCTAssertTrue(app.staticTexts["9 reps"].waitForExistence(timeout: 8))
+        let loggedSet = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "logged-set-")).firstMatch
+        XCTAssertTrue(loggedSet.waitForExistence(timeout: 8))
+        loggedSet.tap()
+        let editSet = app.navigationBars["Edit set"]
+        XCTAssertTrue(editSet.waitForExistence(timeout: 8))
+        let plateBreakdown = app.staticTexts["plate-loading-breakdown"]
+        for _ in 0..<3 where !plateBreakdown.isHittable { app.swipeUp() }
+        XCTAssertTrue(plateBreakdown.waitForExistence(timeout: 8))
+        XCTAssertEqual(plateBreakdown.label, "1 × 10 kg + 1 × 1.25 kg")
+        XCTAssertEqual(app.staticTexts["plate-loading-total"].label, "Total load: 42.5 kg")
+        attachScreenshot(app, named: "Plate loading guide")
+        editSet.buttons["Cancel"].tap()
+        XCTAssertTrue(editSet.waitForNonExistence(timeout: 8))
+
         let editVariations = app.buttons["Edit variations"]
         for _ in 0..<3 where !editVariations.isHittable { app.swipeUp() }
         XCTAssertTrue(editVariations.isHittable)

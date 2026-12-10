@@ -326,9 +326,10 @@ struct SetEditor: View {
     @ViewBuilder
     private var loadAssistance: some View {
         if exercise.hasWeight {
-            if exercise.plateLoaded == true, let target = SetNumber.decimal(weight), target > 0 {
+            if exercise.plateLoaded == true, let target = SetNumber.decimal(weight),
+               let standard = PlateLoadingStandard.byUnit[exercise.unit], let plan = standard.plan(for: target) {
                 Section("Plates per side") {
-                    Text(plateSummary(target: target, unit: exercise.unit)).font(.subheadline)
+                    PlateLoadingGuide(standard: standard, plan: plan, unit: exercise.unit)
                 }
             }
             if let estimatedMax, estimatedMax > 0 {
@@ -362,30 +363,5 @@ struct SetEditor: View {
 
     private func weightText(_ value: Double?) -> String {
         value.map { $0.formatted(.number.grouping(.never)) } ?? ""
-    }
-
-    private func plateSummary(target: Double, unit: String) -> String {
-        let pounds = unit == "lbs"
-        let bar: Double = pounds ? 45 : 20
-        if target < bar { return "Target is below the \(bar.formatted()) \(unit) bar." }
-        if target == bar { return "Bar only · \(bar.formatted()) \(unit)" }
-
-        let plates: [Double] = pounds ? [45, 35, 25, 10, 5, 2.5] : [25, 20, 15, 10, 5, 2.5, 1.25]
-        let targetPerSide = (target - bar) / 2
-        var remaining = targetPerSide
-        var pieces: [String] = []
-        var count = 0.0
-        for plate in plates {
-            let quantity = floor(remaining / plate)
-            if quantity > 0 {
-                count += quantity
-                pieces.append("\(quantity.formatted()) × \(plate.formatted())")
-                remaining = max(0, remaining - quantity * plate)
-            }
-        }
-        var lines = pieces.isEmpty ? ["Bar only"] : [pieces.joined(separator: " + ") + " \(unit)"]
-        if remaining > 0.01 { lines.append("Exact load unavailable · \(remaining.formatted(.number.precision(.fractionLength(0...2)))) \(unit) short per side") }
-        if count > 6 { lines.append("More than six plates per side") }
-        return lines.joined(separator: "\n")
     }
 }

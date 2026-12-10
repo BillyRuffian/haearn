@@ -2,6 +2,30 @@ import XCTest
 @testable import Haearn
 
 final class MobileAPITests: XCTestCase {
+    func testPlateLoadingUsesBundledStandardsAndClosestSymmetricLoad() throws {
+        let kg = try XCTUnwrap(PlateLoadingStandard.byUnit["kg"])
+        let lbs = try XCTUnwrap(PlateLoadingStandard.byUnit["lbs"])
+
+        for (standard, target, actual, exact, plates) in [
+            (kg, 20.0, 20.0, true, [Double]()),
+            (kg, 21.0, 20.0, false, []),
+            (kg, 22.5, 22.5, true, [1.25]),
+            (kg, 43.0, 42.5, false, [10, 1.25]),
+            (lbs, 165.0, 165.0, true, [35, 25])
+        ] {
+            guard case let .load(total, stacks, exactMatch)? = standard.plan(for: target) else {
+                return XCTFail("Expected a loading plan for \(target)")
+            }
+            XCTAssertEqual(total, actual)
+            XCTAssertEqual(exactMatch, exact)
+            XCTAssertEqual(stacks.flatMap { Array(repeating: $0.plate.weight, count: $0.count) }, plates)
+        }
+
+        XCTAssertNil(kg.plan(for: .infinity))
+        guard case .belowBar? = kg.plan(for: 19) else { return XCTFail("Expected a below-bar warning") }
+        guard case .oversized? = kg.plan(for: 1e100) else { return XCTFail("Expected an oversized-load warning") }
+    }
+
     @MainActor
     func testWorkoutInProgressRequiresAnActiveSessionAndWorkout() {
         let model = HaearnModel()

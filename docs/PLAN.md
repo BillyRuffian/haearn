@@ -304,7 +304,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
   - Standard Olympic plate colors (Red=25kg, Blue=20kg, Yellow=15kg, Green=10kg, White=5kg, etc.)
   - Plates sized proportionally to weight
   - Show one side of the bar (plates are symmetric)
-- [x] Calculate optimal plate combination for target weight
+- [x] Calculate the closest symmetric load using the fewest plates and share the plate catalogue with the native set editor
 - [x] Display below weight input on set form for barbell machines
 - [x] Per-exercise session notes display
 - [x] Per-exercise persistent notes (copied from previous workout)
@@ -1018,7 +1018,7 @@ $text-muted: #6c757d;
 - [x] Add offline confidence mode showing queued action count and sync status at a glance _(Added global offline confidence widget with online/offline/syncing/error state, queued action count, last synced timestamp, and manual retry action wired to `offline_controller` queue sync.)_
 - [x] Add locker-room quick log flow (voice/one-thumb fast entry between stations) _(Added Quick Log mode toggle on active workouts and simplified one-thumb set form layout with larger inputs and single-tap “Log Set” submission.)_
 - [x] Add personal equipment setup memory surfaced by gym + machine (seat/pin/handle defaults) _(Added `seat_setting`/`pin_setting`/`handle_setting` on machines, with summary display on machine cards and active workout exercise cards.)_
-- [x] Add plate-load sanity checks for impossible combinations by selected bar/machine _(Plate calculator now surfaces warnings for below-bar targets, uneven side loading, impractical plate count per side, and non-exact plate combinations.)_
+- [x] Add plate-load sanity checks for impossible combinations by selected bar/machine _(Plate calculator now surfaces warnings for below-bar targets, impractical plate counts per side, and targets the standard symmetric plate combinations cannot match.)_
 
 ---
 
