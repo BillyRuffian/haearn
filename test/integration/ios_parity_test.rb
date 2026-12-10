@@ -25,6 +25,8 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       FileUtils.mkdir_p(File.join(root, 'app/controllers'))
       FileUtils.cp(Rails.root.join('ios/parity.yml'), File.join(root, 'ios/parity.yml'))
       FileUtils.cp(Rails.root.join('ios/openapi.yml'), File.join(root, 'ios/openapi.yml'))
+      workout_controller = File.join(root, 'app/controllers/workouts_controller.rb')
+      File.write(workout_controller, "# baseline\n")
       git(root, 'init', '--quiet')
       git(root, 'add', '.')
       git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Baseline')
@@ -36,7 +38,13 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       check = IOSParityCheck.new(root, base)
       assert_empty check.review_errors
 
-      File.write(File.join(root, 'app/controllers/workouts_controller.rb'), "# changed\n")
+      new_controller = File.join(root, 'app/controllers/exercise_sets_controller.rb')
+      File.write(new_controller, "# untracked web change\n")
+      assert_includes check.review_errors.join, 'for workouts'
+      File.delete(new_controller)
+
+      File.write(workout_controller, "# unstaged web change\n")
+      assert_includes check.review_errors.join, 'for workouts'
       git(root, 'add', '.')
       git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Web change')
       assert_includes check.review_errors.join, 'for workouts'

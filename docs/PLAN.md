@@ -50,6 +50,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.
+- [x] Run the same iOS parity checks locally and on GitHub, with disposable databases and upload storage.
 
 ---
 

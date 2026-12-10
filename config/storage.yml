@@ -1,6 +1,6 @@
 test:
   service: Disk
-  root: <%= Rails.root.join("tmp/storage") %>
+  root: <%= ENV.fetch("HAEARN_TEST_STORAGE", Rails.root.join("tmp/storage").to_s).inspect %>
 
 local:
   service: Disk

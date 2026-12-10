@@ -5,8 +5,11 @@ cd "$(dirname "$0")/../.."
 fixture_root="$(mktemp -d)"
 export HAEARN_IOS_FIXTURE_ROOT="$fixture_root"
 export DATABASE_URL="sqlite3:$fixture_root/haearn.sqlite3"
+export HAEARN_TEST_STORAGE="$fixture_root/storage"
 export RAILS_ENV=test
+export CI=true
 report="${1:-$fixture_root/ios-tests.xcresult}"
+derived_data="${HAEARN_IOS_DERIVED_DATA:-$fixture_root/DerivedData}"
 port="${HAEARN_FIXTURE_PORT:-38471}"
 if curl --noproxy '*' --connect-timeout 1 -s "http://127.0.0.1:$port/" >/dev/null 2>&1; then
   echo "Port $port already has a server. Set HAEARN_FIXTURE_PORT to a free port." >&2
@@ -48,6 +51,6 @@ export TEST_RUNNER_HAEARN_LIVE_COACHING="$(cat "$fixture_root/coaching.json")"
 export TEST_RUNNER_HAEARN_OFFLINE_WORKOUT="$(cat "$fixture_root/offline-workout.json")"
 rm "$fixture_root/offline-workout.json"
 xcodebuild -project ios/Haearn.xcodeproj -scheme Haearn \
-  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$fixture_root/DerivedData" \
+  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$derived_data" \
   -resultBundlePath "$report" -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- test
 xcrun xcresulttool get test-results tests --path "$report" | ruby ios/TestSupport/check_results.rb
