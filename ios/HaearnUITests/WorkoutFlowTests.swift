@@ -80,6 +80,31 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Harbour Training"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["workout-status"].exists)
+
+        tapWhenReady(app.buttons["Add exercise"])
+        let exercisePicker = app.navigationBars["Choose exercise"]
+        XCTAssertTrue(exercisePicker.waitForExistence(timeout: 8))
+        tapWhenReady(app.buttons["workout-new-exercise"])
+        let exerciseEditor = app.navigationBars["New exercise"]
+        XCTAssertTrue(exerciseEditor.waitForExistence(timeout: 8))
+        replaceText(in: app.textFields["library-exercise-name"], with: "Harbour Press")
+        tapWhenReady(exerciseEditor.buttons["Save"])
+        XCTAssertTrue(exerciseEditor.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Harbour Press"].waitForExistence(timeout: 8))
+
+        tapWhenReady(app.buttons["workout-new-equipment"])
+        let equipmentEditor = app.navigationBars["New equipment"]
+        XCTAssertTrue(equipmentEditor.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Harbour Training"].exists)
+        replaceText(in: app.textFields["machine-name"], with: "Harbour Rack")
+        tapWhenReady(equipmentEditor.buttons["Save"])
+        XCTAssertTrue(equipmentEditor.waitForNonExistence(timeout: 8))
+        tapWhenReady(exercisePicker.buttons["Add to workout"])
+        XCTAssertTrue(exercisePicker.waitForNonExistence(timeout: 8))
+        let entry = app.buttons.matching(identifier: "workout-exercise")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Harbour Press")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        XCTAssertTrue(entry.label.contains("Harbour Rack"))
     }
 
     @MainActor

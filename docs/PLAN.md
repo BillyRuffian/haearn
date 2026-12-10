@@ -44,6 +44,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Edit grip, stance, incline angle, and bar type in the native focused exercise screen.
 - [x] Surface recently used equipment, add live exercise search, distinguish current sets from past sets, and give the rest timer audible and visual cues.
 - [x] Create and select a gym from the native start-workout picker.
+- [x] Create and select a personal exercise or gym equipment without leaving the native workout picker.
 - [x] Correct workout times in the native app and website while preserving workout state.
 - [x] Filter native workout history by gym, one day or an inclusive date range with either bound optional.
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.

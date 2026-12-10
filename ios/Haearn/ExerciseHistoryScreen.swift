@@ -161,7 +161,7 @@ struct ExerciseHistoryScreen: View {
         .refreshable { await load() }
         .sheet(isPresented: $editing) {
             if let exercise = page?.exercise {
-                ExerciseLibraryEditor(model: model, record: exercise, refresh: {
+                ExerciseLibraryEditor(model: model, record: exercise, onChange: { _ in
                     await refreshLibrary?()
                     await load()
                 }, afterDelete: {

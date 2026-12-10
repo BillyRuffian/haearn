@@ -140,12 +140,11 @@ module Api
 
       def add_exercise
         exercise = Exercise.for_user(mobile_user).find(params[:exercise_id])
-        machine = @workout.gym.machines.active.find(params[:machine_id]) if params[:machine_id].present?
-        block = @workout.workout_blocks.find(params[:block_id]) if params[:block_id].present?
-
         added = @workout.with_lock do
           next unless @workout.in_progress?
 
+          machine = @workout.gym.machines.active.find(params[:machine_id]) if params[:machine_id].present?
+          block = @workout.workout_blocks.find(params[:block_id]) if params[:block_id].present?
           WorkoutExerciseAppender.call(workout: @workout, exercise: exercise, machine: machine, block: block)
         end
         return render_error(:conflict, 'workout_finished') unless added
@@ -456,7 +455,7 @@ module Api
 
       def detail
         blocks = @workout.workout_blocks.includes(workout_exercises: %i[exercise machine exercise_sets template_exercise])
-        summary(@workout).merge(notes: @workout.notes, can_continue: @workout.can_continue?, supports_exercise_editing: true,
+        summary(@workout).merge(gym_id: @workout.gym_id, notes: @workout.notes, can_continue: @workout.can_continue?, supports_exercise_editing: true,
           variation_options: variation_options, program_session: program_session_payload, blocks: blocks.map do |block|
             { id: block.id, rest_seconds: block.rest_seconds,
               exercises: block.workout_exercises.sort_by(&:position).map { |exercise| exercise_payload(exercise) } }

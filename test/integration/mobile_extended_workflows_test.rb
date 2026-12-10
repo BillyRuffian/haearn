@@ -341,6 +341,57 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_equal set_count, original.exercise_sets.count
   end
 
+  test 'a workout can use a new personal exercise and equipment from its own gym' do
+    workout = workouts(:active_logging)
+    user = workout.user
+    headers = bearer(user)
+    workout_url = "/api/v1/workouts/#{workout.id}"
+
+    get workout_url, headers: headers
+    assert_response :ok
+    assert_equal workout.gym_id, response.parsed_body.fetch('gym_id')
+
+    post '/api/v1/library/exercises', params: { exercise: {
+      name: 'Native workout press', exercise_type: 'reps', has_weight: true, primary_muscle_group: 'chest'
+    } }, as: :json, headers: headers
+    assert_response :created
+    exercise_id = response.parsed_body.fetch('id')
+    assert_equal user.id, Exercise.find(exercise_id).user_id
+
+    input = { machine: { name: 'Native workout rack', equipment_type: 'barbell', display_unit: 'kg' } }
+    assert_no_difference('Machine.count') do
+      post "/api/v1/library/gyms/#{gyms(:one).id}/machines", params: input, as: :json, headers: headers
+      assert_response :not_found
+    end
+
+    other_gym = user.gyms.create!(name: 'Other gym')
+    post "/api/v1/library/gyms/#{other_gym.id}/machines", params: input, as: :json, headers: headers
+    assert_response :created
+    wrong_gym_machine_id = response.parsed_body.fetch('id')
+    assert_no_difference('WorkoutExercise.count') do
+      post "#{workout_url}/exercises", params: { exercise_id: exercise_id, machine_id: wrong_gym_machine_id },
+        as: :json, headers: headers
+      assert_response :not_found
+    end
+
+    post "/api/v1/library/gyms/#{workout.gym_id}/machines", params: input, as: :json, headers: headers
+    assert_response :created
+    machine_id = response.parsed_body.fetch('id')
+    get "#{workout_url}/equipment/for_exercise/#{exercise_id}", headers: headers
+    assert_response :ok
+    assert_includes response.parsed_body.pluck('id'), machine_id
+    refute_includes response.parsed_body.pluck('id'), wrong_gym_machine_id
+
+    assert_difference('WorkoutExercise.count', 1) do
+      post "#{workout_url}/exercises", params: { exercise_id: exercise_id, machine_id: machine_id },
+        as: :json, headers: headers
+      assert_response :created
+    end
+    entry = workout.workout_exercises.find_by!(exercise_id: exercise_id)
+    assert_equal machine_id, entry.machine_id
+    assert_equal workout.gym_id, response.parsed_body.fetch('gym_id')
+  end
+
   test 'workout reordering preserves supersets and rejects stale lists and foreign gyms' do
     workout = workouts(:active_logging)
     first = workout.workout_blocks.first

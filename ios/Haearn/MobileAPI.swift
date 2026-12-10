@@ -182,6 +182,7 @@ struct WorkoutDetail: Codable, Identifiable {
     let blocks: [Block]
 
     var notes: String? = nil
+    var gymId: Int? = nil
     var canContinue: Bool? = nil
     var supportsExerciseEditing: Bool? = nil
     var variationOptions: WorkoutVariationOptions? = nil

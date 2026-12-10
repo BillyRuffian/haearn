@@ -153,7 +153,9 @@ private struct GymLibraryDetail: View {
             await load()
             await refresh()
         } }
-        .sheet(item: $machineEditor) { item in MachineEditor(model: model, gymId: gym.id, machine: item.machine, refresh: load) }
+        .sheet(item: $machineEditor) { item in
+            MachineEditor(model: model, gymId: gym.id, machine: item.machine, onChange: { _ in await load() })
+        }
         .alert("Delete this gym?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
@@ -210,12 +212,13 @@ struct GymEditor: View {
     }
 }
 
-private struct MachineEditor: View {
+struct MachineEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: HaearnModel
     let gymId: Int
     let machine: MachineRecord?
-    let refresh: () async -> Void
+    var gymName: String? = nil
+    let onChange: (MachineRecord?) async -> Void
     @State private var draft = MachineDraft()
     @State private var options: LibraryOptions?
     @State private var confirmDelete = false
@@ -223,11 +226,16 @@ private struct MachineEditor: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let gymName { LabeledContent("Gym", value: gymName) }
                 TextField("Name", text: $draft.name)
+                    .accessibilityIdentifier("machine-name")
                 if let options {
                     Picker("Equipment type", selection: $draft.equipmentType) {
                         ForEach(options.equipmentTypes, id: \.self) { Text(humanized($0)).tag($0) }
                     }
+                }
+                if options == nil {
+                    Button("Load equipment types") { Task { await loadOptions() } }.disabled(model.busy)
                 }
                 Picker("Display unit", selection: $draft.displayUnit) {
                     Text("Kilograms").tag("kg")
@@ -248,24 +256,26 @@ private struct MachineEditor: View {
                     }
                     Button(machine.retired ? "Reactivate equipment" : "Retire equipment") {
                         Task {
-                            if await model.performPlanning({ try await $0.setMachineAvailability(gymId, machine.id, retired: !machine.retired) }) != nil {
+                            if let updated = await model.performPlanning({
+                                try await $0.setMachineAvailability(gymId, machine.id, retired: !machine.retired)
+                            }) {
                                 dismiss()
-                                await refresh()
+                                await onChange(updated)
                             }
                         }
                     }
                     Button("Delete equipment", role: .destructive) { confirmDelete = true }
                 }
             }
-            .navigationTitle("Equipment details")
+            .navigationTitle(machine == nil ? "New equipment" : "Equipment details")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         Task {
-                            if await model.performPlanning({ try await $0.saveMachine(gymId, machine?.id, draft: draft) }) != nil {
+                            if let record = await model.performPlanning({ try await $0.saveMachine(gymId, machine?.id, draft: draft) }) {
                                 dismiss()
-                                await refresh()
+                                await onChange(record)
                             }
                         }
                     }
@@ -280,7 +290,7 @@ private struct MachineEditor: View {
                 } else if case .signedIn(let profile) = model.screen {
                     draft.displayUnit = profile.preferredUnit
                 }
-                options = await model.performPlanning { try await $0.libraryOptions() }
+                await loadOptions()
             }
             .alert("Delete this equipment?", isPresented: $confirmDelete) {
                 Button("Cancel", role: .cancel) {}
@@ -289,7 +299,7 @@ private struct MachineEditor: View {
                         Task {
                             if await model.performPlanning({ try await $0.deleteMachine(gymId, machine.id); return true }) == true {
                                 dismiss()
-                                await refresh()
+                                await onChange(nil)
                             }
                         }
                     }
@@ -298,6 +308,10 @@ private struct MachineEditor: View {
                 Text("Retire equipment to keep its link to workout history.")
             }
         }
+    }
+
+    private func loadOptions() async {
+        options = await model.loadScreen { try await $0.libraryOptions() }
     }
 }
 
@@ -404,7 +418,9 @@ private struct ExerciseLibrary: View {
         .task(id: requested) { await load(requested, debounce: true) }
         .refreshable { await reload() }
         .toolbar { Button("Add exercise", systemImage: "plus") { adding = true } }
-        .sheet(isPresented: $adding) { ExerciseLibraryEditor(model: model, record: nil, refresh: reload) }
+        .sheet(isPresented: $adding) {
+            ExerciseLibraryEditor(model: model, record: nil, onChange: { _ in await reload() })
+        }
         .sheet(isPresented: $filtering) {
             ExerciseSearchFilterSheet(draft: filters) { filters = $0 }
         }
@@ -491,7 +507,7 @@ struct ExerciseLibraryEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: HaearnModel
     let record: ExerciseRecord?
-    let refresh: () async -> Void
+    let onChange: (ExerciseRecord?) async -> Void
     var afterDelete: (() async -> Void)?
     @State private var options: LibraryOptions?
     @State private var draft = ExerciseDraft()
@@ -504,6 +520,7 @@ struct ExerciseLibraryEditor: View {
             Form {
                 Group {
                     TextField("Name", text: $draft.name)
+                        .accessibilityIdentifier("library-exercise-name")
                     if let options {
                         Picker("Measurement", selection: $draft.exerciseType) {
                             ForEach(options.exerciseTypes, id: \.self) { Text(humanized($0)).tag($0) }
@@ -516,6 +533,9 @@ struct ExerciseLibraryEditor: View {
                             ForEach(options.liftKeys, id: \.self) { Text(humanized($0)).tag($0) }
                         }
                     }
+                    if options == nil && editable {
+                        Button("Load exercise options") { Task { await loadOptions() } }.disabled(model.busy)
+                    }
                     Toggle("Track weight", isOn: $draft.hasWeight)
                     TextField("Description", text: $draft.description, axis: .vertical)
                     TextField("Form cues", text: $draft.formCues, axis: .vertical)
@@ -525,16 +545,16 @@ struct ExerciseLibraryEditor: View {
                     Button("Delete exercise", role: .destructive) { confirmDelete = true }
                 }
             }
-            .navigationTitle("Exercise details")
+            .navigationTitle(record == nil ? "New exercise" : "Exercise details")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(editable ? "Cancel" : "Done") { dismiss() } }
                 if editable {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") {
                             Task {
-                                if await model.performPlanning({ try await $0.saveLibraryExercise(record?.id, draft: draft) }) != nil {
+                                if let saved = await model.performPlanning({ try await $0.saveLibraryExercise(record?.id, draft: draft) }) {
                                     dismiss()
-                                    await refresh()
+                                    await onChange(saved)
                                 }
                             }
                         }
@@ -548,7 +568,7 @@ struct ExerciseLibraryEditor: View {
                         description: record.description ?? "", primaryMuscleGroup: record.primaryMuscleGroup ?? "chest",
                         formCues: record.formCues ?? "", strengthLiftKey: record.strengthLiftKey ?? "")
                 }
-                options = await model.performPlanning { try await $0.libraryOptions() }
+                await loadOptions()
             }
             .alert("Delete exercise and its workout sets?", isPresented: $confirmDelete) {
                 Button("Cancel", role: .cancel) {}
@@ -557,13 +577,17 @@ struct ExerciseLibraryEditor: View {
                         Task {
                             if await model.performPlanning({ try await $0.deleteLibraryExercise(record.id); return true }) == true {
                                 dismiss()
-                                if let afterDelete { await afterDelete() } else { await refresh() }
+                                if let afterDelete { await afterDelete() } else { await onChange(nil) }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    private func loadOptions() async {
+        options = await model.loadScreen { try await $0.libraryOptions() }
     }
 }
 

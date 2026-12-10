@@ -81,6 +81,10 @@ class IOSParityCheck
       unless ADDITIVE_MAPS.include?(path.last)
         additions.each { |key| errors << "Changed API v1 contract at #{(path + [ key ]).join(' → ')}" }
       end
+    elsif path.last == 'allOf' && previous.is_a?(Array) && current.is_a?(Array) && previous.length == current.length
+      previous.zip(current).each_with_index do |(old_schema, new_schema), index|
+        compare(old_schema, new_schema, path + [ index.to_s ], errors)
+      end
     elsif previous != current
       if path.first == 'paths' && path.size == 4 && HTTP_METHODS.include?(path[2]) && path.last == 'parameters'
         return if optional_query_parameters_appended?(previous, current)

@@ -192,6 +192,7 @@ User
     Duplicate-set rest-timer restarts should behave like normal set submissions and restart the timer from the user's configured default.
     Keep add-set and edit-set forms on the same mobile-first visual hierarchy and field order; mode-specific differences should be limited to context, actions, and add-only helpers such as copying the last set.
     Keep RPE and RIR in the main native set form. Typing a value clears the other field, and RIR zero remains a valid entry. Preserve both values on existing sets until a field is edited, and prefer RPE when prefilling a new set from a legacy pair.
+    Reuse the member library editors for creation inside workouts. Use the workout’s gym ID for equipment and validate membership in the current workout gym when logging the exercise.
     Keep the browser and iOS plate-loading guides on the same catalogue in `config/plate_loading.json`. For a target between available loads, show the closest symmetric load without going over. Keep the assumed bar weight visible and use the fewest plates.
     Keep native set inputs labeled and stack paired fields at larger text sizes. Tie workout motion to state changes such as logging a set or adjusting rest, and honor Reduce Motion for transforms and numeric transitions.
 

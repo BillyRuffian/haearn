@@ -2858,6 +2858,7 @@ components:
         - type: object
           required: [blocks]
           properties:
+            gym_id: { type: integer, minimum: 1 }
             notes: { type: [string, 'null'] }
             can_continue: { type: boolean }
             program_session:

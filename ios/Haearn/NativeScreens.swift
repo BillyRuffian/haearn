@@ -1878,6 +1878,25 @@ struct ExercisePicker: View {
     @State private var equipment: [WorkoutEquipment]?
     @State private var lookedUpEquipment = false
     @State private var saving = false
+    @State private var catalogEditor: CatalogEditor?
+
+    private enum CatalogEditor: Identifiable {
+        case exercise
+        case equipment(CatalogItem)
+
+        var id: String {
+            switch self {
+            case .exercise: "exercise"
+            case .equipment(let gym): "equipment-\(gym.id)"
+            }
+        }
+    }
+
+    private var equipmentGym: CatalogItem? {
+        guard let workout = model.workout, workout.id == workoutId, workout.finishedAt == nil,
+              let id = workout.gymId, !model.usingOfflineData else { return nil }
+        return CatalogItem(id: id, name: workout.gym)
+    }
 
     var body: some View {
         NavigationStack {
@@ -1888,6 +1907,13 @@ struct ExercisePicker: View {
                                                 equipment: equipment, loading: !lookedUpEquipment,
                                                 selected: $selectedEquipment) { await loadEquipment(for: exercise) }
                         Section {
+                            if let gym = equipmentGym {
+                                Button("New equipment", systemImage: "plus.circle") {
+                                    catalogEditor = .equipment(gym)
+                                }
+                                .accessibilityIdentifier("workout-new-equipment")
+                                .disabled(model.busy)
+                            }
                             Button("Choose another exercise", systemImage: "arrow.left") {
                                 self.exercise = nil
                                 selectedEquipment = nil
@@ -1901,7 +1927,9 @@ struct ExercisePicker: View {
                         if !lookedUpEquipment { await loadEquipment(for: exercise) }
                     }
                 } else {
-                    ExerciseSearchResults(model: model, search: $search) { exercise = $0 }
+                    ExerciseSearchResults(model: model, search: $search, createExercise: {
+                        catalogEditor = .exercise
+                    }) { exercise = $0 }
                 }
             }
             .navigationTitle(purpose.title)
@@ -1923,6 +1951,20 @@ struct ExercisePicker: View {
                         .disabled(saving || model.busy)
                     }
                 }
+            }
+        }
+        .sheet(item: $catalogEditor) { editor in
+            switch editor {
+            case .exercise:
+                ExerciseLibraryEditor(model: model, record: nil, onChange: { record in
+                    if let record { exercise = CatalogItem(id: record.id, name: record.name) }
+                })
+            case .equipment(let gym):
+                MachineEditor(model: model, gymId: gym.id, machine: nil, gymName: gym.name, onChange: { machine in
+                    guard let machine, let exercise, equipmentGym?.id == gym.id else { return }
+                    selectedEquipment = WorkoutEquipment(id: machine.id, name: machine.name, recentRank: nil)
+                    await loadEquipment(for: exercise)
+                })
             }
         }
     }
@@ -1954,6 +1996,7 @@ struct ExercisePicker: View {
 struct ExerciseSearchResults: View {
     @ObservedObject var model: HaearnModel
     @Binding var search: String
+    var createExercise: (() -> Void)? = nil
     let select: (CatalogItem) -> Void
 
     @FocusState private var searchFocused: Bool
@@ -1971,6 +2014,14 @@ struct ExerciseSearchResults: View {
                     .focused($searchFocused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                if let createExercise, !model.usingOfflineData {
+                    Button("New exercise", systemImage: "plus.circle") {
+                        searchFocused = false
+                        createExercise()
+                    }
+                    .accessibilityIdentifier("workout-new-exercise")
+                    .disabled(model.busy)
+                }
             }
             Section {
                 if finishedQuery != request.query {
@@ -2056,6 +2107,9 @@ private struct WorkoutEquipmentOptions: View {
                 }
             }
             if let selected {
+                if equipment?.contains(where: { $0.id == selected.id }) != true {
+                    LabeledContent("Selected equipment", value: selected.name)
+                }
                 NavigationLink {
                     EquipmentPhotosScreen(model: model, machineId: selected.id, machineName: selected.name, canEdit: false)
                 } label: {
