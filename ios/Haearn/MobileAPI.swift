@@ -889,13 +889,13 @@ extension MobileAPI {
         let currentPassword: String
     }
 
-    func workoutHistory(before: Int?, day: String?) async throws -> WorkoutHistoryPage {
-        var query: [URLQueryItem] = []
-        if let before { query.append(URLQueryItem(name: "before_id", value: String(before))) }
-        if let day {
-            query.append(URLQueryItem(name: "day", value: day))
-            query.append(URLQueryItem(name: "zone", value: TimeZone.current.identifier))
-        }
+    func workoutHistory(before: Int?, filters: WorkoutHistoryFilters) async throws -> WorkoutHistoryPage {
+        let values: [(String, String?)] = [
+            ("before_id", before.map(String.init)), ("gym_id", filters.gym.map { String($0.id) }),
+            ("day", filters.day), ("from", filters.from), ("to", filters.to),
+            ("zone", filters.hasDateFilter ? filters.timeZone.identifier : nil)
+        ]
+        let query = values.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
         return try await authorized(["workout-history"], query: query)
     }
 

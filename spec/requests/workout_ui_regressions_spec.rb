@@ -63,6 +63,23 @@ RSpec.describe 'Workout UI regressions', type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it 'combines the owned gym and inclusive day range in workout history' do
+    first_day = Time.zone.local(2026, 4, 1)
+    filtered = user.workouts.create!(gym: gym, started_at: first_day + 13.hours, finished_at: first_day + 14.hours)
+    other_gym = user.gyms.create!(name: 'Other gym')
+    elsewhere = user.workouts.create!(gym: other_gym, started_at: first_day + 13.hours, finished_at: first_day + 14.hours)
+    later = user.workouts.create!(gym: gym, started_at: first_day + 1.day, finished_at: first_day + 1.day + 1.hour)
+
+    get workouts_path, params: { gym_id: gym.id, from: '2026-04-01', to: '2026-04-01' }
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include(workout_path(filtered))
+    expect(response.body).not_to include(workout_path(elsewhere), workout_path(later))
+
+    get workouts_path, params: { from: '2026-02-31' }
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include('Enter valid dates')
+  end
+
   it 'keeps the calendar link visible on the workout history page' do
     get workouts_path
 

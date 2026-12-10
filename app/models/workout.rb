@@ -60,6 +60,22 @@ class Workout < ApplicationRecord
   after_commit :request_workout_coaching, on: %i[create update],
     if: -> { completed? && previous_changes.key?('finished_at') && previous_changes['finished_at'].first.nil? }
 
+  def self.started_on_local_days(from: nil, through: nil, zone: Time.zone)
+    first_day, last_day = [ from, through ].map do |value|
+      next if value.nil?
+      raise ArgumentError, 'Invalid workout history date' unless value.is_a?(String) && /\A\d{4}-\d{2}-\d{2}\z/.match?(value)
+
+      Date.iso8601(value)
+    end
+    raise ArgumentError, 'Workout history dates are reversed' if first_day && last_day && first_day > last_day
+    return all unless first_day || last_day
+
+    starts_at, ends_before = [ first_day, last_day&.next_day ].map do |day|
+      zone.local(day.year, day.month, day.day) if day
+    end
+    where(started_at: starts_at...ends_before)
+  end
+
   # Check workout state
   def in_progress?
     finished_at.nil?

@@ -119,6 +119,58 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_empty first.fetch('workouts').pluck('id') & response.parsed_body.fetch('workouts').pluck('id')
   end
 
+  test 'history applies owned gyms, inclusive local date bounds and matching cursors together' do
+    user = users(:system)
+    gym = gyms(:system)
+    other_gym = user.gyms.create!(name: 'Other history location')
+    make_workout = ->(place, time) do
+      start = Time.iso8601(time)
+      user.workouts.create!(gym: place, started_at: start, finished_at: start + 20.minutes)
+    end
+    before = make_workout.call(gym, '2026-03-08T04:59:59Z')
+    first = make_workout.call(gym, '2026-03-08T05:00:00Z')
+    middle = 50.times.map { make_workout.call(gym, '2026-03-09T21:00:00Z') }
+    last = make_workout.call(gym, '2026-03-10T03:59:59Z')
+    after = make_workout.call(gym, '2026-03-10T04:00:00Z')
+    other = make_workout.call(other_gym, '2026-03-09T23:30:00Z')
+    path = '/api/v1/workout-history'
+    headers = bearer(user)
+    filters = { gym_id: gym.id, from: '2026-03-08', to: '2026-03-09', zone: 'America/New_York' }
+
+    get path, params: filters, headers: headers
+    assert_response :success
+    page = response.parsed_body
+    assert_equal [ last.id ] + middle.reverse.first(49).map(&:id), page.fetch('workouts').pluck('id')
+    get path, params: filters.merge(before_id: page.fetch('next_before_id')), headers: headers
+    assert_response :success
+    assert_equal [ middle.first.id, first.id ], response.parsed_body.fetch('workouts').pluck('id')
+    assert_nil response.parsed_body.fetch('next_before_id')
+
+    [ after, before, other ].each do |cursor|
+      get path, params: filters.merge(before_id: cursor.id), headers: headers
+      assert_response :not_found
+    end
+    get path, params: filters.merge(gym_id: gyms(:two).id), headers: headers
+    assert_response :not_found
+    get path, params: filters.merge(before_id: [ first.id ]), headers: headers
+    assert_response :bad_request
+    get path, params: filters.merge(gym_id: '9223372036854775808'), headers: headers
+    assert_response :bad_request
+    get path, params: filters.merge(from: '2026-03-10'), headers: headers
+    assert_response :bad_request
+    get path, params: filters.merge(day: '2026-03-08'), headers: headers
+    assert_response :bad_request
+
+    get path, params: filters.except(:from).merge(to: '2026-03-07'), headers: headers
+    assert_response :success
+    ids = response.parsed_body.fetch('workouts').pluck('id')
+    assert_includes ids, before.id
+    assert_not_includes ids, first.id
+    get path, params: filters.except(:to).merge(from: '2026-03-10'), headers: headers
+    assert_response :success
+    assert_equal [ after.id ], response.parsed_body.fetch('workouts').pluck('id')
+  end
+
   test 'corrects the owned workout times and keeps its active or completed state' do
     active = workouts(:active_logging)
     completed = workouts(:previous_logging)

@@ -16,20 +16,16 @@ module Api
 
       def history
         workouts = mobile_user.workouts.completed.preload(:gym).order(started_at: :desc, id: :desc)
-        if params[:day].present?
-          day = parse_history_day(params[:day])
-          zone = Time.find_zone(params[:zone].to_s.presence || 'UTC')
-          return render_error(:bad_request, 'invalid_request') unless day && zone
-
-          range = zone.local(day.year, day.month, day.day).all_day
-          workouts = workouts.where(started_at: range)
-        end
-        if params[:before_id].present?
-          before = workouts.find(params[:before_id])
+        workouts = filter_history(workouts)
+        if params.key?(:before_id)
+          before = workouts.find(history_id(params[:before_id]))
           workouts = workouts.where('started_at < :time OR (started_at = :time AND id < :id)', time: before.started_at, id: before.id)
         end
+
         page = workouts.limit(51).to_a
         render json: { workouts: page.first(50).map { |record| summary(record) }, next_before_id: page.size > 50 ? page[49].id : nil }
+      rescue ArgumentError
+        render_error(:bad_request, 'invalid_request')
       end
 
       def save_template
@@ -332,10 +328,32 @@ module Api
 
       private
 
-      def parse_history_day(value)
-        Date.iso8601(value) if value.is_a?(String) && /\A\d{4}-\d{2}-\d{2}\z/.match?(value)
-      rescue Date::Error
-        nil
+      def filter_history(workouts)
+        day = params[:day].presence
+        from = params[:from]
+        to = params[:to]
+        raise ArgumentError if day && (params.key?(:from) || params.key?(:to))
+
+        if day || params.key?(:from) || params.key?(:to)
+          zone_name = params[:zone].presence || 'UTC'
+          zone = Time.find_zone(zone_name) if zone_name.is_a?(String)
+          raise ArgumentError unless zone
+
+          workouts = workouts.started_on_local_days(from: day || from, through: day || to, zone: zone)
+        end
+        if params.key?(:gym_id)
+          workouts = workouts.where(gym: mobile_user.gyms.find(history_id(params[:gym_id])))
+        end
+        workouts
+      end
+
+      def history_id(value)
+        raise ArgumentError unless value.is_a?(String) && /\A[1-9]\d{0,18}\z/.match?(value)
+
+        id = value.to_i
+        raise ArgumentError if id > 9_223_372_036_854_775_807
+
+        id
       end
 
       def workout_timestamp(value)

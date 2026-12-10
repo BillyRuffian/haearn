@@ -80,8 +80,26 @@ class IOSParityCheck
         additions.each { |key| errors << "Changed API v1 contract at #{(path + [ key ]).join(' → ')}" }
       end
     elsif previous != current
+      if path.first == 'paths' && path.size == 4 && HTTP_METHODS.include?(path[2]) && path.last == 'parameters'
+        return if optional_query_parameters_appended?(previous, current)
+      end
+
       errors << "Changed API v1 contract at #{path.join(' → ')}"
     end
+  end
+
+  def optional_query_parameters_appended?(previous, current)
+    return false unless previous.is_a?(Array) && current.is_a?(Array) && current.take(previous.length) == previous
+    return false unless previous.all? { |parameter| parameter.is_a?(Hash) && !parameter.key?('$ref') }
+
+    added = current.drop(previous.length)
+    return false unless added.all? do |parameter|
+      parameter.is_a?(Hash) && parameter['in'] == 'query' && !parameter.key?('$ref') &&
+        parameter['name'].is_a?(String) && !parameter['name'].empty? && parameter.fetch('required', false) == false
+    end
+
+    names = current.filter_map { |parameter| parameter['name'] if parameter['in'] == 'query' }
+    names.size == names.uniq.size
   end
 
   def read_yaml(path)

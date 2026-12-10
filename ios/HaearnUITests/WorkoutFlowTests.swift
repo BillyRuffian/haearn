@@ -655,7 +655,23 @@ final class WorkoutFlowTests: XCTestCase {
     private func checkPreviousWorkout(_ app: XCUIApplication) {
         app.buttons["Workout history and calendar"].tap()
         XCTAssertTrue(app.navigationBars["Workout history"].waitForExistence(timeout: 15))
-        let previous = app.staticTexts["System Gym"].firstMatch
+        app.buttons["Filter workouts"].tap()
+        let editor = app.navigationBars["Filter workouts"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        tapWhenReady(app.buttons["workout-history-gym"])
+        app.buttons["System Gym"].tap()
+        tapWhenReady(app.buttons["workout-history-dates"])
+        app.buttons["Date range"].tap()
+        editor.buttons["Apply"].tap()
+        XCTAssertTrue(app.staticTexts["No matching workouts"].waitForExistence(timeout: 15))
+
+        app.buttons["Filter workouts"].tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        tapWhenReady(app.buttons["workout-history-dates"])
+        app.buttons["Any date"].tap()
+        editor.buttons["Apply"].tap()
+        let previous = app.buttons.matching(identifier: "workout-history-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "System Gym")).firstMatch
         XCTAssertTrue(previous.waitForExistence(timeout: 20))
         previous.tap()
         let coaching = app.buttons["Workout coaching"]

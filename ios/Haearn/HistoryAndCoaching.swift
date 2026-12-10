@@ -5,59 +5,233 @@ struct WorkoutHistoryPage: Decodable {
     let nextBeforeId: Int?
 }
 
+struct WorkoutHistoryFilters: Equatable {
+    var gym: CatalogItem?
+    var day: String?
+    var from: String?
+    var to: String?
+    var timeZone = TimeZone.current
+
+    var hasDateFilter: Bool { day != nil || from != nil || to != nil }
+    var isActive: Bool { gym != nil || hasDateFilter }
+
+    var dates: String? {
+        if let day { return ProgramDate.display(day) }
+        if let from, let to { return "\(ProgramDate.display(from)) – \(ProgramDate.display(to))" }
+        if let from { return "From \(ProgramDate.display(from))" }
+        if let to { return "Through \(ProgramDate.display(to))" }
+        return nil
+    }
+}
+
 struct WorkoutHistoryScreen: View {
     @ObservedObject var model: HaearnModel
     let openWorkout: (Int) -> Void
     @State private var workouts: [WorkoutSummary] = []
     @State private var nextBeforeId: Int?
-    @State private var filterByDate = false
-    @State private var date = Date.now
-    @State private var loaded = false
+    @State private var filters = WorkoutHistoryFilters()
+    @State private var loadedFilters: WorkoutHistoryFilters?
+    @State private var loading = true
+    @State private var editingFilters = false
 
     var body: some View {
         List {
-            Section {
-                Toggle("Filter by date", isOn: $filterByDate).disabled(model.busy)
-                if filterByDate {
-                    DatePicker("Workout date", selection: $date, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-                        .disabled(model.busy)
+            if filters.isActive {
+                Section {
+                    if let gym = filters.gym { LabeledContent("Gym", value: gym.name) }
+                    if let dates = filters.dates { LabeledContent("Dates", value: dates) }
                 }
             }
-            if workouts.isEmpty {
-                if loaded {
-                    ContentUnavailableView("No completed workouts", systemImage: "calendar")
-                } else if model.busy {
-                    ProgressView()
-                } else {
-                    Button("Load workouts") { Task { await load() } }
+
+            if loadedFilters == filters {
+                if workouts.isEmpty {
+                    ContentUnavailableView(filters.isActive ? "No matching workouts" : "No completed workouts",
+                                           systemImage: "calendar")
                 }
-            }
-            ForEach(workouts) { workout in
-                NavigationLink {
-                    WorkoutScreen(model: model, id: workout.id, openWorkout: openWorkout)
-                } label: {
-                    LabeledContent(workout.gym, value: workout.startedAt.formatted(date: .abbreviated, time: .shortened))
+                ForEach(workouts) { workout in
+                    NavigationLink {
+                        WorkoutScreen(model: model, id: workout.id, openWorkout: openWorkout)
+                    } label: {
+                        LabeledContent(workout.gym, value: workout.startedAt.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    .accessibilityIdentifier("workout-history-row")
                 }
-            }
-            if let nextBeforeId {
-                Button("Load older workouts") { Task { await load(before: nextBeforeId) } }
+                if let nextBeforeId {
+                    Button("Load older workouts") {
+                        let current = filters
+                        Task { await load(current, before: nextBeforeId) }
+                    }
                     .disabled(model.busy)
+                }
+            } else if loading {
+                ProgressView("Loading workouts")
+            } else {
+                Button("Retry workout history") {
+                    let current = filters
+                    Task { await load(current) }
+                }
             }
         }
         .navigationTitle("Workout history")
-        .task(id: filterByDate ? date : nil) { await load() }
-        .refreshable { await load() }
+        .toolbar {
+            Button("Filter workouts", systemImage: filters.isActive ? "line.3.horizontal.decrease.circle.fill"
+                                                                    : "line.3.horizontal.decrease.circle") {
+                editingFilters = true
+            }
+            .labelStyle(.iconOnly)
+        }
+        .sheet(isPresented: $editingFilters) {
+            WorkoutHistoryFilterEditor(model: model, selection: filters) { selection in
+                if selection != filters {
+                    loading = true
+                    filters = selection
+                }
+            }
+        }
+        .task(id: filters) { await load(filters) }
+        .refreshable { await load(filters) }
     }
 
-    private func load(before: Int? = nil) async {
-        let queryDay = filterByDate ? ProgramDate.day(date) : nil
-        if let result = await model.loadScreen({ try await $0.workoutHistory(before: before, day: queryDay) }) {
-            if before == nil { workouts = result.workouts }
-            else { workouts.append(contentsOf: result.workouts) }
-            nextBeforeId = result.nextBeforeId
-            loaded = true
+    private func load(_ request: WorkoutHistoryFilters, before: Int? = nil) async {
+        guard request == filters else { return }
+        if before == nil { loading = true }
+        let result = await model.loadScreen { try await $0.workoutHistory(before: before, filters: request) }
+        guard request == filters, !Task.isCancelled else { return }
+        if before == nil { loading = false }
+        guard let result else { return }
+
+        if let before {
+            guard loadedFilters == request, before == nextBeforeId else { return }
+            let existing = Set(workouts.map(\.id))
+            workouts.append(contentsOf: result.workouts.filter { !existing.contains($0.id) })
+        } else {
+            workouts = result.workouts
+            loadedFilters = request
         }
+        nextBeforeId = result.nextBeforeId
+    }
+}
+
+private struct WorkoutHistoryFilterEditor: View {
+    private enum Dates: String, CaseIterable, Identifiable {
+        case any = "Any date"
+        case day = "One day"
+        case range = "Date range"
+
+        var id: Self { self }
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: HaearnModel
+    let apply: (WorkoutHistoryFilters) -> Void
+    @State private var gyms: [CatalogItem]?
+    @State private var loadingGyms = true
+    @State private var gym: CatalogItem?
+    @State private var dates: Dates
+    @State private var day: Date
+    @State private var from: Date
+    @State private var to: Date
+    @State private var includeFrom: Bool
+    @State private var includeTo: Bool
+
+    init(model: HaearnModel, selection: WorkoutHistoryFilters, apply: @escaping (WorkoutHistoryFilters) -> Void) {
+        self.model = model
+        self.apply = apply
+        _gym = State(initialValue: selection.gym)
+        let mode: Dates
+        if selection.day != nil { mode = .day }
+        else if selection.hasDateFilter { mode = .range }
+        else { mode = .any }
+        _dates = State(initialValue: mode)
+        _day = State(initialValue: selection.day.flatMap(ProgramDate.date) ?? .now)
+        _from = State(initialValue: selection.from.flatMap(ProgramDate.date) ?? .now)
+        _to = State(initialValue: selection.to.flatMap(ProgramDate.date) ?? .now)
+        _includeFrom = State(initialValue: selection.from != nil || selection.to == nil)
+        _includeTo = State(initialValue: selection.to != nil || selection.from == nil)
+    }
+
+    private var reversed: Bool {
+        dates == .range && includeFrom && includeTo && ProgramDate.day(from) > ProgramDate.day(to)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if let gyms {
+                        Picker("Gym", selection: $gym) {
+                            Text("All gyms").tag(CatalogItem?.none)
+                            ForEach(gyms) { Text($0.name).tag(Optional($0)) }
+                        }
+                        .accessibilityIdentifier("workout-history-gym")
+                    } else if loadingGyms {
+                        ProgressView("Loading gyms")
+                    } else {
+                        Button("Retry loading gyms") { Task { await loadGyms() } }
+                    }
+                }
+                Section {
+                    Picker("Dates", selection: $dates) {
+                        ForEach(Dates.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .accessibilityIdentifier("workout-history-dates")
+                    switch dates {
+                    case .any:
+                        EmptyView()
+                    case .day:
+                        DatePicker("Workout date", selection: $day, displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                    case .range:
+                        Toggle("Filter from a date", isOn: $includeFrom)
+                        if includeFrom {
+                            DatePicker("From", selection: $from, displayedComponents: .date)
+                        }
+                        Toggle("Filter through a date", isOn: $includeTo)
+                        if includeTo {
+                            DatePicker("Through", selection: $to, displayedComponents: .date)
+                        }
+                    }
+                } footer: {
+                    if reversed { Text("The end date must be on or after the start date.").foregroundStyle(.red) }
+                }
+                Section {
+                    Button("Clear filters") { finish(WorkoutHistoryFilters()) }
+                }
+            }
+            .navigationTitle("Filter workouts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        let zone = TimeZone.current
+                        finish(WorkoutHistoryFilters(gym: gym,
+                            day: dates == .day ? ProgramDate.day(day, timeZone: zone) : nil,
+                            from: dates == .range && includeFrom ? ProgramDate.day(from, timeZone: zone) : nil,
+                            to: dates == .range && includeTo ? ProgramDate.day(to, timeZone: zone) : nil,
+                            timeZone: zone))
+                    }
+                    .disabled(reversed)
+                }
+            }
+            .task { await loadGyms() }
+        }
+    }
+
+    private func loadGyms() async {
+        loadingGyms = true
+        let items = await model.loadScreen(quietly: true) { try await $0.gyms() }
+        guard !Task.isCancelled else { return }
+        gyms = items
+        if let items, let gym, !items.contains(gym) {
+            self.gym = items.first { $0.id == gym.id }
+        }
+        loadingGyms = false
+    }
+
+    private func finish(_ selection: WorkoutHistoryFilters) {
+        apply(selection)
+        dismiss()
     }
 }
 

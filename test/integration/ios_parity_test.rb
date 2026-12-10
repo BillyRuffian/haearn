@@ -65,6 +65,25 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       File.write(contract_path, YAML.dump(contract))
       assert_empty check.compatibility_errors
 
+      parameters = contract.dig('paths', '/workout-history', 'get', 'parameters')
+      timestamp_filter = { 'in' => 'query', 'name' => 'last_changed_at', 'schema' => { 'type' => 'string' } }
+      parameters << timestamp_filter
+      File.write(contract_path, YAML.dump(contract))
+      assert_empty check.compatibility_errors
+
+      timestamp_filter['required'] = true
+      File.write(contract_path, YAML.dump(contract))
+      assert_includes check.compatibility_errors.join, 'workout-history → get → parameters'
+      timestamp_filter.delete('required')
+
+      parameters << timestamp_filter.dup
+      File.write(contract_path, YAML.dump(contract))
+      assert_includes check.compatibility_errors.join, 'workout-history → get → parameters'
+      parameters.pop
+      parameters.shift
+      File.write(contract_path, YAML.dump(contract))
+      assert_includes check.compatibility_errors.join, 'workout-history → get → parameters'
+
       contract.fetch('paths').fetch('/workouts').fetch('get').fetch('responses').delete('200')
       File.write(contract_path, YAML.dump(contract))
       assert_includes check.compatibility_errors.join, 'Removed API contract entry'

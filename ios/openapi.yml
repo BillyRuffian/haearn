@@ -1326,6 +1326,10 @@ paths:
         - {"in": "query", "name": "day", "schema": {"type": "string", "format": "date"}}
         - {"in": "query", "name": "zone", "schema": {"type": "string"}}
         - {"in": "query", "name": "before_id", "schema": {"type": "integer"}}
+        - {in: query, name: gym_id, schema: {type: integer, minimum: 1}, description: An owned gym.}
+        - {in: query, name: from, schema: {type: string, format: date}, description: Inclusive starting date in zone.}
+        - {in: query, name: to, schema: {type: string, format: date}, description: Inclusive ending date in zone.}
+      description: Date range bounds may be used independently. Use day for a single date or from and to for a range.
       responses:
         "200":
           description: Requested data

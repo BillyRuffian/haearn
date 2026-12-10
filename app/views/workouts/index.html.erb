@@ -32,6 +32,9 @@
 
   <!-- Filters -->
   <%= turbo_frame_tag "workouts_list" do %>
+    <% if @history_filter_error %>
+      <div class="alert alert-warning" role="alert"><%= @history_filter_error %></div>
+    <% end %>
     <div class="card mb-4">
       <div class="card-body py-2">
         <%= form_with url: workouts_path, method: :get, data: { turbo_frame: "workouts_list" } do %>
