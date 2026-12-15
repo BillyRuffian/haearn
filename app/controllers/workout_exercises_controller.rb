@@ -106,7 +106,12 @@ class WorkoutExercisesController < ApplicationController
 
   def change_equipment
     if request.post?
-      entry = @workout_exercise.change_equipment!(params[:machine_id])
+      machine_id = params[:machine_id]
+      unless machine_id.nil? || (machine_id.is_a?(String) && machine_id.match?(/\A[1-9]\d*\z/))
+        return head :bad_request
+      end
+
+      entry = @workout_exercise.change_equipment!(machine_id)
       if entry
         redirect_to workout_path(@workout, anchor: dom_id(entry)), notice: 'Equipment updated.', status: :see_other
       else

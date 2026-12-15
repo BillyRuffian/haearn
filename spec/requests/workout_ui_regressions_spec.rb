@@ -24,6 +24,9 @@ RSpec.describe 'Workout UI regressions', type: :request do
     expect(response.body).to include('Alternate Cable', 'Your logged sets stay with their original equipment.')
     expect(response.body).not_to include('Search exercises')
 
+    expect { post change_path, params: { machine_id: [ alternative.id ] } }.not_to change(WorkoutExercise, :count)
+    expect(response).to have_http_status(:bad_request)
+
     post change_path, params: { machine_id: alternative.id }
     selected = workout.workout_exercises.find_by!(machine: alternative)
     expect(response).to redirect_to(workout_path(workout, anchor: "workout_exercise_#{selected.id}"))
