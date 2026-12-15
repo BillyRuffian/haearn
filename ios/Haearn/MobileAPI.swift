@@ -312,26 +312,50 @@ struct SetInput: Codable {
 }
 
 actor RefreshKeychain {
+    // Store the token and its sign-in scope atomically. Refreshing must not
+    // invalidate queued sets if the next request cannot reach Rails.
+    private struct Session: Codable {
+        let token: String
+        let binding: Data
+    }
+
     private let key: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: Bundle.main.bundleIdentifier ?? "com.haearn.ios",
         kSecAttrAccount as String: "mobile-refresh"
     ]
 
-    func read() throws -> String? {
+    func read() throws -> String? { try session()?.token }
+
+    func binding() throws -> Data? { try session()?.binding }
+
+    private func session() throws -> Session? {
         var query = key
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = item as? Data,
-              let token = String(data: data, encoding: .utf8) else { throw APIError.credentialStorage }
-        return token
+        guard status == errSecSuccess, let data = item as? Data else { throw APIError.credentialStorage }
+        if let stored = try? JSONDecoder().decode(Session.self, from: data) { return stored }
+
+        // Previous versions stored the unwrapped Rails refresh token.
+        guard data.count == 43, let token = String(data: data, encoding: .utf8),
+              token.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil else {
+            throw APIError.credentialStorage
+        }
+        return Session(token: token, binding: Data(SHA256.hash(data: data)))
     }
 
-    func write(_ token: String) throws {
-        let data = Data(token.utf8)
+    func write(_ token: String, replacing previous: String? = nil) throws {
+        let binding: Data
+        if let previous {
+            guard let current = try session(), current.token == previous else { throw APIError.credentialStorage }
+            binding = current.binding
+        } else {
+            binding = Data(SHA256.hash(data: Data(token.utf8)))
+        }
+        let data = try JSONEncoder().encode(Session(token: token, binding: binding))
         let status = SecItemUpdate(key as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {
             var attributes = key
@@ -429,8 +453,7 @@ final class MobileAPI {
     }
 
     func offlineBinding() async throws -> Data? {
-        guard let credential = try await keychain.read() else { return nil }
-        return Data(SHA256.hash(data: Data(credential.utf8)))
+        try await keychain.binding()
     }
 
     func workouts() async throws -> WorkoutIndex { try await authorized(["workouts"]) }
@@ -582,15 +605,15 @@ final class MobileAPI {
         ["workouts", String(workoutId), "exercises", String(exerciseId), "sets"]
     }
 
-    private func save(_ credentials: Credentials) async throws {
-        try await keychain.write(credentials.refreshToken)
+    private func save(_ credentials: Credentials, replacing previous: String? = nil) async throws {
+        try await keychain.write(credentials.refreshToken, replacing: previous)
         accessToken = credentials.accessToken
     }
 
     private func renew(_ refresh: String) async throws {
         let credentials: Credentials = try await send(["session", "refresh"], method: "POST",
             body: RefreshInput(refreshToken: refresh))
-        try await save(credentials)
+        try await save(credentials, replacing: refresh)
     }
 
     private func authorized<T: Decodable>(

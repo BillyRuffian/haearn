@@ -2,6 +2,8 @@ features:
   accounts:
     native_sources: [AccountSecurityScreen.swift, NativeScreens.swift, HaearnApp.swift]
     required_ios_tests:
+      - MobileAPITests/testLegacyRefreshTokenMigratesWithoutRevivingSignedOutSessions()
+      - MobileAPITests/testOfflineQueueSurvivesRotationButNotAnotherSignIn()
       - MobileAPITests/testAccountExportsDiscardInterruptedCopiesAndPreserveUnrelatedFiles()
       - WorkoutFlowTests/testNativeSignInRejectsIncorrectCodeAndRestoresSession()
     status: partial
@@ -99,6 +101,7 @@ features:
   web_platform:
     native_sources: [OfflineWorkouts.swift, NativeScreens.swift]
     required_ios_tests:
+      - MobileAPITests/testOfflineQueueSurvivesRotationButNotAnotherSignIn()
       - MobileAPITests/testOfflineStoreRequiresMatchingCredentialsAndCanDiscardQueuedData()
       - WorkoutFlowTests/testNativeOfflineSetSurvivesRemovedExerciseAndUnblocksWorkout()
     status: partial

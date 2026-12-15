@@ -34,6 +34,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add paginated workout history and calendar filtering, repeat and resume, workout notes and deletion, gym changes, exercise block reordering, session adherence, and save as template.
 - [x] Add native coach reviews with version history and notification links, account security and data exports, and the gym, equipment and exercise library.
 - [x] Add native training density, muscle load and strength analytics, camera capture, app icon badge reconciliation, and an audited administrator dashboard with account search and key administration actions.
+- [x] Retain access to the offline queue through refresh token rotation, migrate existing Keychain entries and prevent a late refresh from restoring signed-out credentials.
 - [x] Surface rejected offline workout changes with their original logging context and explicit recovery, including when an exercise is removed remotely.
 - [x] Add the native exercise history screen with session sets, notes, equipment filters, records, and progression charts using shared Rails rules.
 - [x] Give the native exercise library live search, measurement, load and source filters, and paginate the results.

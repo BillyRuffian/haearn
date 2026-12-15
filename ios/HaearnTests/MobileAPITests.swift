@@ -1,10 +1,87 @@
+import CryptoKit
 import ImageIO
+import Security
 import XCTest
 import UIKit
 @testable import Haearn
 
 final class MobileAPITests: XCTestCase {
     #if IOS_FIXTURE && targetEnvironment(simulator)
+    func testLegacyRefreshTokenMigratesWithoutRevivingSignedOutSessions() async throws {
+        let bundle = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        guard bundle == "com.haearn.ios.fixture" else { return XCTFail("Requires the isolated fixture Keychain") }
+        let keychain = RefreshKeychain()
+        try await keychain.clear()
+        addTeardownBlock { try await keychain.clear() }
+        let legacy = String(repeating: "a", count: 43)
+        let attributes: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: bundle,
+            kSecAttrAccount as String: "mobile-refresh",
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecValueData as String: Data(legacy.utf8)
+        ]
+        XCTAssertEqual(SecItemAdd(attributes as CFDictionary, nil), errSecSuccess)
+        let expected = Data(SHA256.hash(data: Data(legacy.utf8)))
+        let before = try await keychain.binding()
+        XCTAssertEqual(before, expected)
+        let next = String(repeating: "b", count: 43)
+        try await keychain.write(next, replacing: legacy)
+        let after = try await keychain.binding()
+        XCTAssertEqual(after, expected)
+        try await keychain.clear()
+        do {
+            try await keychain.write(legacy, replacing: next)
+            XCTFail("A late refresh restored a signed-out session")
+        } catch APIError.credentialStorage {}
+        let cleared = try await keychain.read()
+        XCTAssertNil(cleared)
+    }
+
+    @MainActor
+    func testOfflineQueueSurvivesRotationButNotAnotherSignIn() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1" else {
+            return XCTFail("Session tests require the loopback Rails fixture")
+        }
+        let api = MobileAPI()
+        let keychain = RefreshKeychain()
+        let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = OfflineWorkouts(directory: directory)
+        let challenge = try await api.challenge(email: "rotation@example.com", password: "password")
+        let profile = try await api.verify(challengeId: challenge, code: "31415926")
+        addTeardownBlock { try await api.forget() }
+        let originalToken = try await keychain.read()
+        let initial = try await api.offlineBinding()
+        let binding = try XCTUnwrap(initial)
+        let set = PendingWorkoutSet(id: UUID(), workoutId: 123, exerciseId: 456, input: SetInput(reps: 6))
+        let now = Date()
+        try await store.write(OfflineWorkoutState(profile: profile, credentialBinding: binding,
+                                                   verifiedAt: now, pending: [set]))
+
+        // No cache rewrite between rotation and simulated offline relaunch.
+        _ = try await api.restore()
+        let rotated = try await keychain.read()
+        XCTAssertTrue(rotated != nil && rotated != originalToken)
+        _ = try await api.restore()
+        let relaunched = MobileAPI()
+        let afterRotation = try await relaunched.offlineBinding()
+        let stored = try await store.read()
+        let state = try XCTUnwrap(stored)
+        XCTAssertTrue(state.canRestore(binding: try XCTUnwrap(afterRotation), at: Date()))
+        XCTAssertEqual(state.pending.map(\.id), [set.id])
+        XCTAssertFalse(state.canRestore(binding: binding, at: now.addingTimeInterval(OfflineWorkoutState.accessWindow + 1)))
+        try await api.signOut()
+        let signedOut = try await relaunched.offlineBinding()
+        XCTAssertNil(signedOut)
+        let other = try await api.challenge(email: "other-session@example.com", password: "password")
+        let second = try await api.verify(challengeId: other, code: "31415926")
+        XCTAssertNotEqual(profile.id, second.id)
+        let otherBinding = try await api.offlineBinding()
+        XCTAssertFalse(state.canRestore(binding: try XCTUnwrap(otherBinding), at: Date()))
+        try await api.signOut()
+    }
+
     @MainActor
     func testEquipmentPhotoRoundTripUsesPrivateRailsGallery() async throws {
         guard MobileEndpoint.current.base.host == "127.0.0.1" else {
