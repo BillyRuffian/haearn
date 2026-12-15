@@ -208,6 +208,7 @@ Rails.application.routes.draw do
           post :add_exercise, path: 'exercises'
           delete 'exercises/:workout_exercise_id', action: :remove_exercise
           patch 'exercises/:workout_exercise_id/replace', action: :replace_exercise
+          patch 'exercises/:workout_exercise_id/equipment', action: :change_equipment
           patch 'exercises/:workout_exercise_id/block', action: :move_exercise
           get 'exercises/:workout_exercise_id/context', action: :exercise_context
           post 'exercises/:workout_exercise_id/warmups', action: :generate_warmups
@@ -344,6 +345,8 @@ Rails.application.routes.draw do
         post :generate_warmups
         get :swap_exercise
         post :swap_exercise
+        get :change_equipment
+        post :change_equipment
       end
     end
   end

@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 10, 2026
+> Last Updated: December 15, 2026
 
 ## Overview
 
@@ -44,6 +44,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add shared program cycle history with weekly sessions, archived cycles, completion and adherence, and saved prescriptions linked to workouts.
 - [x] Add encrypted, session-bound APNs registrations and native delivery for review and eligible server rest alerts, with exact review routing.
 - [x] Add native exercise replacement and moving existing exercises between workout blocks while preserving logged sets.
+- [x] Change equipment from an active exercise on the website and iPhone. Keep logged sets on their original equipment and retain progress toward the saved prescription.
+- [x] Add equipment photos from the iPhone workout exercise using the camera or Photos.
 - [x] Add live workout coaching refresh and preserve the selected historical review.
 - [x] Edit grip, stance, incline angle, and bar type in the native focused exercise screen.
 - [x] Surface recently used equipment, add live exercise search, distinguish current sets from past sets, and give the rest timer audible and visual cues.

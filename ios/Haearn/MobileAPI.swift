@@ -206,8 +206,14 @@ struct WorkoutDetail: Codable, Identifiable {
     var gymId: Int? = nil
     var canContinue: Bool? = nil
     var supportsExerciseEditing: Bool? = nil
+    var supportsEquipmentChange: Bool? = nil
     var variationOptions: WorkoutVariationOptions? = nil
     var programSession: ProgramSession? = nil
+
+    struct EquipmentChange: Decodable {
+        let workout: WorkoutDetail
+        let workoutExerciseId: Int
+    }
 
     struct ProgramSession: Codable {
         let name: String
@@ -239,6 +245,7 @@ struct WorkoutDetail: Codable, Identifiable {
         var variationSummary: String? = nil
         var plateLoaded: Bool? = nil
         var prescription: SetPrescription? = nil
+        var prescriptionWorkingSetCount: Int? = nil
 
         var workingSetCount: Int { sets.lazy.filter { !$0.isWarmup }.count }
     }
@@ -536,6 +543,11 @@ final class MobileAPI {
     func replaceExercise(workoutId: Int, entryId: Int, exerciseId: Int, machineId: Int?) async throws -> WorkoutDetail {
         try await authorized(["workouts", String(workoutId), "exercises", String(entryId), "replace"], method: "PATCH",
             body: ExerciseInput(exerciseId: exerciseId, machineId: machineId, blockId: nil))
+    }
+
+    func changeEquipment(workoutId: Int, entryId: Int, machineId: Int?) async throws -> WorkoutDetail.EquipmentChange {
+        try await authorized(["workouts", String(workoutId), "exercises", String(entryId), "equipment"], method: "PATCH",
+            body: ["machine_id": machineId])
     }
 
     func moveExercise(workoutId: Int, entryId: Int, targetBlockId: Int?) async throws -> WorkoutDetail {

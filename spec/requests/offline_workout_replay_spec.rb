@@ -54,6 +54,17 @@ RSpec.describe 'Offline workout replay', type: :request do
     expect(response.headers['Cache-Control']).to eq('no-store')
   end
 
+  it 'keeps a queued set unacknowledged when it was entered for different equipment' do
+    sign_in_as user
+    stale_input = input.merge(expected_machine_id: '')
+    expect { post set_path, params: stale_input, headers: headers }.not_to change(ExerciseSet, :count)
+    expect(response).to have_http_status(:conflict)
+
+    expect { post set_path, params: input.merge(expected_machine_id: entry.machine_id), headers: headers }
+      .to change(ExerciseSet, :count).by(1)
+    expect(response.parsed_body).to eq('workout_id' => workout.id.to_s)
+  end
+
   it 'verifies that a legacy queue target belongs to the signed-in account' do
     sign_in_as user
     head workout_path(workout), headers: headers

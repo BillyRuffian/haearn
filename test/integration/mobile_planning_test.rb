@@ -1,6 +1,40 @@
 require 'test_helper'
 
 class MobilePlanningTest < ActionDispatch::IntegrationTest
+  test 'equipment changes keep one prescription and count working sets across equipment' do
+    user = users(:one)
+    gym = gyms(:one)
+    template = user.workout_templates.create!(name: 'Equipment change')
+    target = template.template_blocks.create!(position: 1).template_exercises
+      .create!(exercise: exercises(:one), machine: machines(:one), target_sets: 3, target_reps: 8)
+    program = user.training_programs.create!(name: 'Equipment program', weeks_count: 1)
+    session = program.program_sessions.create!(workout_template: template, weekday: 1, week_number: 1)
+    travel_to Time.zone.local(2026, 12, 14, 12) do
+      program.activate!(starts_on: Date.current)
+      workout = TodaysPrescription.new(user: user).start(session.id, gym_id: gym.id).workout
+      entry = workout.workout_exercises.sole
+      entry.exercise_sets.create!(weight_kg: 40, reps: 8)
+      owner = bearer(user)
+      patch "/api/v1/workouts/#{workout.id}/exercises/#{entry.id}/equipment",
+        params: { machine_id: nil }, headers: owner, as: :json
+      assert_response :ok
+      switched = workout.workout_exercises.find(response.parsed_body.fetch('workout_exercise_id'))
+      assert_equal target.id, switched.template_exercise_id
+      switched.exercise_sets.create!(weight_kg: 20, reps: 10, is_warmup: true)
+      sign_in_as(user)
+      post workout_workout_exercise_exercise_sets_path(workout, switched), headers: { 'Accept' => 'text/vnd.turbo-stream.html' },
+        params: { expected_machine_id: '', exercise_set: { weight_value: 35, reps: 8 } }
+      assert_response :ok
+      assert_select "turbo-stream[action='update'][target='workout_exercise_prescription_#{entry.id}'] template", text: '2/3 sets'
+
+      get "/api/v1/workouts/#{workout.id}", headers: owner
+      assert_response :ok
+      entries = response.parsed_body.fetch('blocks').flat_map { |block| block.fetch('exercises') }
+      assert_equal [ 2, 2 ], entries.pluck('prescription_working_set_count')
+      assert_equal [ 2, 3 ], workout.program_session_execution.progress_rows.sole.values_at('actual_sets', 'target_sets')
+    end
+  end
+
   test 'program cycle history keeps closed schedules and execution details private after edits and archival' do
     user = users(:one)
     owner = bearer(user)

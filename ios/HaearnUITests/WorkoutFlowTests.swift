@@ -430,6 +430,36 @@ final class WorkoutFlowTests: XCTestCase {
             format: "label CONTAINS %@", "Wide Grip · Sumo · -15° · Trap Bar")).firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
         checkSummarySet(app, value: "42.5 kg · 9 reps")
+
+        openExercise(app, named: "ZZZ Editing Row")
+        let changeEquipment = app.buttons["change-workout-equipment"]
+        for _ in 0..<3 where !changeEquipment.isHittable { app.swipeUp() }
+        tapWhenReady(changeEquipment)
+        let equipmentPicker = app.navigationBars["Change equipment"]
+        XCTAssertTrue(equipmentPicker.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.textFields["Find exercise"].exists)
+        tapWhenReady(older)
+        tapWhenReady(equipmentPicker.buttons["Save equipment"])
+        XCTAssertTrue(equipmentPicker.waitForNonExistence(timeout: 8))
+        let equipment = app.descendants(matching: .any).matching(identifier: "workout-exercise-equipment").firstMatch
+        for _ in 0..<3 where !equipment.exists { app.swipeUp() }
+        XCTAssertTrue(equipment.waitForExistence(timeout: 8))
+        XCTAssertEqual(equipment.value as? String, "A Spare Pulley")
+        let addPhoto = app.buttons["add-workout-equipment-photo"]
+        for _ in 0..<3 where !addPhoto.isHittable { app.swipeUp() }
+        tapWhenReady(addPhoto)
+        let upload = app.navigationBars["Add equipment photo"]
+        XCTAssertTrue(app.buttons["Choose from Photos"].waitForExistence(timeout: 8))
+        tapWhenReady(upload.buttons["Cancel"])
+        tapWhenReady(app.buttons["finish-exercise"])
+
+        let equipmentRows = app.buttons.matching(identifier: "workout-exercise")
+        let original = equipmentRows.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                                             "Editing Smith Machine", "42.5 kg · 9 reps")).firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 8))
+        let switched = equipmentRows.matching(NSPredicate(format: "label CONTAINS %@", "A Spare Pulley")).firstMatch
+        for _ in 0..<3 where !switched.exists { app.swipeUp() }
+        XCTAssertTrue(switched.exists)
     }
 
     @MainActor

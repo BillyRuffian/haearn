@@ -66,10 +66,15 @@ struct WorkoutExerciseScreen: View {
     @State private var selection: SetSelection?
     @State private var editingNotes = false
     @State private var editingVariations = false
+    @State private var changingEquipment = false
+    @State private var addingPhoto = false
+    @State private var switchedExerciseId: Int?
     @State private var showingWarmups = false
     @State private var removal: SetRemoval?
     @State private var duplicateIds: [Int: UUID] = [:]
     @State private var recentSetID: Int?
+
+    private var currentExerciseId: Int { switchedExerciseId ?? exerciseId }
 
     private enum SetRemoval {
         case logged(Int)
@@ -91,8 +96,7 @@ struct WorkoutExerciseScreen: View {
     var body: some View {
         Group {
             if let workout = model.workout, workout.id == workoutId,
-               let block = workout.blocks.first(where: { $0.exercises.contains { $0.id == exerciseId } }),
-               let exercise = block.exercises.first(where: { $0.id == exerciseId }) {
+               let exercise = workout.blocks.lazy.flatMap(\.exercises).first(where: { $0.id == currentExerciseId }) {
                 let logging = workout.finishedAt == nil && model.pendingFinishId != workoutId
                 List {
                     if let target = exercise.prescription {
@@ -108,7 +112,8 @@ struct WorkoutExerciseScreen: View {
                         }
                     }
                     sets(exercise, logging: logging)
-                    setup(exercise, canEditVariations: logging && workout.variationOptions != nil)
+                    setup(exercise, canEditVariations: logging && workout.variationOptions != nil,
+                          canChangeEquipment: logging && workout.supportsEquipmentChange == true && !model.usingOfflineData)
                     history(exercise)
                     if let context = exercise.loggingContext, !model.usingOfflineData {
                         NavigationLink {
@@ -173,6 +178,21 @@ struct WorkoutExerciseScreen: View {
                                                  options: options, variations: variations)
                     }
                 }
+                .sheet(isPresented: $changingEquipment) {
+                    if let context = exercise.loggingContext {
+                        ExercisePicker(model: model, workoutId: workoutId,
+                                       purpose: .changeEquipment(exercise, CatalogItem(id: context.exerciseId, name: exercise.name))) { entryId in
+                            selectEquipmentEntry(entryId)
+                        }
+                    }
+                }
+                .sheet(isPresented: $addingPhoto) {
+                    if let machineId = exercise.loggingContext?.machineId {
+                        NavigationStack {
+                            EquipmentPhotoUpload(model: model, machineId: machineId) { _ in }
+                        }
+                    }
+                }
                 .sheet(isPresented: $showingWarmups, onDismiss: { Task { await refreshContext() } }) {
                     WarmupEditor(model: model, workoutId: workoutId, exercise: exercise)
                 }
@@ -180,7 +200,7 @@ struct WorkoutExerciseScreen: View {
                 ContentUnavailableView("Exercise unavailable", systemImage: "dumbbell")
             }
         }
-        .task { await refreshContext() }
+        .task(id: currentExerciseId) { await refreshContext() }
         .alert(removal?.title ?? "", isPresented: Binding(
             get: { removal != nil },
             set: { if !$0 { removal = nil } }
@@ -190,7 +210,7 @@ struct WorkoutExerciseScreen: View {
             case .logged(let id):
                 Button("Delete set", role: .destructive) {
                     Task {
-                        if await model.deleteSet(workoutId: workoutId, exerciseId: exerciseId, setId: id) {
+                        if await model.deleteSet(workoutId: workoutId, exerciseId: currentExerciseId, setId: id) {
                             await refreshContext()
                         }
                     }
@@ -203,12 +223,24 @@ struct WorkoutExerciseScreen: View {
         }
     }
 
-    private func setup(_ exercise: WorkoutDetail.Exercise, canEditVariations: Bool) -> some View {
+    private func setup(_ exercise: WorkoutDetail.Exercise, canEditVariations: Bool, canChangeEquipment: Bool) -> some View {
         Section("Equipment and setup") {
             LabeledContent("Equipment", value: exercise.machine ?? "None")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Equipment")
+                .accessibilityValue(exercise.machine ?? "None")
+                .accessibilityIdentifier("workout-exercise-equipment")
+            if canChangeEquipment && exercise.loggingContext != nil {
+                Button("Change equipment", systemImage: "arrow.triangle.swap") { changingEquipment = true }
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("change-workout-equipment")
+            }
             if let machineId = exercise.loggingContext?.machineId, let name = exercise.machine, !model.usingOfflineData {
+                Button("Add equipment photo", systemImage: "camera.badge.plus") { addingPhoto = true }
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("add-workout-equipment-photo")
                 NavigationLink {
-                    EquipmentPhotosScreen(model: model, machineId: machineId, machineName: name, canEdit: false)
+                    EquipmentPhotosScreen(model: model, machineId: machineId, machineName: name, canEdit: true)
                 } label: {
                     Label("Equipment photos", systemImage: "photo.on.rectangle")
                 }
@@ -235,7 +267,8 @@ struct WorkoutExerciseScreen: View {
     }
 
     private func prescription(_ target: SetPrescription, exercise: WorkoutDetail.Exercise) -> some View {
-        let progress = "\(exercise.workingSetCount) of \(target.sets)"
+        let logged = exercise.prescriptionWorkingSetCount ?? exercise.workingSetCount
+        let progress = "\(logged) of \(target.sets)"
         return Section("Prescribed") {
             Text(target.summary(unit: exercise.unit))
                 .font(.subheadline.weight(.semibold))
@@ -246,7 +279,7 @@ struct WorkoutExerciseScreen: View {
                 .accessibilityValue(progress)
                 .accessibilityIdentifier("prescription-working-sets")
             if target.sets > 0 {
-                ProgressView(value: Double(min(exercise.workingSetCount, target.sets)), total: Double(target.sets))
+                ProgressView(value: Double(min(logged, target.sets)), total: Double(target.sets))
                     .tint(.orange)
                     .accessibilityHidden(true)
             }
@@ -357,8 +390,20 @@ struct WorkoutExerciseScreen: View {
 
     private func refreshContext() async {
         guard !model.usingOfflineData else { return }
-        if let detail = await model.performPlanning({ try await $0.exerciseContext(workoutId: workoutId, entryId: exerciseId) }) {
+        let entryId = currentExerciseId
+        if let detail = await model.performPlanning({ try await $0.exerciseContext(workoutId: workoutId, entryId: entryId) }),
+           !Task.isCancelled, currentExerciseId == entryId {
             context = detail
+        }
+    }
+
+    private func selectEquipmentEntry(_ entryId: Int) {
+        context = nil
+        recentSetID = nil
+        if entryId == currentExerciseId {
+            Task { await refreshContext() }
+        } else {
+            switchedExerciseId = entryId
         }
     }
 }

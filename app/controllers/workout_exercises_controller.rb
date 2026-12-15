@@ -93,10 +93,7 @@ class WorkoutExercisesController < ApplicationController
     else
       if params[:select_exercise].present?
         @selected_exercise = Exercise.for_user(Current.user).find(params[:select_exercise])
-        @machines = @workout.gym.machines.active.with_attached_photos.ordered
-
-        recent_ids = @workout.gym.recently_used_machine_ids(@selected_exercise)
-        @recent_machines = @workout.gym.machines.active.with_attached_photos.in_order_of(:id, recent_ids)
+        load_equipment
       else
         @exercises = Exercise.for_user(Current.user)
         @exercises = @exercises.where('LOWER(name) LIKE LOWER(?)', "%#{params[:search]}%") if params[:search].present?
@@ -104,6 +101,24 @@ class WorkoutExercisesController < ApplicationController
       end
 
       render :swap_exercise
+    end
+  end
+
+  def change_equipment
+    if request.post?
+      entry = @workout_exercise.change_equipment!(params[:machine_id])
+      if entry
+        redirect_to workout_path(@workout, anchor: dom_id(entry)), notice: 'Equipment updated.', status: :see_other
+      else
+        redirect_to @workout, alert: 'This workout has already finished.', status: :see_other
+      end
+    elsif @workout.in_progress?
+      @changing_equipment = true
+      @selected_exercise = @workout_exercise.exercise
+      load_equipment(excluding: @workout_exercise.machine_id)
+      render :swap_exercise
+    else
+      redirect_to @workout
     end
   end
 
@@ -189,6 +204,14 @@ class WorkoutExercisesController < ApplicationController
 
   def set_workout_exercise
     @workout_exercise = @workout.workout_exercises.find(params[:id])
+  end
+
+  def load_equipment(excluding: nil)
+    scope = @workout.gym.machines.active.with_attached_photos
+    scope = scope.where.not(id: excluding) if excluding
+    recent_ids = @workout.gym.recently_used_machine_ids(@selected_exercise)
+    @machines = scope.ordered
+    @recent_machines = scope.in_order_of(:id, recent_ids)
   end
 
   # Compute superset label (e.g. "A1", "A2") for re-rendering the workout_exercise partial

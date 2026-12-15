@@ -144,4 +144,6 @@ The coaching screen shows completed reviews and previous versions. Users can req
 
 Native account creation and recovery verify an email code before changing data. Changing the account email or password requires the current password, and an email change also verifies the new address. Accounts can revoke other iOS sessions and share exports from a locally protected temporary file. Rails independently enforces role and password checks for native administrator changes and records committed changes in the audit log.
 
+From an active exercise, use Change equipment on the website or iPhone to choose equipment at that gym or continue without equipment. If sets have already been logged, they keep their original equipment and the next set uses the selected equipment. Sets logged across equipment count toward the same scheduled prescription. The iPhone exercise screen also opens the equipment photo library and lets you add a photo from the camera or Photos.
+
 See the [parity inventory](../ios/parity.yml) for outstanding workflows. Signed iPhone validation requires an Apple signing identity and a device. APNs also needs Push Notifications provisioning and server credentials. Verify changes against the required API contract and simulator checks before deploying the paired Rails API.

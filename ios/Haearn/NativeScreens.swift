@@ -511,6 +511,16 @@ final class HaearnModel: ObservableObject {
         }
     }
 
+    func changeEquipment(workoutId: Int, entryId: Int, machineId: Int?) async -> Int? {
+        var selectedEntryId: Int?
+        let saved = await editWorkoutExercise(workoutId) {
+            let result = try await $0.changeEquipment(workoutId: workoutId, entryId: entryId, machineId: machineId)
+            selectedEntryId = result.workoutExerciseId
+            return result.workout
+        }
+        return saved ? selectedEntryId : nil
+    }
+
     func generateWarmups(workoutId: Int, exercise: WorkoutDetail.Exercise, weight: Double, requestId: UUID) async -> Bool {
         await run {
             try await syncBeforeEditingWorkout(workoutId)
@@ -1580,7 +1590,8 @@ struct WorkoutScreen: View {
     private func exerciseSummary(_ exercise: WorkoutDetail.Exercise) -> some View {
         let warmups = exercise.sets.filter(\.isWarmup).count
         let working = exercise.workingSetCount
-        let workingSummary = exercise.prescription.map { "\(working) of \($0.sets) working" } ?? "\(working) working"
+        let prescribedProgress = exercise.prescriptionWorkingSetCount ?? working
+        let workingSummary = exercise.prescription.map { "\(prescribedProgress) of \($0.sets) working" } ?? "\(working) working"
         let pending = model.pendingSets.filter { $0.workoutId == id && $0.exerciseId == exercise.id }
         return VStack(alignment: .leading, spacing: 7) {
             VStack(alignment: .leading, spacing: 3) {
@@ -1597,7 +1608,7 @@ struct WorkoutScreen: View {
                     Text(warmups > 0 ? "\(workingSummary) · \(warmups) warm-up" : workingSummary)
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                         .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: working)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: prescribedProgress)
                 }
             }
             ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
@@ -1870,11 +1881,13 @@ struct ExercisePicker: View {
     enum Purpose: Identifiable {
         case add(blockId: Int?)
         case replace(WorkoutDetail.Exercise)
+        case changeEquipment(WorkoutDetail.Exercise, CatalogItem)
 
         var id: String {
             switch self {
             case .add(let blockId): "add-\(blockId ?? 0)"
             case .replace(let exercise): "replace-\(exercise.id)"
+            case .changeEquipment(let exercise, _): "equipment-\(exercise.id)"
             }
         }
 
@@ -1882,6 +1895,7 @@ struct ExercisePicker: View {
             switch self {
             case .add: "Choose exercise"
             case .replace: "Replace exercise"
+            case .changeEquipment: "Change equipment"
             }
         }
 
@@ -1889,7 +1903,13 @@ struct ExercisePicker: View {
             switch self {
             case .add: "Add to workout"
             case .replace: "Save replacement"
+            case .changeEquipment: "Save equipment"
             }
+        }
+
+        var choosingExercise: Bool {
+            if case .changeEquipment = self { return false }
+            return true
         }
     }
 
@@ -1897,6 +1917,7 @@ struct ExercisePicker: View {
     @ObservedObject var model: HaearnModel
     let workoutId: Int
     let purpose: Purpose
+    let onEquipmentChanged: ((Int) -> Void)?
     @State private var search = ""
     @State private var exercise: CatalogItem?
     @State private var selectedEquipment: WorkoutEquipment?
@@ -1904,6 +1925,29 @@ struct ExercisePicker: View {
     @State private var lookedUpEquipment = false
     @State private var saving = false
     @State private var catalogEditor: CatalogEditor?
+
+    init(model: HaearnModel, workoutId: Int, purpose: Purpose, onEquipmentChanged: ((Int) -> Void)? = nil) {
+        self.model = model
+        self.workoutId = workoutId
+        self.purpose = purpose
+        self.onEquipmentChanged = onEquipmentChanged
+        if case .changeEquipment(let entry, _) = purpose,
+           let id = entry.loggingContext?.machineId, let name = entry.machine {
+            _selectedEquipment = State(initialValue: WorkoutEquipment(id: id, name: name, recentRank: nil))
+        }
+    }
+
+    private var chosenExercise: CatalogItem? {
+        if case .changeEquipment(_, let item) = purpose { return item }
+        return exercise
+    }
+
+    private var canSaveEquipment: Bool {
+        if case .changeEquipment(let entry, _) = purpose {
+            return lookedUpEquipment && equipment != nil && selectedEquipment?.id != entry.loggingContext?.machineId
+        }
+        return true
+    }
 
     private enum CatalogEditor: Identifiable {
         case exercise
@@ -1926,7 +1970,7 @@ struct ExercisePicker: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let exercise {
+                if let exercise = chosenExercise {
                     Form {
                         WorkoutEquipmentOptions(model: model, purpose: purpose, exercise: exercise,
                                                 equipment: equipment, loading: !lookedUpEquipment,
@@ -1939,11 +1983,13 @@ struct ExercisePicker: View {
                                 .accessibilityIdentifier("workout-new-equipment")
                                 .disabled(model.busy)
                             }
-                            Button("Choose another exercise", systemImage: "arrow.left") {
-                                self.exercise = nil
-                                selectedEquipment = nil
-                                equipment = nil
-                                lookedUpEquipment = false
+                            if purpose.choosingExercise {
+                                Button("Choose another exercise", systemImage: "arrow.left") {
+                                    self.exercise = nil
+                                    selectedEquipment = nil
+                                    equipment = nil
+                                    lookedUpEquipment = false
+                                }
                             }
                         }
                     }
@@ -1962,7 +2008,7 @@ struct ExercisePicker: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(saving)
                 }
-                if let exercise {
+                if let exercise = chosenExercise {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(purpose.action, systemImage: "checkmark") {
                             saving = true
@@ -1973,7 +2019,7 @@ struct ExercisePicker: View {
                         }
                         .labelStyle(.iconOnly)
                         .accessibilityLabel(purpose.action)
-                        .disabled(saving || model.busy)
+                        .disabled(saving || model.busy || !canSaveEquipment)
                     }
                 }
             }
@@ -1986,7 +2032,7 @@ struct ExercisePicker: View {
                 })
             case .equipment(let gym):
                 MachineEditor(model: model, gymId: gym.id, machine: nil, gymName: gym.name, onChange: { machine in
-                    guard let machine, let exercise, equipmentGym?.id == gym.id else { return }
+                    guard let machine, let exercise = chosenExercise, equipmentGym?.id == gym.id else { return }
                     selectedEquipment = WorkoutEquipment(id: machine.id, name: machine.name, recentRank: nil)
                     await loadEquipment(for: exercise)
                 })
@@ -1997,7 +2043,7 @@ struct ExercisePicker: View {
     private func loadEquipment(for exercise: CatalogItem) async {
         lookedUpEquipment = false
         let items = await model.loadScreen(quietly: true) { try await $0.equipment(workoutId, exerciseId: exercise.id) }
-        guard !Task.isCancelled, self.exercise?.id == exercise.id else { return }
+        guard !Task.isCancelled, chosenExercise?.id == exercise.id else { return }
         equipment = items
         lookedUpEquipment = true
     }
@@ -2012,6 +2058,10 @@ struct ExercisePicker: View {
                 try await $0.replaceExercise(workoutId: workoutId, entryId: previous.id,
                                              exerciseId: exercise.id, machineId: machineId)
             }
+        case .changeEquipment(let entry, _):
+            guard let selected = await model.changeEquipment(workoutId: workoutId, entryId: entry.id, machineId: machineId) else { return }
+            onEquipmentChanged?(selected)
+            saved = true
         }
         if saved { dismiss() }
     }
@@ -2136,7 +2186,7 @@ private struct WorkoutEquipmentOptions: View {
                     LabeledContent("Selected equipment", value: selected.name)
                 }
                 NavigationLink {
-                    EquipmentPhotosScreen(model: model, machineId: selected.id, machineName: selected.name, canEdit: false)
+                    EquipmentPhotosScreen(model: model, machineId: selected.id, machineName: selected.name, canEdit: true)
                 } label: {
                     Label("Equipment photos", systemImage: "photo.on.rectangle")
                 }
@@ -2146,6 +2196,9 @@ private struct WorkoutEquipmentOptions: View {
         } footer: {
             if case .replace(let replaced) = purpose, !replaced.sets.isEmpty {
                 Text("The replacement keeps the logged sets and session notes.")
+            }
+            if case .changeEquipment(let entry, _) = purpose, !entry.sets.isEmpty {
+                Text("Your logged sets stay with their original equipment.")
             }
         }
     }

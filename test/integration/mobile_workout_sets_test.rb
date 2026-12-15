@@ -177,6 +177,54 @@ class MobileWorkoutSetsTest < ActionDispatch::IntegrationTest
     assert_response :conflict
   end
 
+  test 'changing equipment preserves set attribution and returns the entry for future sets' do
+    entry = workout_exercises(:active_logging)
+    workout = entry.workout
+    original_machine_id = entry.machine_id
+    original_set = entry.exercise_sets.sole
+    machine = workout.gym.machines.create!(name: 'Alternate cable', equipment_type: 'cables', display_unit: 'lbs')
+    retired = workout.gym.machines.create!(name: 'Old cable', equipment_type: 'cables', retired_at: Time.current)
+    owner = bearer(workout.user)
+    url = "/api/v1/workouts/#{workout.id}/exercises/#{entry.id}/equipment"
+
+    patch url, params: { machine_id: machine.id }, headers: bearer(users(:one)), as: :json
+    assert_response :not_found
+    patch url, params: { machine_id: machines(:one).id }, headers: owner, as: :json
+    assert_response :not_found
+    patch url, params: { machine_id: retired.id }, headers: owner, as: :json
+    assert_response :not_found
+    patch url, params: {}, headers: owner, as: :json
+    assert_response :bad_request
+
+    selected_ids = []
+    assert_difference 'WorkoutExercise.count', 1 do
+      2.times do
+        patch url, params: { machine_id: machine.id }, headers: owner, as: :json
+        assert_response :ok
+        payload = response.parsed_body
+        assert schema('WorkoutDetail').valid?(payload.fetch('workout'))
+        assert payload.dig('workout', 'supports_equipment_change')
+        selected_ids << payload.fetch('workout_exercise_id')
+      end
+    end
+    switched = workout.workout_exercises.find(selected_ids.uniq.sole)
+    assert_equal [ entry.exercise_id, machine.id ], switched.values_at(:exercise_id, :machine_id)
+    assert_empty switched.exercise_sets
+    assert_equal original_machine_id, entry.reload.machine_id
+    assert_equal original_set.id, entry.exercise_sets.sole.id
+
+    switched_url = "/api/v1/workouts/#{workout.id}/exercises/#{switched.id}/equipment"
+    assert_no_difference 'WorkoutExercise.count' do
+      patch switched_url, params: { machine_id: nil }, headers: owner, as: :json
+      assert_response :ok
+      assert_equal switched.id, response.parsed_body.fetch('workout_exercise_id')
+    end
+    assert_nil switched.reload.machine_id
+    workout.update!(finished_at: Time.current)
+    patch url, params: { machine_id: machine.id }, headers: owner, as: :json
+    assert_response :conflict
+  end
+
   test 'moving preserves logged sets and cleans up empty blocks without touching other workouts' do
     user = users(:system)
     user.update!(default_rest_seconds: 150)

@@ -36,9 +36,9 @@ class WorkoutsController < ApplicationController
     @workout_blocks = @workout.workout_blocks.includes(
       workout_exercises: [ :exercise, { machine: :photos_attachments }, :exercise_sets ]
     ).order(:position).to_a
-    @volume_comparisons = WorkoutExerciseVolumeComparison.for_many(
-      @workout_blocks.flat_map(&:workout_exercises)
-    )
+    entries = @workout_blocks.flat_map(&:workout_exercises)
+    @volume_comparisons = WorkoutExerciseVolumeComparison.for_many(entries)
+    @prescription_progress = @workout.program_session_execution&.progress_rows(entries: entries)&.index_by { |row| row['template_exercise_id'] }
     @editing_notes = params[:editing_notes].present?
     if @workout.completed?
       @workout_analysis = params[:analysis_id].present? ? @workout.workout_analyses.find(params[:analysis_id]) : @workout.workout_analyses.newest_first.first
