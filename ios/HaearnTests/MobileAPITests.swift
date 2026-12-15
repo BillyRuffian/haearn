@@ -1,8 +1,68 @@
+import ImageIO
 import XCTest
 import UIKit
 @testable import Haearn
 
 final class MobileAPITests: XCTestCase {
+    #if IOS_FIXTURE && targetEnvironment(simulator)
+    @MainActor
+    func testEquipmentPhotoRoundTripUsesPrivateRailsGallery() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1" else {
+            return XCTFail("Photo tests require the loopback Rails fixture")
+        }
+
+        let api = MobileAPI()
+        let challenge = try await api.challenge(email: "two@example.com", password: "password")
+        _ = try await api.verify(challengeId: challenge, code: "31415926")
+        addTeardownBlock { try await api.signOut() }
+
+        var machines: [MachineRecord] = []
+        for gym in try await api.libraryGyms() {
+            let detail = try await api.libraryGym(gym.id)
+            machines += detail.machines ?? []
+        }
+        let machine = try XCTUnwrap(machines.first { $0.name == "Cable stack" })
+        let original = try await api.equipmentPhotos(machineId: machine.id)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let bounds = CGRect(x: 0, y: 0, width: 2000, height: 1000)
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+        let source = renderer.image { context in
+            UIColor.systemOrange.setFill()
+            context.fill(bounds)
+        }
+        let libraryData = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(libraryData, "public.jpeg" as CFString, 1, nil))
+        let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 51.5, kCGImagePropertyGPSLatitudeRef: "N",
+                                    kCGImagePropertyGPSLongitude: 0.1, kCGImagePropertyGPSLongitudeRef: "W"]
+        CGImageDestinationAddImage(destination, try XCTUnwrap(source.cgImage),
+                                   [kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        func containsLocation(_ data: Data) throws -> Bool {
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+            return properties[kCGImagePropertyGPSDictionary] != nil
+        }
+        XCTAssertTrue(try containsLocation(libraryData as Data))
+        let jpeg = try XCTUnwrap(PrivatePhotoSource.makeJPEG(libraryData as Data))
+        XCTAssertFalse(try containsLocation(jpeg))
+        XCTAssertNil(PrivatePhotoSource.makeJPEG(Data("invalid".utf8)))
+        let cameraJPEG = try XCTUnwrap(PrivatePhotoSource.normalizeJPEG(source))
+        XCTAssertEqual(UIImage(data: cameraJPEG)?.size, CGSize(width: 1600, height: 800))
+
+        let photo = try await api.uploadEquipmentPhoto(machineId: machine.id, jpeg: jpeg)
+        let retry = try await api.uploadEquipmentPhoto(machineId: machine.id, jpeg: jpeg)
+        XCTAssertEqual(retry.id, photo.id)
+        let updated = try await api.equipmentPhotos(machineId: machine.id)
+        XCTAssertEqual(updated.photos.map(\.id), [photo.id] + original.photos.map(\.id))
+        let fetched = try await api.equipmentPhotoImage(machineId: machine.id, photoId: photo.id)
+        XCTAssertEqual(fetched.size, CGSize(width: 1600, height: 800))
+        try await api.deleteEquipmentPhoto(machineId: machine.id, photoId: photo.id)
+        let remaining = try await api.equipmentPhotos(machineId: machine.id)
+        XCTAssertEqual(remaining.photos.map(\.id), original.photos.map(\.id))
+    }
+    #endif
+
     @MainActor
     func testAppSwitcherCoverSitsAbovePresentedContentAndRestoresTheWindows() throws {
         let bounds = CGRect(x: 0, y: 0, width: 320, height: 640)
