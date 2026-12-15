@@ -6,6 +6,32 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeSetSheetSurvivesBackgrounding() {
+        let app = launch()
+        submitPassword(app, email: "system@example.com")
+        verify(app, code: "31415926")
+        openActiveWorkout(app)
+        openExercise(app)
+        tapWhenReady(app.buttons["log-set"])
+        let setEditor = app.navigationBars["Log set"]
+        XCTAssertTrue(setEditor.waitForExistence(timeout: 8))
+        let weight = app.textFields["set-weight"]
+        XCTAssertTrue(weight.exists)
+        replaceText(in: weight, with: "42.5")
+        attachScreenshot(app, named: "Set editor before backgrounding")
+
+        XCUIDevice.shared.press(.home)
+        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 15), .completed)
+
+        app.activate()
+        XCTAssertTrue(setEditor.waitForExistence(timeout: 8))
+        XCTAssertEqual(weight.value as? String, "42.5")
+    }
+
+    @MainActor
     func testNativeSignInRejectsIncorrectCodeAndRestoresSession() throws {
         let app = launch()
         submitPassword(app, email: "two@example.com")

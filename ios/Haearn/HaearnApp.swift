@@ -6,6 +6,7 @@ struct HaearnApp: App {
     static let keepWorkoutScreenAwakeKey = "keepWorkoutScreenAwake"
 
     @UIApplicationDelegateAdaptor(NativePushDelegate.self) private var pushDelegate
+    private let appSwitcherPrivacy = AppSwitcherPrivacy()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(HaearnApp.keepWorkoutScreenAwakeKey) private var keepWorkoutScreenAwake = false
     @StateObject private var model = HaearnModel()
@@ -40,6 +41,7 @@ struct HaearnApp: App {
             .tint(.orange)
             .preferredColorScheme(.dark)
             .task {
+                ExportFile.prepareForLaunch()
                 pushDelegate.attach(model)
                 await model.restore()
                 await model.syncNativePushAuthorization()
@@ -67,6 +69,51 @@ struct HaearnApp: App {
         }
         .onChange(of: keepWorkoutScreenAwake && scenePhase == .active && model.hasWorkoutInProgress, initial: true) { _, awake in
             UIApplication.shared.isIdleTimerDisabled = awake
+        }
+    }
+}
+
+@MainActor
+final class AppSwitcherPrivacy: NSObject {
+    private final class Cover: UIView {}
+
+    override init() {
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(sceneDidEnterBackground),
+                           name: UIScene.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(sceneDidActivate),
+                           name: UIScene.didActivateNotification, object: nil)
+    }
+
+    @objc private func sceneDidEnterBackground(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene else { return }
+        Self.cover(scene.windows)
+    }
+
+    @objc private func sceneDidActivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene else { return }
+        Self.uncover(scene.windows)
+    }
+
+    static func cover(_ windows: [UIWindow]) {
+        for window in windows where !window.isHidden {
+            let cover = window.subviews.compactMap { $0 as? Cover }.first ?? Cover(frame: window.bounds)
+            cover.frame = window.bounds
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.backgroundColor = .black
+            cover.isOpaque = true
+            cover.isUserInteractionEnabled = false
+            cover.accessibilityViewIsModal = true
+            window.addSubview(cover)
+        }
+    }
+
+    static func uncover(_ windows: [UIWindow]) {
+        for window in windows {
+            for view in window.subviews where view is Cover {
+                view.removeFromSuperview()
+            }
         }
     }
 }

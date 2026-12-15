@@ -1,7 +1,70 @@
 import XCTest
+import UIKit
 @testable import Haearn
 
 final class MobileAPITests: XCTestCase {
+    @MainActor
+    func testAppSwitcherCoverSitsAbovePresentedContentAndRestoresTheWindows() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 640)
+        let window = UIWindow(frame: bounds)
+        let sheetWindow = UIWindow(frame: bounds)
+        let hiddenWindow = UIWindow(frame: bounds)
+        window.isHidden = false
+        sheetWindow.isHidden = false
+        let content = UIView(frame: bounds)
+        let sheet = UIView(frame: bounds)
+        let separateSheet = UIView(frame: bounds)
+        window.addSubview(content)
+        window.addSubview(sheet)
+        sheetWindow.addSubview(separateSheet)
+
+        AppSwitcherPrivacy.cover([window, sheetWindow, hiddenWindow])
+        let cover = try XCTUnwrap(window.subviews.last)
+        XCTAssertFalse(cover === sheet)
+        XCTAssertEqual(cover.frame, window.bounds)
+        XCTAssertEqual(cover.backgroundColor, .black)
+        XCTAssertTrue(cover.isOpaque)
+        XCTAssertEqual(sheetWindow.subviews.last?.backgroundColor, .black)
+        XCTAssertTrue(hiddenWindow.subviews.isEmpty)
+
+        AppSwitcherPrivacy.cover([window, sheetWindow])
+        XCTAssertEqual(window.subviews.count, 3)
+        XCTAssertTrue(window.subviews.last === cover)
+        AppSwitcherPrivacy.uncover([window, sheetWindow, hiddenWindow])
+        XCTAssertEqual(window.subviews, [content, sheet])
+        XCTAssertEqual(sheetWindow.subviews, [separateSheet])
+    }
+
+    func testAccountExportsDiscardInterruptedCopiesAndPreserveUnrelatedFiles() throws {
+        let files = FileManager.default
+        let temporaryDirectory = files.temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: temporaryDirectory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: temporaryDirectory) }
+
+        let export = AccountExport(filename: "haearn-workouts-2026-12-15.csv", content: "date,weight\n")
+        let abandoned = try ExportFile(export: export, temporaryDirectory: temporaryDirectory)
+        XCTAssertEqual(try String(contentsOf: abandoned.url, encoding: .utf8), export.content)
+        let legacy = temporaryDirectory.appending(path: UUID().uuidString)
+        let unrelated = temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: legacy, withIntermediateDirectories: false)
+        try files.createDirectory(at: unrelated, withIntermediateDirectories: false)
+        try Data(export.content.utf8).write(to: legacy.appending(path: export.filename))
+        let unrelatedFile = unrelated.appending(path: "other.csv")
+        try Data("other data".utf8).write(to: unrelatedFile)
+
+        ExportFile.discardInterruptedExports(in: temporaryDirectory)
+        XCTAssertFalse(files.fileExists(atPath: abandoned.url.path))
+        XCTAssertFalse(files.fileExists(atPath: legacy.path))
+        XCTAssertTrue(files.fileExists(atPath: unrelatedFile.path))
+
+        XCTAssertThrowsError(try ExportFile(export: .init(filename: "../other.csv", content: ""),
+                                            temporaryDirectory: temporaryDirectory))
+        let shared = try ExportFile(export: export, temporaryDirectory: temporaryDirectory)
+        XCTAssertTrue(files.fileExists(atPath: shared.url.path))
+        shared.discard()
+        XCTAssertFalse(files.fileExists(atPath: shared.url.deletingLastPathComponent().path))
+    }
+
     func testPlanningTargetsConvertPoundsAndKeepKilogramsCanonical() {
         let english = Locale(identifier: "en_GB")
         XCTAssertEqual(PlanningWeightUnit.lbs.kilograms(from: 100), 45.359237, accuracy: 0.000001)
