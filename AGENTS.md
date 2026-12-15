@@ -380,6 +380,7 @@ export default class extends Controller {
   Group calendar workouts with the shared `WorkoutCalendar` rules. Use the same local date and zone for a month and its day links. The native history API includes active workouts only when the client explicitly requests them for a day.
   Change equipment only within the active workout's gym. Leave existing sets on their original equipment, retain the shared prescription across entries, and refuse new sets submitted from an outdated equipment form. In the iPhone exercise screen, use the existing private equipment photo uploader.
   Run the iOS parity checks with `bin/ci-ios`. Keep its API and simulator scripts shared with GitHub Actions, use isolated test databases and uploads, and check the working tree against the intended base.
+  Assign each mobile API controller to its feature in `ios/parity.yml` and record the effect of controller changes even when the OpenAPI schema stays the same. The contract suite checks that a signed-in browser cookie cannot authorize a private native API operation.
   Keep the workout screen-awake setting device-local and restore the iOS idle timer outside foreground workouts, including after a workout is marked finished offline.
 
 ## Remember

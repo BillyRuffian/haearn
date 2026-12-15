@@ -29,6 +29,7 @@ Build the entire app UI in SwiftUI, with native lists, forms, navigation, workou
 ### Controls for future website changes
 
 - Keep an OpenAPI contract and a feature inventory in the repository. Map each web feature to its API operations, native screens and required tests. Check documented operations against Rails routes, validate responses against the contract, check schema compatibility for shipped app versions, and require an explicit parity review for user-facing changes.
+- Require a parity review when a mobile API controller changes, including changes that leave the OpenAPI document untouched. The Rails checks verify that every bearer-protected HTTP operation rejects a browser session and disables response caching. The coaching connection tests verify authentication for the separate WebSocket transport.
 - Exercise shared Rails business rules through both the HTML and API paths. Run Rails security, request and JavaScript checks alongside Swift unit tests and native XCUITests on macOS against the same Rails revision. Use disposable data and provider fakes. Fail CI if required parity coverage is missing or skipped, and verify that repository rules enforce the required checks.
 - Verify a signed build on a real device for Keychain behavior, offline storage protection, media sharing and APNs. Record signing, environment and deployment requirements separately from simulator evidence.
 
