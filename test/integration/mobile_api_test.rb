@@ -3,6 +3,49 @@ require 'test_helper'
 class MobileApiTest < ActionDispatch::IntegrationTest
   include ActionMailer::TestHelper
 
+  test 'workout updates keep notes and credentials out of request instrumentation' do
+    workout = workouts(:active_logging)
+    header = bearer(credentials(users(:system)).fetch(:access_token))
+    note = 'synthetic-private-workout-text'
+    logged = []
+    capture = ->(event) { logged << event.payload.fetch(:params) }
+
+    ActiveSupport::Notifications.subscribed(capture, 'start_processing.action_controller') do
+      patch "/api/v1/workouts/#{workout.id}/notes", params: { notes: note }, headers: header, as: :json
+    end
+
+    assert_response :success
+    assert_equal note, workout.reload.notes
+    assert_equal '[FILTERED]', logged.sole.fetch('notes')
+    assert_equal '[FILTERED]', request.filtered_env.fetch('HTTP_AUTHORIZATION')
+  end
+
+  test 'private fitness data and push credentials are filtered at every nesting level' do
+    private_values = {
+      'gym' => { 'name' => 'private-name', 'location' => 'private-location', 'notes' => 'private-gym-note' },
+      'execution' => { 'skip_notes' => 'private-skip', 'adjustment_notes' => 'private-adjustment' },
+      'preferences' => { 'strength_scoring_sex' => 'private-preference' },
+      'exercise' => { 'description' => 'private-description', 'form_cues' => 'private-cues' },
+      'machine' => { 'photos' => [ 'private-filename' ] },
+      'equipment_photo' => { 'image_base64' => 'private-image' },
+      'apple_health_weights' => [ { 'kilograms' => 'private-metric' } ],
+      'subscription' => { 'endpoint' => 'private-url', 'keys' => { 'auth' => 'private-auth', 'p256dh' => 'private-key' } },
+      'challenge_id' => 'private-challenge', 'verification_code' => 'private-code', 'device_token' => 'private-token'
+    }
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+    filtered = filter.filter(private_values.merge('workout_id' => 123))
+    assert_equal 123, filtered.fetch('workout_id')
+    refute_includes filtered.to_json, 'private-'
+  end
+
+  test 'debug inspection filters individual measurements outside the request envelope' do
+    fields = BodyMetric::MEASUREMENT_FIELDS + [ :weight_kg ]
+    metric = BodyMetric.new(fields.index_with { 87.6 })
+    fields.each { |field| assert_equal '[FILTERED]', metric.attribute_for_inspect(field) }
+    receipt = AppleHealthWeightImport.new(sample_digest: 'synthetic-sample')
+    assert_equal '[FILTERED]', receipt.attribute_for_inspect(:sample_digest)
+  end
+
   test 'requires an email challenge and signs in with revocable credentials' do
     identifier = nil
     assert_emails 1 do

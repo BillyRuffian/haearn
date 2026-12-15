@@ -376,9 +376,13 @@ export default class extends Controller {
 - iOS: `ios/`. Build native SwiftUI screens backed by the versioned Rails API and keep loopback transport in the simulator-only fixture build. Keep the workout summary and exercise logging on separate screens. Show a recap of every set and add or remove entire exercises on the summary. The exercise screen owns its set editor, swipe actions, equipment details, and exact-equipment history. Track feature coverage in `docs/ios-feature-parity.md`.
   Use the shared Rails exercise removal operation for both clients. Keep template references and another account's data intact, and roll back workout changes if a confirmed library deletion fails.
   Keep gyms linked to workout history, including through equipment. Clear the owner’s default only when deleting an unused gym succeeds. Keep equipment that a template still references.
+  Keep the native offline binding stable across refresh token rotation. Only a new sign-in creates a new binding. Persist the refresh token and binding in the same device-only Keychain item.
   Bind browser offline workout entries to the signed-in account. Keep an entry until the Rails replay response confirms its workout. Verify ownership before sending a legacy entry without an account label.
   Group calendar workouts with the shared `WorkoutCalendar` rules. Use the same local date and zone for a month and its day links. The native history API includes active workouts only when the client explicitly requests them for a day.
+  Change equipment only within the active workout's gym. Leave existing sets on their original equipment, retain the shared prescription across entries, and refuse new sets submitted from an outdated equipment form. In the iPhone exercise screen, use the existing private equipment photo uploader.
   Run the iOS parity checks with `bin/ci-ios`. Keep its API and simulator scripts shared with GitHub Actions, use isolated test databases and uploads, and check the working tree against the intended base.
+  Map member-facing Swift files and simulator test identifiers to their feature in `ios/parity.yml`. A test may cover multiple features. Keep the shared result checker and the API inventory test aligned.
+  Assign each mobile API controller to its feature in `ios/parity.yml` and record the effect of controller changes even when the OpenAPI schema stays the same. The contract suite checks that a signed-in browser cookie cannot authorize a private native API operation.
   Keep the workout screen-awake setting device-local and restore the iOS idle timer outside foreground workouts, including after a workout is marked finished offline.
 
 ## Remember

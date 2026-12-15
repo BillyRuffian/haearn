@@ -1,7 +1,205 @@
+import CryptoKit
+import ImageIO
+import Security
 import XCTest
+import UIKit
 @testable import Haearn
 
 final class MobileAPITests: XCTestCase {
+    #if IOS_FIXTURE && targetEnvironment(simulator)
+    func testLegacyRefreshTokenMigratesWithoutRevivingSignedOutSessions() async throws {
+        let bundle = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        guard bundle == "com.haearn.ios.fixture" else { return XCTFail("Requires the isolated fixture Keychain") }
+        let keychain = RefreshKeychain()
+        try await keychain.clear()
+        addTeardownBlock { try await keychain.clear() }
+        let legacy = String(repeating: "a", count: 43)
+        let attributes: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: bundle,
+            kSecAttrAccount as String: "mobile-refresh",
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecValueData as String: Data(legacy.utf8)
+        ]
+        XCTAssertEqual(SecItemAdd(attributes as CFDictionary, nil), errSecSuccess)
+        let expected = Data(SHA256.hash(data: Data(legacy.utf8)))
+        let before = try await keychain.binding()
+        XCTAssertEqual(before, expected)
+        let next = String(repeating: "b", count: 43)
+        try await keychain.write(next, replacing: legacy)
+        let after = try await keychain.binding()
+        XCTAssertEqual(after, expected)
+        try await keychain.clear()
+        do {
+            try await keychain.write(legacy, replacing: next)
+            XCTFail("A late refresh restored a signed-out session")
+        } catch APIError.credentialStorage {}
+        let cleared = try await keychain.read()
+        XCTAssertNil(cleared)
+    }
+
+    @MainActor
+    func testOfflineQueueSurvivesRotationButNotAnotherSignIn() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1" else {
+            return XCTFail("Session tests require the loopback Rails fixture")
+        }
+        let api = MobileAPI()
+        let keychain = RefreshKeychain()
+        let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = OfflineWorkouts(directory: directory)
+        let challenge = try await api.challenge(email: "rotation@example.com", password: "password")
+        let profile = try await api.verify(challengeId: challenge, code: "31415926")
+        addTeardownBlock { try await api.forget() }
+        let originalToken = try await keychain.read()
+        let initial = try await api.offlineBinding()
+        let binding = try XCTUnwrap(initial)
+        let set = PendingWorkoutSet(id: UUID(), workoutId: 123, exerciseId: 456, input: SetInput(reps: 6))
+        let now = Date()
+        try await store.write(OfflineWorkoutState(profile: profile, credentialBinding: binding,
+                                                   verifiedAt: now, pending: [set]))
+
+        // No cache rewrite between rotation and simulated offline relaunch.
+        _ = try await api.restore()
+        let rotated = try await keychain.read()
+        XCTAssertTrue(rotated != nil && rotated != originalToken)
+        _ = try await api.restore()
+        let relaunched = MobileAPI()
+        let afterRotation = try await relaunched.offlineBinding()
+        let stored = try await store.read()
+        let state = try XCTUnwrap(stored)
+        XCTAssertTrue(state.canRestore(binding: try XCTUnwrap(afterRotation), at: Date()))
+        XCTAssertEqual(state.pending.map(\.id), [set.id])
+        XCTAssertFalse(state.canRestore(binding: binding, at: now.addingTimeInterval(OfflineWorkoutState.accessWindow + 1)))
+        try await api.signOut()
+        let signedOut = try await relaunched.offlineBinding()
+        XCTAssertNil(signedOut)
+        let other = try await api.challenge(email: "other-session@example.com", password: "password")
+        let second = try await api.verify(challengeId: other, code: "31415926")
+        XCTAssertNotEqual(profile.id, second.id)
+        let otherBinding = try await api.offlineBinding()
+        XCTAssertFalse(state.canRestore(binding: try XCTUnwrap(otherBinding), at: Date()))
+        try await api.signOut()
+    }
+
+    @MainActor
+    func testEquipmentPhotoRoundTripUsesPrivateRailsGallery() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1" else {
+            return XCTFail("Photo tests require the loopback Rails fixture")
+        }
+
+        let api = MobileAPI()
+        let challenge = try await api.challenge(email: "photo-upload@example.com", password: "password")
+        _ = try await api.verify(challengeId: challenge, code: "31415926")
+        addTeardownBlock { try await api.signOut() }
+
+        let gyms = try await api.libraryGyms()
+        let gym = try XCTUnwrap(gyms.first { $0.name == "Photo Gym" })
+        let detail = try await api.libraryGym(gym.id)
+        let machine = try XCTUnwrap(detail.machines?.first { $0.name == "Photo Station" })
+        let original = try await api.equipmentPhotos(machineId: machine.id)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let bounds = CGRect(x: 0, y: 0, width: 2000, height: 1000)
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+        let source = renderer.image { context in
+            UIColor.systemOrange.setFill()
+            context.fill(bounds)
+        }
+        let libraryData = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(libraryData, "public.jpeg" as CFString, 1, nil))
+        let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 51.5, kCGImagePropertyGPSLatitudeRef: "N",
+                                    kCGImagePropertyGPSLongitude: 0.1, kCGImagePropertyGPSLongitudeRef: "W"]
+        CGImageDestinationAddImage(destination, try XCTUnwrap(source.cgImage),
+                                   [kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        func containsLocation(_ data: Data) throws -> Bool {
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+            return properties[kCGImagePropertyGPSDictionary] != nil
+        }
+        XCTAssertTrue(try containsLocation(libraryData as Data))
+        let jpeg = try XCTUnwrap(PrivatePhotoSource.makeJPEG(libraryData as Data))
+        XCTAssertFalse(try containsLocation(jpeg))
+        XCTAssertNil(PrivatePhotoSource.makeJPEG(Data("invalid".utf8)))
+        let cameraJPEG = try XCTUnwrap(PrivatePhotoSource.normalizeJPEG(source))
+        XCTAssertEqual(UIImage(data: cameraJPEG)?.size, CGSize(width: 1600, height: 800))
+
+        let photo = try await api.uploadEquipmentPhoto(machineId: machine.id, jpeg: jpeg)
+        let retry = try await api.uploadEquipmentPhoto(machineId: machine.id, jpeg: jpeg)
+        XCTAssertEqual(retry.id, photo.id)
+        let updated = try await api.equipmentPhotos(machineId: machine.id)
+        XCTAssertEqual(updated.photos.map(\.id), [photo.id] + original.photos.map(\.id))
+        let fetched = try await api.equipmentPhotoImage(machineId: machine.id, photoId: photo.id)
+        XCTAssertEqual(fetched.size, CGSize(width: 1600, height: 800))
+        try await api.deleteEquipmentPhoto(machineId: machine.id, photoId: photo.id)
+        let remaining = try await api.equipmentPhotos(machineId: machine.id)
+        XCTAssertEqual(remaining.photos.map(\.id), original.photos.map(\.id))
+    }
+    #endif
+
+    @MainActor
+    func testAppSwitcherCoverSitsAbovePresentedContentAndRestoresTheWindows() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 640)
+        let window = UIWindow(frame: bounds)
+        let sheetWindow = UIWindow(frame: bounds)
+        let hiddenWindow = UIWindow(frame: bounds)
+        window.isHidden = false
+        sheetWindow.isHidden = false
+        let content = UIView(frame: bounds)
+        let sheet = UIView(frame: bounds)
+        let separateSheet = UIView(frame: bounds)
+        window.addSubview(content)
+        window.addSubview(sheet)
+        sheetWindow.addSubview(separateSheet)
+
+        AppSwitcherPrivacy.cover([window, sheetWindow, hiddenWindow])
+        let cover = try XCTUnwrap(window.subviews.last)
+        XCTAssertFalse(cover === sheet)
+        XCTAssertEqual(cover.frame, window.bounds)
+        XCTAssertEqual(cover.backgroundColor, .black)
+        XCTAssertTrue(cover.isOpaque)
+        XCTAssertEqual(sheetWindow.subviews.last?.backgroundColor, .black)
+        XCTAssertTrue(hiddenWindow.subviews.isEmpty)
+
+        AppSwitcherPrivacy.cover([window, sheetWindow])
+        XCTAssertEqual(window.subviews.count, 3)
+        XCTAssertTrue(window.subviews.last === cover)
+        AppSwitcherPrivacy.uncover([window, sheetWindow, hiddenWindow])
+        XCTAssertEqual(window.subviews, [content, sheet])
+        XCTAssertEqual(sheetWindow.subviews, [separateSheet])
+    }
+
+    func testAccountExportsDiscardInterruptedCopiesAndPreserveUnrelatedFiles() throws {
+        let files = FileManager.default
+        let temporaryDirectory = files.temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: temporaryDirectory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: temporaryDirectory) }
+
+        let export = AccountExport(filename: "haearn-workouts-2026-12-15.csv", content: "date,weight\n")
+        let abandoned = try ExportFile(export: export, temporaryDirectory: temporaryDirectory)
+        XCTAssertEqual(try String(contentsOf: abandoned.url, encoding: .utf8), export.content)
+        let legacy = temporaryDirectory.appending(path: UUID().uuidString)
+        let unrelated = temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: legacy, withIntermediateDirectories: false)
+        try files.createDirectory(at: unrelated, withIntermediateDirectories: false)
+        try Data(export.content.utf8).write(to: legacy.appending(path: export.filename))
+        let unrelatedFile = unrelated.appending(path: "other.csv")
+        try Data("other data".utf8).write(to: unrelatedFile)
+
+        ExportFile.discardInterruptedExports(in: temporaryDirectory)
+        XCTAssertFalse(files.fileExists(atPath: abandoned.url.path))
+        XCTAssertFalse(files.fileExists(atPath: legacy.path))
+        XCTAssertTrue(files.fileExists(atPath: unrelatedFile.path))
+
+        XCTAssertThrowsError(try ExportFile(export: .init(filename: "../other.csv", content: ""),
+                                            temporaryDirectory: temporaryDirectory))
+        let shared = try ExportFile(export: export, temporaryDirectory: temporaryDirectory)
+        XCTAssertTrue(files.fileExists(atPath: shared.url.path))
+        shared.discard()
+        XCTAssertFalse(files.fileExists(atPath: shared.url.deletingLastPathComponent().path))
+    }
+
     func testPlanningTargetsConvertPoundsAndKeepKilogramsCanonical() {
         let english = Locale(identifier: "en_GB")
         XCTAssertEqual(PlanningWeightUnit.lbs.kilograms(from: 100), 45.359237, accuracy: 0.000001)

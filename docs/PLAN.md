@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 10, 2026
+> Last Updated: December 15, 2026
 
 ## Overview
 
@@ -34,6 +34,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add paginated workout history and calendar filtering, repeat and resume, workout notes and deletion, gym changes, exercise block reordering, session adherence, and save as template.
 - [x] Add native coach reviews with version history and notification links, account security and data exports, and the gym, equipment and exercise library.
 - [x] Add native training density, muscle load and strength analytics, camera capture, app icon badge reconciliation, and an audited administrator dashboard with account search and key administration actions.
+- [x] Retain access to the offline queue through refresh token rotation, migrate existing Keychain entries and prevent a late refresh from restoring signed-out credentials.
 - [x] Surface rejected offline workout changes with their original logging context and explicit recovery, including when an exercise is removed remotely.
 - [x] Add the native exercise history screen with session sets, notes, equipment filters, records, and progression charts using shared Rails rules.
 - [x] Give the native exercise library live search, measurement, load and source filters, and paginate the results.
@@ -44,6 +45,11 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add shared program cycle history with weekly sessions, archived cycles, completion and adherence, and saved prescriptions linked to workouts.
 - [x] Add encrypted, session-bound APNs registrations and native delivery for review and eligible server rest alerts, with exact review routing.
 - [x] Add native exercise replacement and moving existing exercises between workout blocks while preserving logged sets.
+- [x] Change equipment from an active exercise on the website and iPhone. Keep logged sets on their original equipment and retain progress toward the saved prescription.
+- [x] Select the saved set by its effort label before swipe actions and allow 60 minutes for the complete hosted simulator suite.
+- [x] Link member features to native source files and required simulator tests. Fail parity checks for missing sources, missing results or unmapped tests.
+- [x] Require a simulator round trip for equipment photo preparation, upload, retry, retrieval and removal against isolated Rails storage.
+- [x] Add equipment photos from the iPhone workout exercise using the camera or Photos.
 - [x] Add live workout coaching refresh and preserve the selected historical review.
 - [x] Edit grip, stance, incline angle, and bar type in the native focused exercise screen.
 - [x] Surface recently used equipment, add live exercise search, distinguish current sets from past sets, and give the rest timer audible and visual cues.
@@ -56,6 +62,9 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
 - [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
+- [x] Redact member notes, gym locations, body measurements, upload metadata, authorization headers and push credentials from Rails diagnostics. Keep provider error messages out of push logs.
+- [x] Require a feature review for mobile API controller changes. Check that every private mobile HTTP operation rejects browser session credentials and returns a no-store response.
+- [x] Cover private modal views before app-switcher snapshots. Remove protected export copies after sharing and clear interrupted exports on relaunch.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.
 - [x] Run the same iOS parity checks locally and on GitHub, with disposable databases and upload storage.
 - [x] Run the web workout rendering, private photo cache, and plate-loading regressions in the shared Rails API parity gate.

@@ -20,6 +20,7 @@
         offline_form_exercise_type_value: workout_exercise.exercise.exercise_type
       } do |form| %>
     <%= hidden_field_tag "exercise_set[client_request_id]", SecureRandom.uuid %>
+    <%= hidden_field_tag :expected_machine_id, workout_exercise.machine_id, id: nil %>
     <div class="set-entry-form__header">
       <div>
         <span class="set-entry-form__context">New set</span>

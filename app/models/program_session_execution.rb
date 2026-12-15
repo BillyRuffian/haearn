@@ -101,18 +101,15 @@ class ProgramSessionExecution < ApplicationRecord
     end
   end
 
-  def progress_rows
-    exercises = if workout
-      relation = workout.workout_exercises
-      relation = relation.includes(:exercise_sets) unless relation.loaded?
-      relation.index_by(&:template_exercise_id)
-    else
-      {}
+  def progress_rows(entries: nil)
+    if !entries && workout
+      entries = workout.workout_exercises
+      entries = entries.includes(:exercise_sets) unless entries.loaded?
     end
+    exercises = (entries || []).group_by(&:template_exercise_id)
 
     prescription.map do |row|
-      workout_exercise = exercises[row['template_exercise_id']]
-      actual = workout_exercise&.exercise_sets&.count(&:working?).to_i
+      actual = exercises.fetch(row['template_exercise_id'], []).sum { |entry| entry.exercise_sets.count(&:working?) }
       target = row['target_sets'].to_i
       row.merge('actual_sets' => actual, 'complete' => target.positive? && actual >= target)
     end

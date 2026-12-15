@@ -98,7 +98,7 @@ class WebPushNotificationService
         retry
       end
 
-      Rails.logger.warn("[WebPush] Failed for subscription #{subscription.id}: #{e.class}: #{e.message}")
+      Rails.logger.warn("[WebPush] Failed for subscription #{subscription.id}: #{e.class}")
     rescue StandardError => e
       increment_delivery_metric(type: 'failure', host:, error_class: e.class.name)
 
@@ -107,7 +107,7 @@ class WebPushNotificationService
         retry
       end
 
-      Rails.logger.warn("[WebPush] Failed for subscription #{subscription.id}: #{e.class}: #{e.message}")
+      Rails.logger.warn("[WebPush] Failed for subscription #{subscription.id}: #{e.class}")
     end
   end
 

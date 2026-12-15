@@ -86,6 +86,7 @@ module Ai
 
       rows = entries.map { |entry| execution.prescription_for(entry) }
       return if rows.any?(&:nil?) || rows.map { |row| [ row['target_reps'], row['target_weight_kg'] ] }.uniq.size != 1
+      rows = rows.uniq { |row| row['template_exercise_id'] }
 
       { sets: rows.sum { |row| row['target_sets'].to_i }, reps: rows.first['target_reps'],
         weight_kg: rows.first['target_weight_kg']&.to_f, source: 'program_execution_snapshot' }

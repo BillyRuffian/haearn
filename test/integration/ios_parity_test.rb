@@ -3,6 +3,11 @@ require 'tmpdir'
 load Rails.root.join('bin/check_ios_parity')
 
 class IOSParityTest < ActionDispatch::IntegrationTest
+  PUBLIC_MOBILE_OPERATIONS = %w[
+    requestSignInCode verifySignInCode rotateMobileCredentials getMobileAccountCapabilities
+    requestMobileRegistrationCode verifyMobileRegistrationCode requestMobileRecoveryCode verifyMobileRecoveryCode
+  ].sort.freeze
+
   test 'every web route is tracked and has a parity inventory owner' do
     root = Rails.root.join('ios')
     features = YAML.safe_load_file(root.join('parity.yml')).fetch('features')
@@ -19,7 +24,86 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       'Review changed website routes and update ios/web_routes.txt and ios/parity.yml.'
   end
 
-  test 'web changes require review and established API responses cannot be removed' do
+  test 'each member feature names native sources and required simulator coverage' do
+    root = Rails.root.join('ios')
+    features = YAML.safe_load_file(root.join('parity.yml')).fetch('features').except('administration')
+    features.each do |name, feature|
+      sources = feature.fetch('native_sources')
+      assert_not_empty sources, "Identify the native implementation of #{name}."
+      sources.each do |source|
+        assert root.join('Haearn', source).file?, "Update the #{name} source mapping for #{source}."
+      end
+      assert_not_empty feature.fetch('required_ios_tests'), "Assign simulator coverage to #{name}."
+    end
+  end
+
+  test 'native results must cover the inventory and report new tests for classification' do
+    root = Rails.root.join('ios')
+    features = YAML.safe_load_file(root.join('parity.yml')).fetch('features').except('administration')
+    names = features.values.flat_map { |feature| feature.fetch('required_ios_tests') }.uniq
+    nodes = names.map { |name| { nodeType: 'Test Case', nodeIdentifier: name, name: name, result: 'Passed' } }
+    check = lambda do |cases|
+      Open3.capture2e(RbConfig.ruby, root.join('TestSupport/check_results.rb').to_s,
+        stdin_data: JSON.generate(testNodes: [ { nodeType: 'Test Suite', children: cases } ]))
+    end
+
+    output, status = check.call(nodes)
+    assert status.success?, output
+    removed = nodes.delete_at(names.index(features.fetch('accounts').fetch('required_ios_tests').first))
+    output, status = check.call(nodes)
+    assert_not status.success?
+    assert_includes output, "accounts (#{removed.fetch(:name)})"
+
+    output, status = check.call(nodes + [ removed.merge(result: 'Skipped') ])
+    assert_not status.success?
+    assert_includes output, 'Missing required iOS coverage'
+
+    output, status = check.call(nodes + [ removed, removed.merge(nodeIdentifier: 'NewTests/testNewFlow()') ])
+    assert_not status.success?
+    assert_includes output, 'Assign new iOS tests to a feature'
+  end
+
+  test 'every mobile controller route has a parity inventory owner' do
+    features = YAML.safe_load_file(Rails.root.join('ios/parity.yml')).fetch('features')
+    controllers = features.values.flat_map { |feature| feature.fetch('mobile_controllers') }
+    exposed = Rails.application.routes.routes.filter_map do |route|
+      controller = route.defaults[:controller]
+      controller.delete_prefix('api/v1/') if controller&.start_with?('api/v1/')
+    end
+    assert_empty exposed.uniq - controllers, 'Add each mobile controller to its feature in ios/parity.yml.'
+  end
+
+  test 'bearer-protected mobile HTTP operations reject a browser session and disable caching' do
+    contract = YAML.safe_load_file(Rails.root.join('ios/openapi.yml'))
+    operations = contract.fetch('paths').flat_map do |path, item|
+      item.slice(*IOSParityCheck::HTTP_METHODS).map { |method, operation| [ path, method, operation ] }
+    end
+    public_operations = operations.filter_map do |_, _, operation|
+      security = operation.fetch('security', contract.fetch('security'))
+      operation.fetch('operationId') if security.empty? || security.include?({})
+    end
+    assert_equal PUBLIC_MOBILE_OPERATIONS, public_operations.sort
+
+    sign_in_as(users(:system))
+    get settings_path
+    assert_response :ok
+
+    operations.each do |path, method, operation|
+      operation_id = operation.fetch('operationId')
+      next if PUBLIC_MOBILE_OPERATIONS.include?(operation_id)
+      # Action Cable authenticates the upgraded connection in mobile_coaching_connection_test.rb.
+      next if path == '/coaching-events' && method == 'get'
+
+      url = "/api/v1#{path.gsub(/\{[^}]+\}/, '2147483647')}"
+      body = %w[post patch put].include?(method) ? {} : nil
+      process method, url, params: body, as: :json
+      assert_response :unauthorized, "Expected bearer authentication for #{method.upcase} #{path}."
+      assert_equal({ 'error' => 'unauthorized' }, response.parsed_body, operation_id)
+      assert_equal 'no-store', response.headers['Cache-Control'], operation_id
+    end
+  end
+
+  test 'website and mobile API changes require review and established API responses cannot be removed' do
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, 'ios'))
       FileUtils.mkdir_p(File.join(root, 'app/controllers'))
@@ -66,6 +150,22 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       workouts['review'] = 'Confirmed both clients share the same behavior.'
       File.write(manifest_path, YAML.dump(manifest))
       assert_empty check.review_errors
+
+      api_directory = File.join(root, 'app/controllers/api/v1')
+      FileUtils.mkdir_p(api_directory)
+      api_controller = File.join(api_directory, 'dashboard_controller.rb')
+      File.write(api_controller, "# Rails API response change\n")
+      assert_includes check.review_errors.join, 'for progress'
+
+      features['progress']['mobile_controllers'].delete('dashboard')
+      File.write(manifest_path, YAML.dump({ 'features' => features }))
+      assert_includes check.review_errors.join, 'for progress'
+
+      features['progress']['mobile_controllers'] << 'dashboard'
+      features['progress']['review'] = 'Reviewed the native dashboard response.'
+      File.write(manifest_path, YAML.dump({ 'features' => features }))
+      assert_empty check.review_errors
+      File.delete(api_controller)
 
       contract_path = File.join(root, 'ios/openapi.yml')
       contract = YAML.safe_load_file(contract_path)

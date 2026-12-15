@@ -15,3 +15,9 @@ machine = account.gyms.first!.machines.create!(name: 'Cable stack', equipment_ty
   bytes = (Vips::Image.black(120, 90) + shade).jpegsave_buffer
   machine.photos.attach(io: StringIO.new(bytes), filename: 'equipment-fixture.jpg', content_type: 'image/jpeg')
 end
+
+# Keep the upload test independent of the UI account's sign-in code cooldown.
+uploader = User.create!(email_address: 'photo-upload@example.com', name: 'Photo Tester',
+  password: 'password', preferred_unit: 'kg')
+gym = uploader.gyms.create!(name: 'Photo Gym')
+gym.machines.create!(name: 'Photo Station', equipment_type: 'cables', display_unit: 'kg')

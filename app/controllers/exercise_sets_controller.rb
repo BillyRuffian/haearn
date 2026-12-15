@@ -13,17 +13,29 @@ class ExerciseSetsController < ApplicationController
   def create
     return create_offline_set if offline_workout_replay?
 
-    if (existing_set = existing_logged_set)
-      @exercise_set = existing_set
+    result = @workout.with_lock do
+      @workout_exercise.reload
+      @exercise_set = existing_logged_set
+      next :replayed if @exercise_set
+      next :equipment_changed if equipment_changed?
+
+      @exercise_set = build_logged_set
+      @exercise_set.save ? :saved : :invalid
+    end
+
+    if result == :replayed
       respond_to_replayed_create
       return
     end
 
-    # Build new set with auto-incremented position
-    @exercise_set = build_logged_set
+    if result == :equipment_changed
+      redirect_to workout_path(@workout, anchor: dom_id(@workout_exercise)),
+        alert: 'Equipment changed. Review the current equipment before logging this set.', status: :see_other
+      return
+    end
 
     respond_to do |format|
-      if @exercise_set.save
+      if result == :saved
         @workout.reload # Reload to get updated counts for stats display
         index = @workout_exercise.exercise_sets.count
         # Return multiple Turbo Streams: append new set, reset form, update stats
@@ -173,12 +185,17 @@ class ExerciseSetsController < ApplicationController
     return head :unprocessable_content if exercise_set_params[:client_request_id].blank?
 
     result = @workout.with_lock do
+      @workout_exercise.reload
       next :ok if existing_logged_set
-      next :conflict if @workout.completed?
+      next :conflict if @workout.completed? || equipment_changed?
 
       build_logged_set.save ? :ok : :unprocessable_content
     end
     result == :ok ? acknowledge_offline_workout(@workout) : head(result)
+  end
+
+  def equipment_changed?
+    params.key?(:expected_machine_id) && params[:expected_machine_id].to_s != @workout_exercise.machine_id.to_s
   end
 
   def existing_logged_set
@@ -205,14 +222,25 @@ class ExerciseSetsController < ApplicationController
   # Re-render the workout exercise card to reflect current and maximum volume.
   def append_volume_comparison_stream(streams)
     @workout_exercise.reload
+    template_id = @workout_exercise.template_exercise_id
+    prescription = if template_id
+      @workout.program_session_execution&.progress_rows&.find { |row| row['template_exercise_id'] == template_id }
+    end
     streams << turbo_stream.replace(dom_id(@workout_exercise),
       partial: 'workouts/workout_exercise',
       locals: {
         workout_exercise: @workout_exercise,
         workout: @workout,
         superset_label: superset_label_for(@workout_exercise),
-        volume_comparison: WorkoutExerciseVolumeComparison.for(@workout_exercise)
+        volume_comparison: WorkoutExerciseVolumeComparison.for(@workout_exercise),
+        prescription: prescription
       })
+    return unless prescription
+
+    progress = "#{prescription['actual_sets']}/#{prescription['target_sets']} sets"
+    @workout.workout_exercises.where(template_exercise_id: template_id).where.not(id: @workout_exercise.id).ids.each do |entry_id|
+      streams << turbo_stream.update("workout_exercise_prescription_#{entry_id}", progress)
+    end
   end
 
   def append_set_added_stream(streams)

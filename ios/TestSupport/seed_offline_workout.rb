@@ -20,3 +20,7 @@ session.mobile_credentials.sole.update!(access_expires_at: session.expires_at)
 File.write(File.join(fixture, 'offline-workout.json'), {
   access_token: access_token, workout_id: workout.id, exercise_id: removed.id
 }.to_json)
+
+%w[rotation other-session].each do |name|
+  User.create!(email_address: "#{name}@example.com", name: "Offline #{name}", password: 'password', preferred_unit: 'kg')
+end

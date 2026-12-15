@@ -109,6 +109,28 @@ class WorkoutExercise < ApplicationRecord
     save!
   end
 
+  def change_equipment!(machine_id)
+    session = workout
+    session.with_lock do
+      next unless session.in_progress?
+
+      reload
+      machine = session.gym.machines.active.find(machine_id) if machine_id.present?
+      next self if self.machine_id == machine&.id
+
+      unless exercise_sets.exists?
+        replace_context!(exercise: exercise, machine: machine)
+        next self
+      end
+
+      # Resume an existing entry for this setup if the athlete switches back or retries.
+      session.workout_exercises.where(exercise: exercise, machine: machine, template_exercise_id: template_exercise_id)
+        .order(id: :desc).first ||
+        WorkoutExerciseAppender.call(workout: session, exercise: exercise, machine: machine,
+          template_exercise_id: template_exercise_id)
+    end
+  end
+
   # Whether any variation modifiers are set
   def has_variations?
     grip_width.present? || stance.present? || incline_angle.present? || bar_type.present?

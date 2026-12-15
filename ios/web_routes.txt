@@ -104,6 +104,7 @@ GET /workouts/:id/share_text(.:format) workouts#share_text
 GET /workouts/:workout_id/workout_analyses(.:format) workout_analyses#index
 GET /workouts/:workout_id/workout_analyses/:id(.:format) workout_analyses#show
 GET /workouts/:workout_id/workout_exercises/:id(.:format) workout_exercises#show
+GET /workouts/:workout_id/workout_exercises/:id/change_equipment(.:format) workout_exercises#change_equipment
 GET /workouts/:workout_id/workout_exercises/:id/edit(.:format) workout_exercises#edit
 GET /workouts/:workout_id/workout_exercises/:id/swap_exercise(.:format) workout_exercises#swap_exercise
 GET /workouts/:workout_id/workout_exercises/:workout_exercise_id/exercise_sets/:id/edit(.:format) exercise_sets#edit
@@ -181,6 +182,7 @@ POST /workouts/:id/copy(.:format) workouts#copy
 POST /workouts/:workout_id/save_as_template(.:format) workout_templates#create_from_workout
 POST /workouts/:workout_id/workout_analyses(.:format) workout_analyses#create
 POST /workouts/:workout_id/workout_analyses/:id/read(.:format) workout_analyses#read
+POST /workouts/:workout_id/workout_exercises/:id/change_equipment(.:format) workout_exercises#change_equipment
 POST /workouts/:workout_id/workout_exercises/:id/generate_warmups(.:format) workout_exercises#generate_warmups
 POST /workouts/:workout_id/workout_exercises/:id/swap_exercise(.:format) workout_exercises#swap_exercise
 POST /workouts/:workout_id/workout_exercises/:workout_exercise_id/exercise_sets(.:format) exercise_sets#create

@@ -347,9 +347,10 @@ struct PrivatePhotoSource: View {
         processing = false
     }
 
-    private static func makeJPEG(_ data: Data) -> Data? {
+    static func makeJPEG(_ data: Data) -> Data? {
         guard data.count <= 30_000_000,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0,
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
@@ -360,7 +361,7 @@ struct PrivatePhotoSource: View {
         }
     }
 
-    private static func normalizeJPEG(_ image: UIImage) -> Data? {
+    static func normalizeJPEG(_ image: UIImage) -> Data? {
         let edge = max(image.size.width, image.size.height)
         guard edge > 0 else { return nil }
         let factor = min(1, 1_600 / edge)

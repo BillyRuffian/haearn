@@ -93,10 +93,7 @@ class WorkoutExercisesController < ApplicationController
     else
       if params[:select_exercise].present?
         @selected_exercise = Exercise.for_user(Current.user).find(params[:select_exercise])
-        @machines = @workout.gym.machines.active.with_attached_photos.ordered
-
-        recent_ids = @workout.gym.recently_used_machine_ids(@selected_exercise)
-        @recent_machines = @workout.gym.machines.active.with_attached_photos.in_order_of(:id, recent_ids)
+        load_equipment
       else
         @exercises = Exercise.for_user(Current.user)
         @exercises = @exercises.where('LOWER(name) LIKE LOWER(?)', "%#{params[:search]}%") if params[:search].present?
@@ -107,30 +104,44 @@ class WorkoutExercisesController < ApplicationController
     end
   end
 
+  def change_equipment
+    if request.post?
+      machine_id = params[:machine_id]
+      unless machine_id.nil? || (machine_id.is_a?(String) && machine_id.match?(/\A[1-9]\d*\z/))
+        return head :bad_request
+      end
+
+      entry = @workout_exercise.change_equipment!(machine_id)
+      if entry
+        redirect_to workout_path(@workout, anchor: dom_id(entry)), notice: 'Equipment updated.', status: :see_other
+      else
+        redirect_to @workout, alert: 'This workout has already finished.', status: :see_other
+      end
+    elsif @workout.in_progress?
+      @changing_equipment = true
+      @selected_exercise = @workout_exercise.exercise
+      load_equipment(excluding: @workout_exercise.machine_id)
+      render :swap_exercise
+    else
+      redirect_to @workout
+    end
+  end
+
   # POST /workouts/:workout_id/workout_exercises/:id/generate_warmups
   # Auto-generates warmup sets based on target working weight
   def generate_warmups
-    working_weight_kg = params[:working_weight_kg].to_f
+    created_sets = @workout.with_lock do
+      @workout_exercise.reload
+      if params.key?(:expected_machine_id) && params[:expected_machine_id].to_s != @workout_exercise.machine_id.to_s
+        next
+      end
 
-    # Convert from user's unit/machine display unit to kg if needed
-    if @workout_exercise.machine.present?
-      working_weight_kg = WeightConverter.machine_to_kg(
-        params[:working_weight].to_f,
-        @workout_exercise.machine,
-        fallback_unit: Current.user.preferred_unit
-      )
-    elsif params[:working_weight].present?
-      working_weight_kg = WeightConverter.to_kg(
-        params[:working_weight].to_f,
-        Current.user.preferred_unit
-      )
+      WarmupGenerator.create_for(workout_exercise: @workout_exercise, working_weight_kg: warmup_working_weight_kg)
     end
-
-    # Generate and create warmup sets
-    created_sets = WarmupGenerator.create_for(
-      workout_exercise: @workout_exercise,
-      working_weight_kg: working_weight_kg
-    )
+    unless created_sets
+      return redirect_to workout_path(@workout, anchor: dom_id(@workout_exercise)),
+        alert: 'Equipment changed. Review the current equipment before generating warmups.', status: :see_other
+    end
 
     respond_to do |format|
       if created_sets.any?
@@ -189,6 +200,25 @@ class WorkoutExercisesController < ApplicationController
 
   def set_workout_exercise
     @workout_exercise = @workout.workout_exercises.find(params[:id])
+  end
+
+  def load_equipment(excluding: nil)
+    scope = @workout.gym.machines.active.with_attached_photos
+    scope = scope.where.not(id: excluding) if excluding
+    recent_ids = @workout.gym.recently_used_machine_ids(@selected_exercise)
+    @machines = scope.ordered
+    @recent_machines = scope.in_order_of(:id, recent_ids)
+  end
+
+  def warmup_working_weight_kg
+    if @workout_exercise.machine
+      WeightConverter.machine_to_kg(params[:working_weight].to_f, @workout_exercise.machine,
+        fallback_unit: Current.user.preferred_unit)
+    elsif params[:working_weight].present?
+      WeightConverter.to_kg(params[:working_weight].to_f, Current.user.preferred_unit)
+    else
+      params[:working_weight_kg].to_f
+    end
   end
 
   # Compute superset label (e.g. "A1", "A2") for re-rendering the workout_exercise partial

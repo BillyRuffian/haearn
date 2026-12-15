@@ -209,16 +209,26 @@ struct DataExportScreen: View {
     }
 }
 
-private final class ExportFile: Identifiable {
+final class ExportFile: Identifiable {
+    private static let directoryName = "HaearnAccountExports"
+    private static let launchCleanup: Void = discardInterruptedExports(in: FileManager.default.temporaryDirectory)
     let id = UUID()
     let url: URL
 
-    init(export: AccountExport) throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: id.uuidString, directoryHint: .isDirectory)
+    static func prepareForLaunch() {
+        _ = launchCleanup
+    }
+
+    init(export: AccountExport, temporaryDirectory: URL? = nil) throws {
         let name = URL(filePath: export.filename).lastPathComponent
         guard !name.isEmpty, name == export.filename, name != ".", name != ".." else { throw APIError.invalidResponse }
+        if temporaryDirectory == nil { Self.prepareForLaunch() }
+        let base = temporaryDirectory ?? FileManager.default.temporaryDirectory
+        let folder = base.appending(path: Self.directoryName, directoryHint: .isDirectory)
+            .appending(path: id.uuidString, directoryHint: .isDirectory)
         url = folder.appending(path: name)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
         do { try Data(export.content.utf8).write(to: url, options: [.atomic, .completeFileProtection]) }
         catch {
             try? FileManager.default.removeItem(at: folder)
@@ -226,14 +236,40 @@ private final class ExportFile: Identifiable {
         }
     }
 
-    deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    func discard() {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    deinit { discard() }
+
+    static func discardInterruptedExports(in directory: URL) {
+        let files = FileManager.default
+        try? files.removeItem(at: directory.appending(path: directoryName, directoryHint: .isDirectory))
+
+        // Older versions staged just one server-named export per UUID directory.
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        guard let children = try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }
+        for folder in children where UUID(uuidString: folder.lastPathComponent) != nil {
+            guard let info = try? folder.resourceValues(forKeys: keys),
+                  info.isDirectory == true, info.isSymbolicLink == false,
+                  let contents = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey]),
+                  contents.count == 1, let export = contents.first,
+                  (try? export.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+            let pattern = #"^haearn-(?:\d{4}-\d{2}-\d{2}\.json|(?:workouts|records)-\d{4}-\d{2}-\d{2}\.csv)$"#
+            if export.lastPathComponent.range(of: pattern, options: .regularExpression) != nil {
+                try? files.removeItem(at: folder)
+            }
+        }
+    }
 }
 
 private struct DataExportShare: UIViewControllerRepresentable {
     let file: ExportFile
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [file.url], applicationActivities: nil)
+        let activity = UIActivityViewController(activityItems: [file.url], applicationActivities: nil)
+        activity.completionWithItemsHandler = { [file] _, _, _, _ in file.discard() }
+        return activity
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

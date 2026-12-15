@@ -171,7 +171,7 @@ private struct EquipmentPhotoImage: View {
     }
 }
 
-private struct EquipmentPhotoUpload: View {
+struct EquipmentPhotoUpload: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: HaearnModel
     let machineId: Int

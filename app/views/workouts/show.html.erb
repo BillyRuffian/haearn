@@ -182,7 +182,7 @@
           sortable_url_value: reorder_blocks_workout_path(@workout) 
         } : {} do %>
       <% @workout_blocks.each do |block| %>
-        <%= render "workout_block", block: block, workout: @workout, volume_comparisons: @volume_comparisons %>
+        <%= render "workout_block", block: block, workout: @workout, volume_comparisons: @volume_comparisons, prescription_progress: @prescription_progress %>
       <% end %>
     <% end %>
   </div>

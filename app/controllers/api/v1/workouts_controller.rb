@@ -6,7 +6,7 @@ module Api
       TRACKING_FIELDS = MobileWorkoutSetPayload::TRACKING_FIELDS
 
       before_action :find_workout, only: %i[
-        show finish repeat continue update_notes update_times change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise replace_exercise move_exercise equipment exercise_equipment exercise_context generate_warmups update_exercise_notes update_variations create_set update_set duplicate_set delete_set
+        show finish repeat continue update_notes update_times change_gym reorder_blocks destroy share_text save_template add_exercise remove_exercise replace_exercise change_equipment move_exercise equipment exercise_equipment exercise_context generate_warmups update_exercise_notes update_variations create_set update_set duplicate_set delete_set
       ]
 
       def index
@@ -213,6 +213,18 @@ module Api
         end
       end
 
+      def change_equipment
+        machine_id = params[:machine_id]
+        unless params.key?(:machine_id) && (machine_id.nil? || positive_id?(machine_id))
+          return render_error(:bad_request, 'invalid_request')
+        end
+
+        entry = find_exercise.change_equipment!(machine_id)
+        return render_error(:conflict, 'workout_finished') unless entry
+
+        render json: { workout: detail, workout_exercise_id: entry.id }
+      end
+
       def exercise_context
         entry = find_exercise
         history = WorkoutSetHistory.new(entry)
@@ -241,6 +253,7 @@ module Api
 
         candidate_ids = WarmupGenerator::DEFAULT_PROGRESSION.each_index.map { |index| warmup_request_id(request_id, index) }
         outcome = @workout.with_lock do
+          entry.reload
           if entry.exercise_sets.exists?(client_request_id: candidate_ids)
             next :saved
           end
@@ -278,6 +291,7 @@ module Api
         end
 
         saved = @workout.with_lock do
+          exercise.reload
           existing = exercise.exercise_sets.find_by(client_request_id: request_id)
           next :saved if existing
           next :workout_finished unless @workout.in_progress?
@@ -320,6 +334,7 @@ module Api
       def update_set
         exercise = find_exercise
         updated = @workout.with_lock do
+          exercise.reload
           next false if params.key?(:logging_context) && logging_context(exercise) != logging_context_input
 
           exercise.exercise_sets.find(params[:set_id]).update!(set_input(exercise))
@@ -505,11 +520,14 @@ module Api
       end
 
       def detail
-        blocks = @workout.workout_blocks.includes(workout_exercises: %i[exercise machine exercise_sets template_exercise])
+        blocks = @workout.workout_blocks.includes(workout_exercises: %i[exercise machine exercise_sets template_exercise]).to_a
+        execution = @workout.program_session_execution
+        progress = execution&.progress_rows(entries: blocks.flat_map(&:workout_exercises))&.index_by { |row| row['template_exercise_id'] } || {}
         summary(@workout).merge(gym_id: @workout.gym_id, notes: @workout.notes, can_continue: @workout.can_continue?, supports_exercise_editing: true,
+          supports_equipment_change: true,
           variation_options: variation_options, program_session: program_session_payload, blocks: blocks.map do |block|
             { id: block.id, rest_seconds: block.rest_seconds,
-              exercises: block.workout_exercises.sort_by(&:position).map { |exercise| exercise_payload(exercise) } }
+              exercises: block.workout_exercises.sort_by(&:position).map { |exercise| exercise_payload(exercise, progress[exercise.template_exercise_id]) } }
           end)
       end
 
@@ -530,7 +548,7 @@ module Api
         }
       end
 
-      def exercise_payload(entry)
+      def exercise_payload(entry, prescription)
         machine = entry.machine
         unit = machine&.display_unit.presence || mobile_user.preferred_unit
         {
@@ -542,14 +560,13 @@ module Api
           variations: entry.attributes.slice(*WorkoutExercise::VARIATION_FIELDS.map(&:to_s)).transform_values(&:presence),
           variation_summary: entry.variation_summary.presence,
           plate_loaded: machine&.plate_loaded? || false,
-          prescription: prescription_payload(entry),
+          prescription: prescription_payload(entry, prescription),
+          prescription_working_set_count: prescription&.fetch('actual_sets'),
           sets: entry.exercise_sets.sort_by { |set| [ set.position, set.id ] }.map { |set| set_payload(set, entry) }
         }
       end
 
-      def prescription_payload(entry)
-        execution = @workout.program_session_execution
-        prescription = execution&.prescription_for(entry)
+      def prescription_payload(entry, prescription)
         return unless prescription
 
         weight = prescription['target_weight_kg'].to_f

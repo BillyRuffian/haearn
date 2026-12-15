@@ -1257,6 +1257,36 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /workouts/{id}/exercises/{workout_exercise_id}/equipment:
+    parameters:
+      - { $ref: "#/components/parameters/WorkoutId" }
+      - { $ref: "#/components/parameters/ExerciseId" }
+    patch:
+      operationId: changeWorkoutExerciseEquipment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [machine_id]
+              properties:
+                machine_id: { type: [integer, 'null'], minimum: 1, description: Use null for no equipment. }
+      responses:
+        "200":
+          description: The refreshed workout and entry to use for the chosen equipment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workout, workout_exercise_id]
+                properties:
+                  workout: { $ref: "#/components/schemas/WorkoutDetail" }
+                  workout_exercise_id: { type: integer, minimum: 1 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /workouts/{id}/exercises/{workout_exercise_id}/block:
     parameters:
       - { $ref: "#/components/parameters/WorkoutId" }
@@ -2967,6 +2997,7 @@ components:
             gym_id: { type: integer, minimum: 1 }
             notes: { type: [string, 'null'] }
             can_continue: { type: boolean }
+            supports_equipment_change: { type: boolean }
             program_session:
               type: [object, 'null']
               required: [name, program, scheduled_on, adherence_score]
@@ -3027,6 +3058,7 @@ components:
                 sets: { type: integer }
                 reps: { type: [integer, "null"] }
                 weight: { type: [number, "null"] }
+        prescription_working_set_count: { type: [integer, 'null'], minimum: 0, description: Working sets logged for this prescription across equipment. }
         logging_context: { $ref: "#/components/schemas/WorkoutLoggingContext" }
         sets:
           type: array
