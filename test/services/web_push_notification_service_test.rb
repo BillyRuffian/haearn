@@ -104,6 +104,23 @@ class WebPushNotificationServiceTest < ActiveSupport::TestCase
     assert_empty metrics[:failures_by_host_and_error]
   end
 
+  test 'push delivery warnings omit provider messages containing subscription secrets' do
+    endpoint = 'https://updates.push.example/private-subscription-url'
+    subscription = @user.push_subscriptions.create!(endpoint:, p256dh_key: 'test-key', auth_key: 'test-auth')
+    client = FakePushClient.new(failures: { endpoint => [ PushBoom.new("Delivery failed for #{endpoint}") ] })
+    output = StringIO.new
+    logger = ActiveSupport::Logger.new(output)
+    Rails.logger.broadcast_to(logger)
+    begin
+      WebPushNotificationService.new(user: @user, push_client: client, push_config: FakeConfig.new(true, {}),
+        metrics_cache_store: @cache_store).deliver_notification(@notification)
+    ensure
+      Rails.logger.stop_broadcasting_to(logger)
+    end
+    assert_includes output.string, "subscription #{subscription.id}: #{PushBoom.name}"
+    refute_includes output.string, endpoint
+  end
+
   test 'records failure counters by endpoint host and error class' do
     endpoint = 'https://fcm.googleapis.com/fcm/send/fail-case'
     @user.push_subscriptions.create!(

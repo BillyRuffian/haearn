@@ -61,6 +61,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [ ] Verify APNs delivery with the provisioned app and server credentials on a physical iPhone.
 - [ ] Complete the remaining member workflows in the parity inventory and verify signed-device behavior.
 - [x] Add the route inventory, OpenAPI compatibility check, required simulator test check, and iOS parity workflow.
+- [x] Redact member notes, gym locations, body measurements, upload metadata, authorization headers and push credentials from Rails diagnostics. Keep provider error messages out of push logs.
 - [x] Require a feature review for mobile API controller changes. Check that every private mobile HTTP operation rejects browser session credentials and returns a no-store response.
 - [x] Cover private modal views before app-switcher snapshots. Remove protected export copies after sharing and clear interrupted exports on relaunch.
 - [x] Verify hosted CI and required branch checks, then deploy the Rails revision from native review PR #95.

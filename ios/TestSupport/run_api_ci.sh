@@ -31,6 +31,7 @@ bin/rails test \
   test/integration/mobile_progress_photos_test.rb \
   test/integration/mobile_equipment_photos_test.rb \
   test/integration/mobile_extended_workflows_test.rb \
+  test/services/web_push_notification_service_test.rb \
   test/integration/mobile_push_test.rb \
   test/integration/ios_parity_test.rb
 bundle exec rspec \
