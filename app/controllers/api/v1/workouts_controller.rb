@@ -253,6 +253,7 @@ module Api
 
         candidate_ids = WarmupGenerator::DEFAULT_PROGRESSION.each_index.map { |index| warmup_request_id(request_id, index) }
         outcome = @workout.with_lock do
+          entry.reload
           if entry.exercise_sets.exists?(client_request_id: candidate_ids)
             next :saved
           end
@@ -290,6 +291,7 @@ module Api
         end
 
         saved = @workout.with_lock do
+          exercise.reload
           existing = exercise.exercise_sets.find_by(client_request_id: request_id)
           next :saved if existing
           next :workout_finished unless @workout.in_progress?
@@ -332,6 +334,7 @@ module Api
       def update_set
         exercise = find_exercise
         updated = @workout.with_lock do
+          exercise.reload
           next false if params.key?(:logging_context) && logging_context(exercise) != logging_context_input
 
           exercise.exercise_sets.find(params[:set_id]).update!(set_input(exercise))

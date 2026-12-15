@@ -225,6 +225,7 @@
               method: :post,
               class: "warmup-generator-form",
               data: { turbo_frame: "_top" } do |form| %>
+            <%= hidden_field_tag :expected_machine_id, workout_exercise.machine_id, id: nil %>
             <div class="d-flex align-items-end gap-2">
               <div class="flex-grow-1">
                 <label class="form-label small text-muted mb-1">Working Weight (<%= input_unit %>)</label>

@@ -125,27 +125,18 @@ class WorkoutExercisesController < ApplicationController
   # POST /workouts/:workout_id/workout_exercises/:id/generate_warmups
   # Auto-generates warmup sets based on target working weight
   def generate_warmups
-    working_weight_kg = params[:working_weight_kg].to_f
+    created_sets = @workout.with_lock do
+      @workout_exercise.reload
+      if params.key?(:expected_machine_id) && params[:expected_machine_id].to_s != @workout_exercise.machine_id.to_s
+        next
+      end
 
-    # Convert from user's unit/machine display unit to kg if needed
-    if @workout_exercise.machine.present?
-      working_weight_kg = WeightConverter.machine_to_kg(
-        params[:working_weight].to_f,
-        @workout_exercise.machine,
-        fallback_unit: Current.user.preferred_unit
-      )
-    elsif params[:working_weight].present?
-      working_weight_kg = WeightConverter.to_kg(
-        params[:working_weight].to_f,
-        Current.user.preferred_unit
-      )
+      WarmupGenerator.create_for(workout_exercise: @workout_exercise, working_weight_kg: warmup_working_weight_kg)
     end
-
-    # Generate and create warmup sets
-    created_sets = WarmupGenerator.create_for(
-      workout_exercise: @workout_exercise,
-      working_weight_kg: working_weight_kg
-    )
+    unless created_sets
+      return redirect_to workout_path(@workout, anchor: dom_id(@workout_exercise)),
+        alert: 'Equipment changed. Review the current equipment before generating warmups.', status: :see_other
+    end
 
     respond_to do |format|
       if created_sets.any?
@@ -212,6 +203,17 @@ class WorkoutExercisesController < ApplicationController
     recent_ids = @workout.gym.recently_used_machine_ids(@selected_exercise)
     @machines = scope.ordered
     @recent_machines = scope.in_order_of(:id, recent_ids)
+  end
+
+  def warmup_working_weight_kg
+    if @workout_exercise.machine
+      WeightConverter.machine_to_kg(params[:working_weight].to_f, @workout_exercise.machine,
+        fallback_unit: Current.user.preferred_unit)
+    elsif params[:working_weight].present?
+      WeightConverter.to_kg(params[:working_weight].to_f, Current.user.preferred_unit)
+    else
+      params[:working_weight_kg].to_f
+    end
   end
 
   # Compute superset label (e.g. "A1", "A2") for re-rendering the workout_exercise partial

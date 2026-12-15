@@ -220,6 +220,13 @@ class MobileWorkoutSetsTest < ActionDispatch::IntegrationTest
       assert_equal switched.id, response.parsed_body.fetch('workout_exercise_id')
     end
     assert_nil switched.reload.machine_id
+    stale_context = { exercise_id: switched.exercise_id, machine_id: machine.id, unit: 'lbs', weight_ratio: 1 }
+    post "/api/v1/workouts/#{workout.id}/exercises/#{switched.id}/sets",
+      params: { client_request_id: SecureRandom.uuid, exercise_set: { reps: 8 }, logging_context: stale_context },
+      headers: owner, as: :json
+    assert_response :conflict
+    assert_empty switched.exercise_sets.reload
+
     workout.update!(finished_at: Time.current)
     patch url, params: { machine_id: machine.id }, headers: owner, as: :json
     assert_response :conflict

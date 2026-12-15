@@ -30,6 +30,16 @@ RSpec.describe 'Workout UI regressions', type: :request do
     expect(entry.reload.machine_id).to eq(machine.id)
     expect(original_set.reload.workout_exercise_id).to eq(entry.id)
     expect(selected.exercise_sets).to be_empty
+
+    post change_equipment_workout_workout_exercise_path(workout, selected)
+    expect(selected.reload.machine_id).to be_nil
+    warmup_path = generate_warmups_workout_workout_exercise_path(workout, selected)
+    expect { post warmup_path, params: { expected_machine_id: alternative.id, working_weight: 60 } }
+      .not_to change(ExerciseSet, :count)
+    expect(response).to have_http_status(:see_other)
+
+    expect { post warmup_path, params: { expected_machine_id: '', working_weight: 60 } }
+      .to change(ExerciseSet, :count).by_at_least(1)
   end
 
   it 'uses owner-scoped equipment photo URLs in workout previews and thumbnails' do
