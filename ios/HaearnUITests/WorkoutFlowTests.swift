@@ -572,9 +572,11 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["9 reps"].waitForExistence(timeout: 10))
         let automaticRest = try XCTUnwrap(Int(clock.label.split(separator: " ").first ?? ""))
         XCTAssertGreaterThan(automaticRest, 90)
-        checkSetSwipes(app)
-        let loggedSets = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "logged-set-"))
-        loggedSets.element(boundBy: loggedSets.count - 1).tap()
+        // Edit the set while its effort label identifies it uniquely. A swipe
+        // action can leave the list dismissing its controls after deletion.
+        let savedSet = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "logged-set-"))
+            .containing(.staticText, identifier: "RPE 8").firstMatch
+        tapWhenReady(savedSet)
         let setEditor = app.navigationBars["Edit set"]
         XCTAssertTrue(setEditor.waitForExistence(timeout: 8))
         replaceText(in: app.textFields["set-rir"], with: "2")
@@ -584,6 +586,8 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["RIR 2"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["RPE 8"].exists)
         attachScreenshot(app, named: "Focused exercise")
+        checkSetSwipes(app)
+        XCTAssertTrue(app.staticTexts["RIR 2"].waitForExistence(timeout: 8))
         let extensionButton = app.buttons["Add 15 seconds"]
         XCTAssertTrue(extensionButton.waitForExistence(timeout: 8))
         let beforeExtension = try XCTUnwrap(Int(clock.label.split(separator: " ").first ?? ""))

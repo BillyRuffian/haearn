@@ -46,6 +46,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add encrypted, session-bound APNs registrations and native delivery for review and eligible server rest alerts, with exact review routing.
 - [x] Add native exercise replacement and moving existing exercises between workout blocks while preserving logged sets.
 - [x] Change equipment from an active exercise on the website and iPhone. Keep logged sets on their original equipment and retain progress toward the saved prescription.
+- [x] Select the saved set by its effort label before swipe actions and allow 60 minutes for the complete hosted simulator suite.
 - [x] Link member features to native source files and required simulator tests. Fail parity checks for missing sources, missing results or unmapped tests.
 - [x] Require a simulator round trip for equipment photo preparation, upload, retry, retrieval and removal against isolated Rails storage.
 - [x] Add equipment photos from the iPhone workout exercise using the camera or Photos.
