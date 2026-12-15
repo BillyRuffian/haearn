@@ -12,16 +12,14 @@ final class MobileAPITests: XCTestCase {
         }
 
         let api = MobileAPI()
-        let challenge = try await api.challenge(email: "two@example.com", password: "password")
+        let challenge = try await api.challenge(email: "photo-upload@example.com", password: "password")
         _ = try await api.verify(challengeId: challenge, code: "31415926")
         addTeardownBlock { try await api.signOut() }
 
-        var machines: [MachineRecord] = []
-        for gym in try await api.libraryGyms() {
-            let detail = try await api.libraryGym(gym.id)
-            machines += detail.machines ?? []
-        }
-        let machine = try XCTUnwrap(machines.first { $0.name == "Cable stack" })
+        let gyms = try await api.libraryGyms()
+        let gym = try XCTUnwrap(gyms.first { $0.name == "Photo Gym" })
+        let detail = try await api.libraryGym(gym.id)
+        let machine = try XCTUnwrap(detail.machines?.first { $0.name == "Photo Station" })
         let original = try await api.equipmentPhotos(machineId: machine.id)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
