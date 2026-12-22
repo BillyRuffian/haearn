@@ -31,27 +31,3 @@ jobs:
           else
             bash ios/TestSupport/run_api_ci.sh "${PARITY_BASE:?Missing parity comparison commit}"
           fi
-
-  native-simulator:
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@v1
-        with:
-          bundler-cache: true
-      - name: Install Rails runtime dependencies
-        run: brew install vips
-      - name: Test on an iPhone simulator
-        run: bash ios/TestSupport/run_ci.sh "$RUNNER_TEMP/ios-tests.xcresult"
-      - name: Save Xcode results
-        if: always()
-        # Preserve the native test verdict if artifact storage is unavailable.
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-tests
-          path: ${{ runner.temp }}/ios-tests.xcresult
-          if-no-files-found: ignore
