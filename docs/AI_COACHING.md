@@ -8,7 +8,7 @@ Set `OPENAI_API_KEY` in the Rails **web and job worker** environment, or add an 
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `OPENAI_WORKOUT_MODEL` | `gpt-5-mini` | Structured-output-compatible model |
+| `OPENAI_WORKOUT_MODEL` | `gpt-6.3-astra` | Fast mode with low reasoning effort for this model only |
 | `OPENAI_WORKOUT_TIMEOUT` | `90` | API deadline in seconds, clamped to 5–300 |
 | `OPENAI_WORKOUT_HISTORY_SESSIONS` | `6` | Prior sessions per exact exercise/machine, clamped to 1–8 |
 | `OPENAI_WORKOUT_MAX_OUTPUT_TOKENS` | `6000` | Output budget including reasoning, clamped to 1,000–16,000 |
@@ -68,6 +68,8 @@ Diagnostics store controlled error codes/classes and log analysis IDs/error clas
 The admin dashboard's **AI usage & estimated costs** section covers reviews requested in the rolling last 30 days, with explicit timestamps and timezone. It groups workout coaching and weekly reviews by the model saved on each record, including failed reviews when a response supplied usage. Two indexed, grouped SQL queries aggregate usage without loading private prompts, notes, or individual review records, and no provider API call occurs when viewing the panel.
 
 `Ai::TokenPricing` contains standard USD rates verified on September 15, 2026 against [OpenAI's GPT-5 mini documentation](https://developers.openai.com/api/docs/models/gpt-5-mini): $0.25 per million uncached input tokens, $0.025 cached input, and $2.00 output, for `gpt-5-mini` and `gpt-5-mini-2025-08-07`. Cached tokens are subtracted from total input before applying the uncached rate. Reasoning tokens are already included in output and are never added again. Calculations retain decimal precision until display.
+
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) workout reviews use Fast mode. As of December 22, 2026 the short-context Fast rates per million tokens are $16 input, $0.80 cached input and $80 output. The report uses the returned tier and excludes separate cache writes. Unknown Astra tiers remain unpriced.
 
 The weekly `gpt-5.4-mini` model uses separately verified rates from [its official model page](https://developers.openai.com/api/docs/models/gpt-5.4-mini), checked September 23, 2026: $0.75 input, $0.075 cached input, and $4.50 output per million tokens. The admin report prices it independently of workout reviews.
 

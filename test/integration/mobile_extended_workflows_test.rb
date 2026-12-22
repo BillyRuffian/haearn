@@ -504,6 +504,33 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_response :conflict
   end
 
+  test 'failed coaching hides provider metadata and repeated mobile retries queue one replacement' do
+    workout = workouts(:previous_logging)
+    failed = workout.workout_analyses.create!(request_key: 'failed-review', model: 'retired-model', prompt_version: 'test',
+      workout_finished_at: workout.finished_at, status: 'failed', error_message: 'model_not_found',
+      input_data: { private: 'private-context' }, token_usage: { service_tier: 'fast' }, response_id: 'provider-id')
+    path = "/api/v1/workouts/#{workout.id}/coaching"
+    headers = bearer(workout.user)
+    get path, headers: headers
+    assert_response :ok
+    assert_equal 'failed', response.parsed_body.dig('review', 'status')
+    assert_no_match(/model_not_found|private-context|retired-model|service_tier|provider-id/, response.body)
+
+    assert_difference('WorkoutAnalysis.count', 1) do
+      post path, params: {}, as: :json, headers: bearer(users(:two))
+      assert_response :not_found
+      ids = 2.times.map do
+        post path, params: {}, as: :json, headers: headers
+        assert_response :accepted
+        assert_equal 'pending', response.parsed_body.fetch('status')
+        response.parsed_body.fetch('id')
+      end
+      assert_equal ids.first, ids.last
+      assert_equal Ai::Config.model, workout.workout_analyses.in_flight.sole.model
+    end
+    assert failed.reload.failed?
+  end
+
   test 'review history returns the published version without private prompt context and reads only that version' do
     workout = workouts(:previous_logging)
     record = workout.workout_analyses.create!(request_key: 'native-review', model: 'test', prompt_version: 'test',

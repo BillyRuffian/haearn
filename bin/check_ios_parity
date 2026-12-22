@@ -17,7 +17,7 @@ class IOSParityCheck
 
     previous_features = YAML.safe_load(read_git('show', "#{@base}:ios/parity.yml"), aliases: true).fetch('features')
     current_features = read_yaml('ios/parity.yml').fetch('features')
-    impacted_features = changed_rails_paths.flat_map do |path|
+    impacted_features = (changed_rails_paths | changed_route_controllers).flat_map do |path|
       matches = affected_features(path, previous_features) | affected_features(path, current_features)
       matches.empty? ? [ 'shared' ] : matches
     end.uniq
@@ -49,6 +49,16 @@ class IOSParityCheck
     tracked = read_git('diff', '--name-only', '--no-renames', '-z', @base, '--')
     untracked = read_git('ls-files', '--others', '--exclude-standard', '-z')
     (tracked.split("\0") | untracked.split("\0")).select { |path| path.start_with?('app/', 'config/', 'db/') }
+  end
+
+  # Route-only changes can expose an existing controller action without touching
+  # its implementation. Include both sides so retiring a route also needs review.
+  def changed_route_controllers
+    diff = read_git('diff', '--no-ext-diff', '--no-color', '--unified=0', @base, '--', 'ios/web_routes.txt')
+    diff.lines.filter_map do |line|
+      controller = line[/\A[+-].*\s([\w\/]+)#\w+\s*\z/, 1]
+      "app/controllers/#{controller}_controller.rb" if controller
+    end
   end
 
   def affected_features(path, features)

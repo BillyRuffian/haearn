@@ -12,19 +12,43 @@ RSpec.describe AnalyseWorkoutJob, type: :job do
     analysis
     expect(OpenAI::Client).to receive(:new).with(api_key: 'test-key-never-sent', timeout: 90, max_retries: 0).and_return(openai_sdk)
     expect(responses_api).to receive(:create).once do |request|
-      expect(request).to include(model: 'gpt-5-mini', store: false, max_output_tokens: 6000)
+      expect(request).to include(model: 'gpt-6.3-astra', service_tier: :fast, reasoning: { effort: :low }, store: false, max_output_tokens: 6000)
       expect(request[:instructions]).to include('One weak session is not a plateau')
       expect(request.dig(:text, :format)).to include(type: :json_schema, strict: true, schema: Ai::WorkoutAnalysisSchema::SCHEMA)
       expect(JSON.parse(request[:input])).to eq(context)
-      api_response(data)
+      api_response(data).tap { |response| response.service_tier = :fast }
     end
 
     expect { 2.times { described_class.perform_now(analysis.id) } }.not_to change(WorkoutAnalysis, :count)
     expect(analysis.reload).to have_attributes(status: 'completed', summary: data.dig('overall', 'summary'),
       response_data: data, input_data: context, response_id: 'resp_coaching_test')
     expect(analysis.analysed_at).to be_present
-    expect(analysis.token_usage).to include('input_tokens' => 1000, 'output_tokens' => 200)
+    expect(analysis.token_usage).to include('service_tier' => 'fast', 'input_tokens' => 1000, 'output_tokens' => 200)
     expect(workout.reload).to be_completed
+  end
+
+  it 'records model unavailability without retaining provider details or retrying' do
+    target = analysis
+    clear_enqueued_jobs
+    error = OpenAI::Errors::NotFoundError.new(url: URI('https://api.openai.com/v1/responses'), status: 404,
+      headers: {}, body: { error: { code: 'model_not_found', message: 'private details' } }, request: nil, response: nil)
+    allow(responses_api).to receive(:create).and_raise(error)
+
+    described_class.perform_now(target.id)
+
+    expect(target.reload).to have_attributes(status: 'failed', error_message: 'model_not_found')
+    expect(described_class).not_to have_been_enqueued
+  end
+
+  it 'preserves saved model overrides without specifying an Astra tier' do
+    analysis.update!(model: 'gpt-5.4-mini')
+    expect(responses_api).to receive(:create) do |request|
+      expect(request[:model]).to eq('gpt-5.4-mini')
+      expect(request.keys & %i[service_tier reasoning]).to be_empty
+      api_response(data)
+    end
+    described_class.perform_now(analysis.id)
+    expect(analysis.reload).to be_completed
   end
 
   it 'allows nullable next-session recommendations' do

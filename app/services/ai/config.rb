@@ -1,12 +1,14 @@
 module Ai
   class Config
+    ASTRA_MODEL = 'gpt-6.3-astra'.freeze
+
     class << self
       def api_key
         ENV['OPENAI_API_KEY'].presence || Rails.application.credentials.dig(:openai, :api_key)
       end
 
       def model
-        ENV.fetch('OPENAI_WORKOUT_MODEL', 'gpt-5-mini')
+        ENV.fetch('OPENAI_WORKOUT_MODEL', ASTRA_MODEL)
       end
 
       def prompt_version

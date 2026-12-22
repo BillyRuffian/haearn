@@ -177,7 +177,13 @@ final class WorkoutFlowTests: XCTestCase {
         tapWhenReady(app.buttons["Workout coaching"])
         XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 20))
 
-        _ = try await publishCoaching(fixture)
+        let failedID = try await publishCoaching(fixture, failPending: true)
+        XCTAssertTrue(app.staticTexts["Coaching is unavailable for this attempt."].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["model_not_found"].exists)
+        tapWhenReady(app.buttons["Request another review"])
+        XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 10))
+        let retryID = try await publishCoaching(fixture)
+        XCTAssertNotEqual(failedID, retryID)
         XCTAssertTrue(app.staticTexts["Live coaching review 1"].waitForExistence(timeout: 10))
         app.buttons["coaching-version-\(fixture.previousReviewID)"].tap()
         let historical = app.staticTexts["An earlier coaching review"]
@@ -221,9 +227,9 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func publishCoaching(_ fixture: LiveCoachingFixture) async throws -> Int {
+    private func publishCoaching(_ fixture: LiveCoachingFixture, failPending: Bool = false) async throws -> Int {
         struct Published: Decodable { let id: Int }
-        let request = try coachingRequest("publish_coaching", fixture: fixture)
+        let request = try coachingRequest(failPending ? "fail_coaching" : "publish_coaching", fixture: fixture)
         for _ in 0..<100 {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode
@@ -530,11 +536,10 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(clock.waitForExistence(timeout: 8))
         checkRestTimerExpansion(app, countdown: clock)
         let subtract = app.buttons["Subtract 15 seconds"]
-        for _ in 0..<20 {
-            if !subtract.exists { break }
-            subtract.tap()
-        }
-        XCTAssertTrue(app.staticTexts["Rest complete"].waitForExistence(timeout: 8))
+        // Reduce the 90-second default to 30. Let the timer expire naturally
+        // so XCTest never tries to tap a control during the completion transition.
+        for _ in 0..<4 { subtract.tap() }
+        XCTAssertTrue(app.staticTexts["Rest complete"].waitForExistence(timeout: 40))
         attachScreenshot(app, named: "Rest timer complete")
         app.buttons["Dismiss"].tap()
         XCTAssertTrue(startTimer.waitForExistence(timeout: 8))

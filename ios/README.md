@@ -59,6 +59,8 @@ Leave simulator signing enabled so the UI suite can exercise the real Keychain. 
 
 ## Run the CI checks locally
 
+Run the iPhone simulator suite locally before merging. GitHub runs the API contract, Rails and security checks. Record the tested commit and result in the pull request. Keep Xcode results local.
+
 On a Mac with the project’s Ruby bundle, libvips, Node.js and an Xcode iPhone simulator installed, run `bin/ci-ios` from the repo. It runs the same Rails API, route, workout HTML and browser JavaScript tests as the hosted parity check. It checks compatibility and review against the merge base with `origin/main` and verifies all required simulator tests. Both suites use scratch databases and upload directories. Pass a base ref as the first argument and a new `.xcresult` path as the second to override the defaults.
 
 Use `bin/ci` for the Rails lint, security, and application suite. Run `bash ios/TestSupport/run_api_ci.sh origin/main` for the Rails and browser parity checks alone. For simulator-only work, use `bash ios/TestSupport/run_ci.sh`. Set `HAEARN_FIXTURE_PORT` to a free port if a fixture server is already running, or `HAEARN_SIMULATOR_ID` to select a specific iPhone simulator. By default the script prefers a standard iPhone model on the newest installed iOS runtime, with a preference for a device that is already running. A simulator data migration failure stops the run before Xcode builds. Optionally set `HAEARN_IOS_DERIVED_DATA` to a dedicated directory to reuse builds across sequential runs. The simulator script stops its own Rails process on exit.
