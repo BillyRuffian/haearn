@@ -536,11 +536,10 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(clock.waitForExistence(timeout: 8))
         checkRestTimerExpansion(app, countdown: clock)
         let subtract = app.buttons["Subtract 15 seconds"]
-        for _ in 0..<20 {
-            if !subtract.exists { break }
-            subtract.tap()
-        }
-        XCTAssertTrue(app.staticTexts["Rest complete"].waitForExistence(timeout: 8))
+        // Reduce the 90-second default to 30. Let the timer expire naturally
+        // so XCTest never tries to tap a control during the completion transition.
+        for _ in 0..<4 { subtract.tap() }
+        XCTAssertTrue(app.staticTexts["Rest complete"].waitForExistence(timeout: 40))
         attachScreenshot(app, named: "Rest timer complete")
         app.buttons["Dismiss"].tap()
         XCTAssertTrue(startTimer.waitForExistence(timeout: 8))

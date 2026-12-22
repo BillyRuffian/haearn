@@ -18,6 +18,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## iOS Client
 
+- [x] Verify natural rest timer expiry after reducing the default from 90 to 30 seconds in the simulator.
 - [x] Verify native retry after a failed coaching review and subsequent live updates.
 
 - [x] Record the revised native architecture and coverage for review. See [iOS feature parity](ios-feature-parity.md).
