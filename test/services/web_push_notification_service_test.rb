@@ -45,6 +45,19 @@ class WebPushNotificationServiceTest < ActiveSupport::TestCase
     )
   end
 
+  test 'builds encrypted browser payloads and VAPID headers with the installed provider' do
+    sender = WebPush.generate_key
+    subscription = { endpoint: 'https://push.example.test/device',
+      keys: { p256dh: WebPush.generate_key.public_key, auth: SecureRandom.urlsafe_base64(16) } }
+    request = WebPush::Request.new(message: 'Synthetic notification', subscription: subscription,
+      vapid: { subject: 'mailto:test@example.test', public_key: sender.public_key, private_key: sender.private_key })
+    headers = request.headers
+    assert_equal 'aes128gcm', headers['Content-Encoding']
+    assert headers['Authorization'].start_with?('vapid t=')
+    assert_not_empty request.body
+    assert_not_includes request.body, 'Synthetic notification'
+  end
+
   test 'does not attempt delivery when web push is not configured' do
     @user.push_subscriptions.create!(
       endpoint: 'https://example.push/subscriptions/no-config',
@@ -206,7 +219,7 @@ class WebPushNotificationServiceTest < ActiveSupport::TestCase
     assert_equal [ 0.25 ], sleeps
   end
 
-  test 'retries Webpush::TooManyRequests and succeeds' do
+  test 'retries WebPush::TooManyRequests and succeeds' do
     endpoint = 'https://updates.push.example/subscriptions/retry-429'
     @user.push_subscriptions.create!(
       endpoint: endpoint,
@@ -215,7 +228,7 @@ class WebPushNotificationServiceTest < ActiveSupport::TestCase
     )
 
     response = Struct.new(:code, :body).new('429', 'too many requests')
-    error = Webpush::TooManyRequests.new(response, 'updates.push.example')
+    error = WebPush::TooManyRequests.new(response, 'updates.push.example')
     push_client = FakePushClient.new(failures: { endpoint => [ error ] })
     config = FakeConfig.new(true, { subject: 'mailto:test@example.com', public_key: 'pub', private_key: 'priv' })
     sleeps = []
@@ -233,7 +246,7 @@ class WebPushNotificationServiceTest < ActiveSupport::TestCase
     metrics = WebPushNotificationService.metrics_for(cache_store: @cache_store)
     assert_equal 2, metrics[:attempts_by_host]['updates.push.example']
     assert_equal 1, metrics[:successes_by_host]['updates.push.example']
-    assert_equal 1, metrics[:failures_by_host_and_error]['updates.push.example|Webpush::TooManyRequests']
+    assert_equal 1, metrics[:failures_by_host_and_error]['updates.push.example|WebPush::TooManyRequests']
     assert_equal [ 0.25 ], sleeps
   end
 

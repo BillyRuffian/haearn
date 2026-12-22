@@ -1,11 +1,6 @@
 # frozen_string_literal: true
 
-begin
-  require 'webpush'
-rescue LoadError
-  # Allow the app to boot and settings to render even when the optional webpush
-  # gem is unavailable in the current environment.
-end
+require 'web_push'
 
 # Sends persisted notifications to browser push subscribers using VAPID.
 class WebPushNotificationService
@@ -15,7 +10,7 @@ class WebPushNotificationService
 
   def initialize(
     user:,
-    push_client: (defined?(Webpush) ? Webpush : nil),
+    push_client: WebPush,
     push_config: WebPushConfig,
     metrics_cache_store: Rails.cache,
     max_retries: DEFAULT_MAX_RETRIES,
@@ -87,10 +82,10 @@ class WebPushNotificationService
 
       increment_delivery_metric(type: 'success', host:)
       subscription.touch(:last_successful_push_at)
-    rescue Webpush::ExpiredSubscription, Webpush::InvalidSubscription => e
+    rescue WebPush::ExpiredSubscription, WebPush::InvalidSubscription => e
       increment_delivery_metric(type: 'failure', host:, error_class: e.class.name)
       handle_subscription_error(subscription, e)
-    rescue Webpush::ResponseError => e
+    rescue WebPush::ResponseError => e
       increment_delivery_metric(type: 'failure', host:, error_class: e.class.name)
 
       if retryable_webpush_error?(e) && retryable_attempt?(attempt)
@@ -135,7 +130,7 @@ class WebPushNotificationService
   end
 
   def retryable_webpush_error?(error)
-    return true if error.is_a?(Webpush::TooManyRequests) || error.is_a?(Webpush::PushServiceError)
+    return true if error.is_a?(WebPush::TooManyRequests) || error.is_a?(WebPush::PushServiceError)
 
     code = error.response&.respond_to?(:code) ? error.response.code.to_i : 0
     code == 429 || code >= 500

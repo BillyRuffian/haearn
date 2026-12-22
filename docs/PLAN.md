@@ -8,6 +8,10 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ---
 
+## Dependency maintenance
+
+- [x] Update crass, rubyzip and JWT. Replace the legacy webpush OpenSSL workaround with the maintained web-push gem.
+
 ## Workout coaching
 
 - [x] Use GPT-6.3 Astra Fast with low reasoning effort for new workout reviews and identify model access failures without storing provider messages.

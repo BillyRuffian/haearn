@@ -87,7 +87,7 @@ features:
       - MobileAPITests/testNativePushLinksRequireTheCurrentAccountAndRegistration()
     status: partial
     evidence: Native notification center with read state and local rest timer alerts. The app icon badge reconciles on foreground, read and sign-out. APNs sends account-bound, generic alerts for workout reviews and eligible server rest events, with exact review routing. Live Apple delivery on a signed device remains open.
-    review: Browser push failures log only the subscription ID and error class so provider messages cannot expose subscription URLs. Native registrations belong to authenticated sessions and are retired on revocation. Native and browser push share account preferences and website presence suppression. iOS suppresses foreground banners and loads private content through the authenticated API. The local rest timer plays chords in the last four seconds and at completion, and motion respects the device setting.
+    review: Web Push now uses the maintained library with JWT 3. Native APNs keeps its existing payload and registration API. Browser push failures log only the subscription ID and error class so provider messages cannot expose subscription URLs. Native registrations belong to authenticated sessions and are retired on revocation. Native and browser push share account preferences and website presence suppression. iOS suppresses foreground banners and loads private content through the authenticated API. The local rest timer plays chords in the last four seconds and at completion, and motion respects the device setting.
     web_controllers: [notifications, push_subscriptions]
     mobile_controllers: [notifications, push_registrations]
     paths: ['app/models/{notification,app_presence,push_subscription,mobile_push_registration}.rb', 'app/services/{*notif*,apns_client}.rb', 'app/jobs/*notif*.rb', 'app/javascript/controllers/{app_notifications,notifications_center,notification_permission,rest_timer,sticky_timer}_controller.js']
@@ -117,7 +117,7 @@ features:
       - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
       - MobileAPITests/testPathCannotEscapeTheVersionedAPI()
     status: partial
-    evidence: The native API and web app share Rails domain rules. API and website controller changes require a review of their feature, and unmapped Rails changes require a shared compatibility review. The contract suite verifies that private mobile HTTP operations reject browser sessions and return no-store headers. Equipment changes use an additive mobile route and capability flag. Browser and API logging guard against stale equipment selections. Service tier accounting stays server-side and leaves mobile review payloads unchanged.
+    evidence: The native API and web app share Rails domain rules. API and website controller changes require a review of their feature, and unmapped Rails changes require a shared compatibility review. The contract suite verifies that private mobile HTTP operations reject browser sessions and return no-store headers. Equipment changes use an additive mobile route and capability flag. Browser and API logging guard against stale equipment selections. The legacy browser push initializer is retired. Service tier accounting stays server-side and leaves mobile review payloads unchanged.
     web_controllers: []
     mobile_controllers: [base]
     paths: ['config/application.rb', 'config/routes.rb', 'config/initializers/**', 'app/controllers/application_controller.rb', 'app/helpers/**', 'app/views/layouts/**', 'db/**']
