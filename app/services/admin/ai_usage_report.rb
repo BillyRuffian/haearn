@@ -36,10 +36,11 @@ module Admin
 
     def rows_for(model, label)
       # Two grouped queries total; never load prompts, notes, or individual review records.
-      model.where(created_at: @since..@through).group(:model).order(:model).pluck(:model, *AGGREGATES)
-        .map do |model_name, reviews, recorded, input, cached, output|
-          estimate = Ai::TokenPricing.estimate(model: model_name, input_tokens: input, cached_tokens: cached, output_tokens: output) if recorded.positive?
-          { feature: label, model: model_name, reviews: reviews, recorded_reviews: recorded,
+      tier = Arel.sql("json_extract(token_usage, '$.service_tier')")
+      model.where(created_at: @since..@through).group(:model, tier).order(:model, tier).pluck(:model, tier, *AGGREGATES)
+        .map do |model_name, service_tier, reviews, recorded, input, cached, output|
+          estimate = Ai::TokenPricing.estimate(model: model_name, input_tokens: input, cached_tokens: cached, output_tokens: output, tier: service_tier) if recorded.positive?
+          { feature: label, model: [ model_name, service_tier ].compact.join(' '), reviews: reviews, recorded_reviews: recorded,
             input_tokens: input, cached_tokens: cached, output_tokens: output, estimated_cost_usd: estimate }
         end
     end

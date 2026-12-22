@@ -23,6 +23,15 @@ RSpec.describe Admin::AiUsageReport do
     expect(result[:rows].map { |row| row[:output_tokens] }).to eq([ 100_000, 100_000 ])
   end
 
+  it 'prices Astra by the actual response tier and leaves unknown tiers unpriced' do
+    %w[fast default unknown].each do |tier|
+      analysis(model: 'gpt-6.3-astra', tokens: usage.merge(service_tier: tier))
+    end
+    result = described_class.new(through: through).call
+    expect(result[:estimated_cost_usd]).to eq(BigDecimal('26.88'))
+    expect(result[:unpriced_reviews]).to eq(1)
+  end
+
   it 'reports missing/invalid usage and unpriced models separately instead of assuming zero cost' do
     analysis(tokens: nil, status: 'failed')
     analysis(tokens: {})

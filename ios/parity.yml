@@ -77,7 +77,7 @@ features:
       - MobileAPITests/testProductionCoachingUsesTheFixedSecureSocketAndOrigin()
       - WorkoutFlowTests/testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection()
     status: partial
-    evidence: Native completed-workout coaching supports requests, review history, equipment-specific recommendations and versioned notification links. A foreground socket receives workout-scoped invalidations and refreshes the authenticated review feed while preserving the selected historical version. Multiple entries tied to the same prescription count that target once when they appear together in coaching context.
+    evidence: Native completed-workout coaching supports requests, review history, equipment-specific recommendations and versioned notification links. A foreground socket receives workout-scoped invalidations and refreshes the authenticated review feed while preserving the selected historical version. Multiple entries tied to the same prescription count that target once when they appear together in coaching context. Web and iOS share the updated workout model default and the same review statuses. The simulator exercises failure, manual retry and live recovery on a new review ID.
     web_controllers: [workout_analyses]
     mobile_controllers: [coaching]
     paths: ['app/{services,models}/ai/**', 'app/jobs/*workout_analysis*.rb', 'app/models/{workout_analysis,weekly_training_review}.rb', 'app/channels/{application_cable/connection,mobile_coaching_channel}.rb']
@@ -94,7 +94,7 @@ features:
   administration:
     status: partial
     evidence: Native site overview, account search, audit history, and password-protected, audited changes to registration and account status or roles. Exercise moderation, cost reporting and impersonation remain open.
-    review: The server independently checks administrator role, live credentials and the current password before making audited changes. Browser impersonation uses the shared session cookie handling and cannot cache the impersonated workout page.
+    review: The server independently checks administrator role, live credentials and the current password before making audited changes. Browser impersonation uses the shared session cookie handling and cannot cache the impersonated workout page. The web usage report separates service tiers without changing the mobile API.
     web_controllers: [admin/*]
     mobile_controllers: [administration]
     paths: ['app/{controllers,views}/admin/**', 'app/policies/**', 'app/models/admin_audit_log.rb']
@@ -117,7 +117,7 @@ features:
       - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()
       - MobileAPITests/testPathCannotEscapeTheVersionedAPI()
     status: partial
-    evidence: The native API and web app share Rails domain rules. API and website controller changes require a review of their feature, and unmapped Rails changes require a shared compatibility review. The contract suite verifies that private mobile HTTP operations reject browser sessions and return no-store headers. Equipment changes use an additive mobile route and capability flag. Browser and API logging guard against stale equipment selections.
+    evidence: The native API and web app share Rails domain rules. API and website controller changes require a review of their feature, and unmapped Rails changes require a shared compatibility review. The contract suite verifies that private mobile HTTP operations reject browser sessions and return no-store headers. Equipment changes use an additive mobile route and capability flag. Browser and API logging guard against stale equipment selections. Service tier accounting stays server-side and leaves mobile review payloads unchanged.
     web_controllers: []
     mobile_controllers: [base]
     paths: ['config/application.rb', 'config/routes.rb', 'config/initializers/**', 'app/controllers/application_controller.rb', 'app/helpers/**', 'app/views/layouts/**', 'db/**']

@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 15, 2026
+> Last Updated: December 22, 2026
 
 ## Overview
 
@@ -8,7 +8,13 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ---
 
+## Workout coaching
+
+- [x] Use GPT-6.3 Astra Fast with low reasoning effort for new workout reviews and identify model access failures without storing provider messages.
+
 ## iOS Client
+
+- [x] Verify native retry after a failed coaching review and subsequent live updates.
 
 - [x] Record the revised native architecture and coverage for review. See [iOS feature parity](ios-feature-parity.md).
 - [x] Establish the authenticated Rails API and verify native SwiftUI sign-in and workout flows on the simulator.
@@ -34,6 +40,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add paginated workout history and calendar filtering, repeat and resume, workout notes and deletion, gym changes, exercise block reordering, session adherence, and save as template.
 - [x] Add native coach reviews with version history and notification links, account security and data exports, and the gym, equipment and exercise library.
 - [x] Add native training density, muscle load and strength analytics, camera capture, app icon badge reconciliation, and an audited administrator dashboard with account search and key administration actions.
+- [x] Verify the device-only, unlocked Keychain policy and offline workout backup exclusion in the simulator.
 - [x] Retain access to the offline queue through refresh token rotation, migrate existing Keychain entries and prevent a late refresh from restoring signed-out credentials.
 - [x] Surface rejected offline workout changes with their original logging context and explicit recovery, including when an exercise is removed remotely.
 - [x] Add the native exercise history screen with session sets, notes, equipment filters, records, and progression charts using shared Rails rules.
@@ -47,6 +54,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add native exercise replacement and moving existing exercises between workout blocks while preserving logged sets.
 - [x] Change equipment from an active exercise on the website and iPhone. Keep logged sets on their original equipment and retain progress toward the saved prescription.
 - [x] Select the saved set by its effort label before swipe actions and allow 60 minutes for the complete hosted simulator suite.
+- [x] Compare pushes to main with the previous tip and require feature-specific review for added and removed website routes.
 - [x] Link member features to native source files and required simulator tests. Fail parity checks for missing sources, missing results or unmapped tests.
 - [x] Require a simulator round trip for equipment photo preparation, upload, retry, retrieval and removal against isolated Rails storage.
 - [x] Add equipment photos from the iPhone workout exercise using the camera or Photos.

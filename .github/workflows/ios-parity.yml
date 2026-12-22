@@ -23,12 +23,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips-tools
       - name: Verify mobile contract and tracked web routes
         env:
-          PARITY_BASE: ${{ github.event.pull_request.base.sha }}
+          PARITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ -n "$PARITY_BASE" ]; then
-            bash ios/TestSupport/run_api_ci.sh "$PARITY_BASE"
-          else
+          if [[ "$PARITY_BASE" == "0000000000000000000000000000000000000000" ]]; then
+            # A newly created branch has no previous tip.
             bash ios/TestSupport/run_api_ci.sh
+          else
+            bash ios/TestSupport/run_api_ci.sh "${PARITY_BASE:?Missing parity comparison commit}"
           fi
 
   native-simulator:

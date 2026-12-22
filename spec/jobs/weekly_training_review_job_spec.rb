@@ -41,13 +41,13 @@ RSpec.describe WeeklyTrainingReviewJob do
     expect { WeeklyTrainingReview.insert_all!([ duplicate ]) }.to raise_error(ActiveRecord::RecordNotUnique)
   end
 
-  it 'uses a stronger weekly model with explicit reasoning and independent request budgets' do
+  it 'uses explicit weekly reasoning and independent request budgets' do
     expect(OpenAI::Client).to receive(:new).with(api_key: 'test-key-never-sent', timeout: 180, max_retries: 0).and_return(openai_sdk)
     described_class.perform_now(review.id)
     expect(review.reload).to be_completed
     expect(responses_api).to have_received(:create).with(hash_including(
       model: 'gpt-5.4-mini', reasoning: { effort: 'medium' }, max_output_tokens: 25_000, store: false))
-    expect(Ai::Config.model).to eq('gpt-5-mini')
+    expect(Ai::Config.model).to eq('gpt-6.3-astra')
     expect(Ai::Config.max_output_tokens).to eq(6000)
   end
 

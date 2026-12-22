@@ -5,9 +5,11 @@ module Ai
     end
 
     def metadata
-      { response_id: @envelope['id'], token_usage: @envelope['usage']&.slice(
+      usage = @envelope['usage']&.slice(
         'input_tokens', 'output_tokens', 'total_tokens', 'input_tokens_details', 'output_tokens_details'
-      ) }
+      )
+      usage['service_tier'] = @envelope['service_tier'] if usage && @envelope['service_tier'].present?
+      { response_id: @envelope['id'], token_usage: usage }
     end
 
     def data

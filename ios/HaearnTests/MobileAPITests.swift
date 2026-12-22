@@ -13,6 +13,22 @@ final class MobileAPITests: XCTestCase {
         let keychain = RefreshKeychain()
         try await keychain.clear()
         addTeardownBlock { try await keychain.clear() }
+        // Inspect only the attributes of a new sign-in, never the token data.
+        try await keychain.write(String(repeating: "c", count: 43))
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: bundle,
+            kSecAttrAccount as String: "mobile-refresh",
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &result), errSecSuccess)
+        let metadata = try XCTUnwrap(result as? [String: Any])
+        XCTAssertEqual(metadata[kSecAttrAccessible as String] as? String,
+                       kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+        try await keychain.clear()
+
         let legacy = String(repeating: "a", count: 43)
         let attributes: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -337,6 +353,8 @@ final class MobileAPITests: XCTestCase {
         let mutation = PendingWorkoutSet(id: UUID(), workoutId: 18, exerciseId: 4, input: SetInput(reps: 9, details: details))
         let state = OfflineWorkoutState(profile: profile, credentialBinding: binding, verifiedAt: now, pending: [mutation])
         try await store.write(state)
+        let directoryValues = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(directoryValues.isExcludedFromBackup, true)
         let stored = try await store.read()
         let saved = try XCTUnwrap(stored)
         XCTAssertEqual(saved.pending.first?.id, mutation.id)

@@ -22,6 +22,8 @@ class IOSLiveCoachingFixture
       case env['PATH_INFO']
       when '/__haearn_fixture__/prepare_coaching'
         return prepare(env['HTTP_AUTHORIZATION'])
+      when '/__haearn_fixture__/fail_coaching'
+        return publish(env['HTTP_AUTHORIZATION'], fail_pending: true)
       when '/__haearn_fixture__/publish_coaching'
         return publish(env['HTTP_AUTHORIZATION'])
       end
@@ -54,7 +56,7 @@ class IOSLiveCoachingFixture
     [ 204, {}, [] ]
   end
 
-  def publish(authorization)
+  def publish(authorization, fail_pending: false)
     return [ 404, {}, [] ] unless authorized?(authorization)
 
     @lock.synchronize do
@@ -63,8 +65,17 @@ class IOSLiveCoachingFixture
       return [ 422, {}, [] ] if @publications.zero? && @confirmed_subscriptions != 1
 
       workout = Workout.find(@workout_id)
-      @publications += 1
       latest = workout.workout_analyses.newest_first.first!
+      if fail_pending
+        return [ 422, {}, [] ] unless latest.pending? && latest.request_key == 'fixture-coaching-pending'
+
+        latest.fail_safely!('model_not_found')
+        return [ 200, { 'content-type' => 'application/json' }, [ { id: latest.id }.to_json ] ]
+      end
+      # The first success must complete the retry submitted by the native client.
+      return [ 422, {}, [] ] if @publications.zero? && !(latest.pending? && latest.model == Ai::Config.model)
+
+      @publications += 1
       attributes = { status: 'completed', response_data: {}, summary: "Live coaching review #{@publications}" }
       if latest.pending?
         latest.update!(attributes)

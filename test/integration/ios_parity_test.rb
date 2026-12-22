@@ -103,6 +103,36 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test 'route-only changes require feature review for both removed and added website actions' do
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'ios'))
+      manifest = File.join(root, 'ios/parity.yml')
+      FileUtils.cp(Rails.root.join('ios/parity.yml'), manifest)
+      routes = File.join(root, 'ios/web_routes.txt')
+      File.write(routes, "GET /history(.:format) workouts#index\nGET /gyms(.:format) gyms#index\n")
+      git(root, 'init', '--quiet')
+      git(root, 'add', '.')
+      git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Baseline')
+      check = IOSParityCheck.new(root, 'HEAD')
+      assert_empty check.review_errors
+
+      File.write(routes, "GET /history(.:format) body_metrics#index\nGET /gyms(.:format) gyms#index\n")
+      inventory = YAML.safe_load_file(manifest)
+      features = inventory.fetch('features')
+      features.fetch('shared')['review'] = 'Reviewed routing changes.'
+      File.write(manifest, YAML.dump(inventory))
+      errors = check.review_errors
+      assert_equal 2, errors.size
+      assert_includes errors.join, 'for workouts'
+      assert_includes errors.join, 'for progress'
+
+      features.fetch('workouts')['review'] = 'Workout history remains available in the calendar.'
+      features.fetch('progress')['review'] = 'Body metric history uses the existing progress endpoint.'
+      File.write(manifest, YAML.dump(inventory))
+      assert_empty check.review_errors
+    end
+  end
+
   test 'website and mobile API changes require review and established API responses cannot be removed' do
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, 'ios'))

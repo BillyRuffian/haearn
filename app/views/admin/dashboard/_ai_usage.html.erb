@@ -57,7 +57,11 @@
       <%= number_to_currency(Ai::TokenPricing::GPT_5_4_MINI[:input], precision: 3, strip_insignificant_zeros: true) %> input /
       <%= number_to_currency(Ai::TokenPricing::GPT_5_4_MINI[:cached_input], precision: 3, strip_insignificant_zeros: true) %> cached input /
       <%= number_to_currency(Ai::TokenPricing::GPT_5_4_MINI[:output]) %> output per million tokens.
-      Applies to gpt-5.4-mini. Other models show unavailable pricing.
+      Applies to gpt-5.4-mini.
+    </p>
+    <p class="small text-muted mb-0">
+      <%= link_to 'OpenAI GPT-6.3 Astra pricing', 'https://developers.openai.com/api/docs/models/gpt-6.3-astra' %>
+      per million tokens in Fast mode is $16 input, $0.80 cached input and $80 output. Standard rates are half these amounts.
     </p>
   </div>
 </section>

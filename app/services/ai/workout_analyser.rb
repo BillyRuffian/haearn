@@ -12,9 +12,10 @@ module Ai
     def call
       context = @analysis.input_data || WorkoutContextBuilder.new(@analysis.workout).call
       persist_metadata!(input_data: context) unless @analysis.input_data
+      options = @analysis.model == Config::ASTRA_MODEL ? { service_tier: :fast, reasoning_effort: :low } : {}
       response = Client.new.structured_response(
         model: @analysis.model, instructions: Prompts.fetch(@analysis.prompt_version), input: context,
-        schema: WorkoutAnalysisSchema::SCHEMA, schema_name: 'workout_coaching'
+        schema: WorkoutAnalysisSchema::SCHEMA, schema_name: 'workout_coaching', **options
       )
       structured = StructuredResponse.new(response)
       persist_metadata!(structured.metadata)
