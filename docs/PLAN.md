@@ -20,6 +20,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## Dependency maintenance
 
+- [x] Raise the secure minimums and lock versions for Bootsnap (1.27.1), Kamal (2.13.0) and RDoc (8.2.0) following the dependency security scan.
+
 - [x] Update crass, rubyzip and JWT. Replace the legacy webpush OpenSSL workaround with the maintained web-push gem.
 
 ## Workout coaching
