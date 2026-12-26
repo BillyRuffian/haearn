@@ -8,6 +8,16 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ---
 
+## Priority backlog
+
+- [ ] **High priority — secure read-only workout integration for external coaching assistants.** Allow an account owner to opt in to automatic, on-demand or scheduled retrieval of their completed workout history, so a coaching client can combine actual training with separately authorized nutrition data without copying individual workouts or relying on Haearn's OpenAI Responses API logs.
+  - [ ] Design a minimal, versioned, documented read API or adapter reusing the existing `/api/v1/workout-history` and `/api/v1/workouts/:id` data contracts where appropriate. Support bounded inclusive date ranges, stable IDs/order, pagination, corrections, completed vs active status, exercise and exact equipment/variant context, working/warmup sets, kg, reps, duration/distance where applicable, and recorded RPE/RIR (including genuine RIR 0 vs missing). Preserve account-local dates and canonical units.
+  - [ ] Provide explicit user-consented, account-scoped read-only authorization with least privilege, expiration/rotation and revocation. Keep separate from normal mobile sessions and the OpenAI API key; reject writes, cross-account access and all broader account/admin/photo data. Never log or expose secrets or private workout payloads in diagnostics; use TLS and no-store responses.
+  - [ ] Verify the chosen client integration and its actual availability (including personal ChatGPT/Codex or a supported secure server-to-server alternative) before relying on it. Document connection, permission scope, disconnection and failure behavior; never require users to paste secrets into chats or public repositories.
+  - [ ] Acceptance: an authorized external coach can retrieve complete sessions for an arbitrary supported week, distinguish missing values and corrected sessions, and compare matching exercises/equipment while revoked/expired or other-user credentials fail closed. Add focused request/security/contract tests, rate/size bounds and an end-to-end read-only smoke test; leave existing native API clients and coaching jobs unchanged.
+
+---
+
 ## Dependency maintenance
 
 - [x] Raise the secure minimums and lock versions for Bootsnap (1.27.1), Kamal (2.13.0) and RDoc (8.2.0) following the dependency security scan.
