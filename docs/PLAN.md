@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 26, 2026
+> Last Updated: December 29, 2026
 
 ## Overview
 
@@ -29,6 +29,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Use GPT-6.3 Astra Fast with low reasoning effort for new workout reviews and identify model access failures without storing provider messages.
 
 ## iOS Client
+
+- [ ] **Differentiate the active workout overview from the focused exercise screen at a glance.** During a workout, give each screen a distinct, consistent visual identity (e.g. contrasting header/accent treatment and explicit “Workout overview” vs “Current exercise” labelling with the exercise name). Use colour as a supplementary cue, not the only distinction; ensure light/dark mode, high contrast and VoiceOver support. Acceptance: when moving between overview and exercise, the current view is immediately recognisable without reading the full screen or relying on colour; preserve existing navigation, set logging and rest timer behaviour. Verify on a physical-sized iPhone simulator in both appearances.
 
 - [x] Verify natural rest timer expiry after reducing the default from 90 to 30 seconds in the simulator.
 - [x] Verify native retry after a failed coaching review and subsequent live updates.
