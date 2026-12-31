@@ -524,14 +524,21 @@ module Api
       end
 
       def detail
-        blocks = @workout.workout_blocks.includes(workout_exercises: %i[exercise machine exercise_sets template_exercise]).to_a
+        blocks = @workout.workout_blocks.includes(workout_exercises: [ :exercise, :exercise_sets, :template_exercise, { machine: :gym } ]).to_a
         execution = @workout.program_session_execution
-        progress = execution&.progress_rows(entries: blocks.flat_map(&:workout_exercises))&.index_by { |row| row['template_exercise_id'] } || {}
+        entries = blocks.flat_map(&:workout_exercises)
+        machines = entries.filter_map(&:machine).uniq
+        raise ActiveRecord::RecordNotFound if machines.any? { |machine| machine.gym.user_id != mobile_user.id }
+
+        previews = Machine.where(id: machines.map(&:id)).preview_photo_ids
+        progress = execution&.progress_rows(entries: entries)&.index_by { |row| row['template_exercise_id'] } || {}
         summary(@workout).merge(gym_id: @workout.gym_id, notes: @workout.notes, can_continue: @workout.can_continue?, supports_exercise_editing: true,
           supports_equipment_change: true,
           variation_options: variation_options, program_session: program_session_payload, blocks: blocks.map do |block|
             { id: block.id, rest_seconds: block.rest_seconds,
-              exercises: block.workout_exercises.sort_by(&:position).map { |exercise| exercise_payload(exercise, progress[exercise.template_exercise_id]) } }
+              exercises: block.workout_exercises.sort_by(&:position).map do |exercise|
+                exercise_payload(exercise, progress[exercise.template_exercise_id], previews[exercise.machine_id])
+              end }
           end)
       end
 
@@ -552,14 +559,14 @@ module Api
         }
       end
 
-      def exercise_payload(entry, prescription)
+      def exercise_payload(entry, prescription, preview_photo_id)
         machine = entry.machine
         unit = machine&.display_unit.presence || mobile_user.preferred_unit
         {
           id: entry.id, name: entry.exercise.name, exercise_type: entry.exercise.exercise_type,
           has_weight: entry.exercise.has_weight?, machine: machine&.name, unit: unit,
           session_notes: entry.session_notes, persistent_notes: entry.persistent_notes, logging_context: logging_context(entry),
-          equipment_setup: machine&.setup_memory_summary.presence,
+          equipment_setup: machine&.setup_memory_summary.presence, preview_photo_id: preview_photo_id,
           form_cues: entry.exercise.cues_list,
           variations: entry.attributes.slice(*WorkoutExercise::VARIATION_FIELDS.map(&:to_s)).transform_values(&:presence),
           variation_summary: entry.variation_summary.presence,

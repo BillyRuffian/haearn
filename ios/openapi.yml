@@ -3059,6 +3059,7 @@ components:
         unit: { enum: [kg, lbs] }
         session_notes: { type: [string, "null"] }
         persistent_notes: { type: [string, "null"] }
+        preview_photo_id: { type: [integer, "null"], minimum: 1, description: First private equipment attachment available to the signed-in member. }
         equipment_setup: { type: [string, "null"] }
         form_cues:
           type: array

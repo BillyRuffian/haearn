@@ -496,9 +496,11 @@ final class WorkoutFlowTests: XCTestCase {
         let original = equipmentRows.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
                                                              "Editing Smith Machine", "42.5 kg · 9 reps")).firstMatch
         XCTAssertTrue(original.waitForExistence(timeout: 8))
+        XCTAssertTrue(original.label.contains("Seat 4 · Pin 0"))
         let switched = equipmentRows.matching(NSPredicate(format: "label CONTAINS %@", "A Spare Pulley")).firstMatch
         for _ in 0..<3 where !switched.exists { app.swipeUp() }
         XCTAssertTrue(switched.exists)
+        XCTAssertFalse(switched.label.contains("Seat 4 · Pin 0"))
     }
 
     @MainActor

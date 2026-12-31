@@ -162,6 +162,7 @@ struct EquipmentPhotosScreen: View {
 
     private func delete(_ photo: EquipmentPhoto) async {
         if await model.loadScreen({ try await $0.deleteEquipmentPhoto(machineId: machineId, photoId: photo.id); return true }) == true {
+            model.equipmentPhotosChanged(machineId: machineId)
             photos.removeAll { $0.id == photo.id }
             current = max(0, min(current, photos.count - 1))
             if photos.isEmpty { await load() }
@@ -232,6 +233,7 @@ struct EquipmentPhotoUpload: View {
         guard let jpeg, let photo = await model.performPlanning({
             try await $0.uploadEquipmentPhoto(machineId: machineId, jpeg: jpeg)
         }) else { return }
+        model.equipmentPhotosChanged(machineId: machineId)
         dismiss()
         await onUploaded(photo)
     }

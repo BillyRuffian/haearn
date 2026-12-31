@@ -241,6 +241,7 @@ struct WorkoutDetail: Codable, Identifiable {
         let loggingContext: WorkoutLoggingContext?
         let sets: [LoggedSet]
         var equipmentSetup: String? = nil
+        var previewPhotoId: Int? = nil
         var formCues: [String]? = nil
         var variations: WorkoutVariations? = nil
         var variationSummary: String? = nil

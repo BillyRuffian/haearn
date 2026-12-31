@@ -372,10 +372,24 @@ final class HaearnModel: ObservableObject {
         try? await UNUserNotificationCenter.current().setBadgeCount(feed?.unreadCount ?? 0)
     }
 
+    private var workoutNeedingPhotoRefresh: Int?
+
+    func equipmentPhotosChanged(machineId: Int) {
+        guard let workout, workout.blocks.contains(where: { block in
+            block.exercises.contains { $0.loggingContext?.machineId == machineId }
+        }) else { return }
+        workoutNeedingPhotoRefresh = workout.id
+    }
+
+    func loadWorkoutSummary(_ id: Int) async {
+        if workout?.id != id || workoutNeedingPhotoRefresh == id { await loadWorkout(id) }
+    }
+
     func loadWorkout(_ id: Int) async {
         await run(waitForIdle: true) {
             do {
                 let detail = try await api.workout(id)
+                workoutNeedingPhotoRefresh = nil
                 workout = detail
                 try await persistVerified { updateCachedWorkout(&$0, detail: detail) }
                 try await flushPendingWorkoutChanges()
@@ -629,6 +643,7 @@ final class HaearnModel: ObservableObject {
     }
 
     private func clearSession() {
+        workoutNeedingPhotoRefresh = nil
         usingOfflineData = false
         offlineState = nil
         pendingSets = []
@@ -1201,9 +1216,7 @@ struct WorkoutScreen: View {
         let navigation = screenContent
             .navigationTitle("Workout")
             .toolbar { workoutToolbar }
-            .task(id: id) {
-                if model.workout?.id != id { await model.loadWorkout(id) }
-            }
+            .task(id: id) { await model.loadWorkoutSummary(id) }
         let withDialogs = sessionConfirmations(loggingConfirmations(navigation))
         return shareAndExerciseSheets(workoutEditingSheets(withDialogs))
     }
@@ -1601,22 +1614,35 @@ struct WorkoutScreen: View {
         let workingSummary = exercise.prescription.map { "\(prescribedProgress) of \($0.sets) working" } ?? "\(working) working"
         let pending = model.pendingSets.filter { $0.workoutId == id && $0.exerciseId == exercise.id }
         return VStack(alignment: .leading, spacing: 7) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(exercise.name).font(.headline)
-                if let machine = exercise.machine {
-                    Text(machine).font(.subheadline).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 12) {
+                if !model.usingOfflineData, let machineId = exercise.loggingContext?.machineId,
+                   let photoId = exercise.previewPhotoId {
+                    EquipmentThumbnail(model: model, machineId: machineId, photoId: photoId)
+                        .id(photoId)
                 }
-                if let variations = exercise.variationSummary {
-                    Text(variations).font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(exercise.name).font(.headline)
+                    if let machine = exercise.machine {
+                        Text(machine).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if let variations = exercise.variationSummary {
+                        Text(variations).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if exercise.sets.isEmpty && pending.isEmpty && exercise.prescription == nil {
+                        Text("No sets yet").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text(warmups > 0 ? "\(workingSummary) · \(warmups) warm-up" : workingSummary)
+                            .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                            .contentTransition(reduceMotion ? .identity : .numericText())
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: prescribedProgress)
+                    }
                 }
-                if exercise.sets.isEmpty && pending.isEmpty && exercise.prescription == nil {
-                    Text("No sets yet").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(warmups > 0 ? "\(workingSummary) · \(warmups) warm-up" : workingSummary)
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
-                        .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: prescribedProgress)
-                }
+            }
+            if let setup = exercise.equipmentSetup, !setup.isEmpty {
+                Label(setup, systemImage: "slider.horizontal.3")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
                 setRecap(set, number: index + 1, unit: exercise.unit)
