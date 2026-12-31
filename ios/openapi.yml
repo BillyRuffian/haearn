@@ -365,6 +365,7 @@ paths:
                   properties:
                     id: { type: integer }
                     name: { type: string }
+                    preview_photo_id: {type: integer, minimum: 1}
                     recent_rank: { type: [integer, "null"], minimum: 1, maximum: 3 }
         default: { $ref: "#/components/responses/Error" }
   /workouts/{id}/finish:
@@ -1922,6 +1923,21 @@ paths:
         "401": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
+  /library/equipment/{machine_id}/photos/{id}/thumbnail:
+    parameters:
+      - {name: machine_id, in: path, required: true, schema: {type: integer}}
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: showMobileEquipmentPhotoThumbnail
+      responses:
+        "200":
+          description: Private JPEG up to 400 pixels per side without embedded metadata
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgressPhotoImage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
   /library/equipment/{machine_id}/photos/{id}:
     parameters:
       - {name: machine_id, in: path, required: true, schema: {type: integer}}
@@ -2155,6 +2171,7 @@ components:
         seat_setting: {"type": ["string", "null"]}
         pin_setting: {"type": ["string", "null"]}
         handle_setting: {"type": ["string", "null"]}
+        preview_photo_id: {type: integer, minimum: 1}
         retired: {"type": "boolean"}
     MobileExerciseSearch:
       type: object

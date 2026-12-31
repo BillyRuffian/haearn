@@ -96,6 +96,8 @@ Open the calendar from Workout History to browse a month at a time. Highlighted 
 
 ### Equipment photos
 
+The iPhone gym list, recent equipment and searchable equipment list preview the first attached photo. The gallery still opens with the newest photo. Rails returns an optional `preview_photo_id` and serves a separate JPEG up to 400 pixels per side. Deploy the updated Rails API to enable previews. Equipment selection still works with older servers or when an image cannot load.
+
 Open Equipment Photos from the training library to browse, add or remove photos for a machine. The workout equipment picker and exercise setup also link to the gallery. Both clients use the machine's Rails attachments, including for retired equipment. Website workout previews, thumbnails, and the native gallery serve metadata-stripped images through authenticated, owner-scoped routes with no-store cache headers. The web service worker fetches these images from the server and removes old image entries from its own caches.
 
 ### Body metrics

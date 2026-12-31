@@ -46,6 +46,13 @@ final class HaearnModel: ObservableObject {
         return pendingFinishId != id
     }
 
+    func equipmentThumbnail(machineId: Int, photoId: Int) async -> UIImage? {
+        guard let account = signedInAccountId, !usingOfflineData else { return nil }
+        let image = try? await api.equipmentThumbnail(machineId: machineId, photoId: photoId)
+        guard !Task.isCancelled, account == signedInAccountId, !usingOfflineData else { return nil }
+        return image
+    }
+
     var signedInAccountId: Int? {
         if case .signedIn(let profile) = screen { return profile.id }
         return nil
@@ -2153,7 +2160,7 @@ private struct WorkoutEquipmentOptions: View {
                     Button {
                         selected = item
                     } label: {
-                        selectionLabel(item.name, icon: "clock.arrow.circlepath", checked: selected?.id == item.id)
+                        selectionLabel(item.name, icon: "clock.arrow.circlepath", checked: selected?.id == item.id, item: item)
                     }
                 }
             } header: {
@@ -2171,7 +2178,7 @@ private struct WorkoutEquipmentOptions: View {
                 ProgressView("Finding equipment")
             } else if let equipment, !equipment.isEmpty {
                 NavigationLink {
-                    WorkoutEquipmentList(equipment: equipment, selected: $selected)
+                    WorkoutEquipmentList(model: model, equipment: equipment, selected: $selected)
                 } label: {
                     LabeledContent("Browse equipment", value: selected?.name ?? "")
                 }
@@ -2186,7 +2193,8 @@ private struct WorkoutEquipmentOptions: View {
                     LabeledContent("Selected equipment", value: selected.name)
                 }
                 NavigationLink {
-                    EquipmentPhotosScreen(model: model, machineId: selected.id, machineName: selected.name, canEdit: true)
+                    EquipmentPhotosScreen(model: model, machineId: selected.id, machineName: selected.name, canEdit: true,
+                                          onPhotosChanged: retry)
                 } label: {
                     Label("Equipment photos", systemImage: "photo.on.rectangle")
                 }
@@ -2203,9 +2211,14 @@ private struct WorkoutEquipmentOptions: View {
         }
     }
 
-    private func selectionLabel(_ title: String, icon: String, checked: Bool) -> some View {
+    private func selectionLabel(_ title: String, icon: String, checked: Bool, item: WorkoutEquipment? = nil) -> some View {
         HStack {
-            Label(title, systemImage: icon)
+            if let item, let photoId = item.previewPhotoId {
+                EquipmentThumbnail(model: model, machineId: item.id, photoId: photoId)
+                Text(title)
+            } else {
+                Label(title, systemImage: icon)
+            }
             Spacer()
             if checked {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange).accessibilityHidden(true)
@@ -2217,6 +2230,7 @@ private struct WorkoutEquipmentOptions: View {
 }
 
 private struct WorkoutEquipmentList: View {
+    @ObservedObject var model: HaearnModel
     @Environment(\.dismiss) private var dismiss
     let equipment: [WorkoutEquipment]
     @Binding var selected: WorkoutEquipment?
@@ -2238,6 +2252,9 @@ private struct WorkoutEquipmentList: View {
                     dismiss()
                 } label: {
                     HStack {
+                        if let photoId = item.previewPhotoId {
+                            EquipmentThumbnail(model: model, machineId: item.id, photoId: photoId)
+                        }
                         Text(item.name).foregroundStyle(.primary)
                         Spacer()
                         if item.id == selected?.id {

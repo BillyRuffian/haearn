@@ -158,8 +158,12 @@ module Api
         gym = @workout.gym
         exercise = Exercise.for_user(mobile_user).find(params[:exercise_id])
         ranks = gym.recently_used_machine_ids(exercise).each_with_index.to_h
-        render json: gym.machines.active.ordered.map { |machine|
-          { id: machine.id, name: machine.name, recent_rank: ranks[machine.id]&.succ }
+        machines = gym.machines.active.ordered
+        previews = machines.preview_photo_ids
+        render json: machines.map { |machine|
+          payload = { id: machine.id, name: machine.name, recent_rank: ranks[machine.id]&.succ }
+          payload[:preview_photo_id] = previews[machine.id] if previews.key?(machine.id)
+          payload
         }
       end
 

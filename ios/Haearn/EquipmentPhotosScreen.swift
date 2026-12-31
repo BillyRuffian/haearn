@@ -1,6 +1,34 @@
 import SwiftUI
 import UIKit
 
+struct EquipmentThumbnail: View {
+    @ObservedObject var model: HaearnModel
+    let machineId: Int
+    let photoId: Int
+    @State private var preview: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let preview {
+                Image(uiImage: preview).resizable().scaledToFill()
+            } else {
+                Image(systemName: "dumbbell").foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 48, height: 48)
+        .background(.quaternary, in: .rect(cornerRadius: 10))
+        .clipShape(.rect(cornerRadius: 10))
+        .accessibilityHidden(true)
+        .task(id: photoId) {
+            preview = nil
+            // Skip rows that scroll past immediately.
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            let image = await model.equipmentThumbnail(machineId: machineId, photoId: photoId)
+            if !Task.isCancelled { preview = image }
+        }
+    }
+}
+
 struct EquipmentPhoto: Decodable, Identifiable {
     let id: Int
     let createdAt: Date
@@ -16,6 +44,7 @@ struct EquipmentPhotosScreen: View {
     let machineId: Int
     let machineName: String
     let canEdit: Bool
+    var onPhotosChanged: () async -> Void = {}
     @State private var photos: [EquipmentPhoto] = []
     @State private var nextBeforeId: Int?
     @State private var current = 0
@@ -71,6 +100,7 @@ struct EquipmentPhotosScreen: View {
             NavigationStack {
                 EquipmentPhotoUpload(model: model, machineId: machineId) { newPhoto in
                     await load(keeping: newPhoto.id)
+                    await onPhotosChanged()
                 }
             }
         }
@@ -135,6 +165,7 @@ struct EquipmentPhotosScreen: View {
             photos.removeAll { $0.id == photo.id }
             current = max(0, min(current, photos.count - 1))
             if photos.isEmpty { await load() }
+            await onPhotosChanged()
         }
     }
 }

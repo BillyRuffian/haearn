@@ -142,6 +142,7 @@ Rails.application.routes.draw do
         get 'equipment/:machine_id/photos', to: 'equipment_photos#index'
         post 'equipment/:machine_id/photos', to: 'equipment_photos#create'
         get 'equipment/:machine_id/photos/:id/image', to: 'equipment_photos#image'
+        get 'equipment/:machine_id/photos/:id/thumbnail', to: 'equipment_photos#thumbnail'
         delete 'equipment/:machine_id/photos/:id', to: 'equipment_photos#destroy'
         get 'exercises', to: 'library#exercises'
         get 'exercises/search', to: 'library#search_exercises'

@@ -32,6 +32,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## iOS Client
 
+- [x] Show private equipment thumbnails in the native gym list and workout equipment picker.
 - [x] Show saved seat, pin and handle settings on native gym equipment rows and keep labels visible while editing.
 
 - [x] Verify natural rest timer expiry after reducing the default from 90 to 30 seconds in the simulator.

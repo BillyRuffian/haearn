@@ -27,6 +27,7 @@ struct MachineRecord: Decodable, Identifiable {
     let pinSetting: String?
     let handleSetting: String?
     let retired: Bool
+    var previewPhotoId: Int? = nil
 
     var setupSummary: String? {
         let settings = [("Seat", seatSetting), ("Pin", pinSetting), ("Handle", handleSetting)]
@@ -146,14 +147,19 @@ private struct GymLibraryDetail: View {
             Section("Equipment") {
                 ForEach(gym.machines ?? []) { machine in
                     Button { machineEditor = MachineSelection(machine: machine) } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            LabeledContent(machine.name, value: machine.retired ? "Retired" : humanized(machine.equipmentType))
-                            if let summary = machine.setupSummary {
-                                Label(summary, systemImage: "slider.horizontal.3")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 12) {
+                            if let photoId = machine.previewPhotoId {
+                                EquipmentThumbnail(model: model, machineId: machine.id, photoId: photoId)
+                            }
+                            VStack(alignment: .leading, spacing: 5) {
+                                LabeledContent(machine.name, value: machine.retired ? "Retired" : humanized(machine.equipmentType))
+                                if let summary = machine.setupSummary {
+                                    Label(summary, systemImage: "slider.horizontal.3")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
                     }
@@ -303,7 +309,9 @@ struct MachineEditor: View {
                 }
                 if let machine {
                     NavigationLink {
-                        EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: true)
+                        EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: true) {
+                            await onChange(machine)
+                        }
                     } label: {
                         Label("Equipment photos", systemImage: "photo.on.rectangle")
                     }

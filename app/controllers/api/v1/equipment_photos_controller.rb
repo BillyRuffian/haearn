@@ -45,9 +45,11 @@ module Api
       end
 
       def image
-        photo = @machine.photos_attachments.find(params[:id])
-        bytes = PrivatePhotoImage.for_display(photo, max_pixels: Machine::MAX_PHOTO_PIXELS)
-        render json: { image_base64: Base64.strict_encode64(bytes) }
+        render_image(thumbnail: false)
+      end
+
+      def thumbnail
+        render_image(thumbnail: true)
       end
 
       def destroy
@@ -56,6 +58,12 @@ module Api
       end
 
       private
+
+      def render_image(thumbnail:)
+        photo = @machine.photos_attachments.find(params[:id])
+        bytes = PrivatePhotoImage.for_display(photo, thumbnail: thumbnail, max_pixels: Machine::MAX_PHOTO_PIXELS)
+        render json: { image_base64: Base64.strict_encode64(bytes) }
+      end
 
       def find_machine
         @machine = Machine.where(gym_id: mobile_user.gym_ids).find(params[:machine_id])
