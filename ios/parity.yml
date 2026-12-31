@@ -1,6 +1,6 @@
 features:
   accounts:
-    native_sources: [AccountSecurityScreen.swift, NativeScreens.swift, HaearnApp.swift]
+    native_sources: [Haearn/AccountSecurityScreen.swift, Haearn/NativeScreens.swift, Haearn/HaearnApp.swift]
     required_ios_tests:
       - MobileAPITests/testLegacyRefreshTokenMigratesWithoutRevivingSignedOutSessions()
       - MobileAPITests/testOfflineQueueSurvivesRotationButNotAnotherSignIn()
@@ -13,7 +13,7 @@ features:
     mobile_controllers: [accounts, preferences, sessions]
     paths: ['app/models/{user,session,site_setting,mobile_session,mobile_credential,mobile_*_challenge}.rb', 'app/controllers/concerns/{authentication,human_verification}.rb', 'app/services/turnstile_*.rb', 'app/mailers/*']
   workouts:
-    native_sources: [NativeScreens.swift, WorkoutExerciseScreen.swift, SetEditor.swift, HistoryAndCoaching.swift, PlateLoading.swift, RestTimer.swift, WorkoutLiveActivity.swift, WorkoutActivityAttributes.swift]
+    native_sources: [Haearn/NativeScreens.swift, Haearn/WorkoutExerciseScreen.swift, Haearn/SetEditor.swift, Haearn/HistoryAndCoaching.swift, Haearn/PlateLoading.swift, Haearn/RestTimer.swift, Haearn/WorkoutLiveActivity.swift, Haearn/WorkoutActivityAttributes.swift, HaearnLiveActivity/WorkoutActivityWidget.swift]
     required_ios_tests:
       - WorkoutFlowTests/testNativeSetSheetSurvivesBackgrounding()
       - MobileAPITests/testPlateLoadingUsesBundledStandardsAndClosestSymmetricLoad()
@@ -35,7 +35,7 @@ features:
     mobile_controllers: [workouts]
     paths: ['app/models/{workout,workout_block,workout_exercise,exercise_set}.rb', 'app/services/{workout_calendar,workout_history_totals,workout_exercise_*,workout_share_text,workout_set_history,warmup_generator,exercise_set_*,weight_converter,training_session_*,mobile_workout_set_payload}.rb', 'app/javascript/plate_loading.mjs', 'app/javascript/controllers/plate_calculator_controller.js', 'app/helpers/plate_loading_helper.rb', 'config/plate_loading.json']
   catalog:
-    native_sources: [LibraryScreens.swift, EquipmentPhotosScreen.swift, ExerciseHistoryScreen.swift, ProgressPhotosScreen.swift]
+    native_sources: [Haearn/LibraryScreens.swift, Haearn/EquipmentPhotosScreen.swift, Haearn/ExerciseHistoryScreen.swift, Haearn/ProgressPhotosScreen.swift]
     required_ios_tests:
       - MobileAPITests/testEquipmentSummaryOmitsBlankSettingsAndPreservesZero()
       - MobileAPITests/testEquipmentPhotoRoundTripUsesPrivateRailsGallery()
@@ -49,7 +49,7 @@ features:
     mobile_controllers: [catalog, equipment_photos, library]
     paths: ['app/models/{gym,machine,exercise}.rb', 'app/services/{exercise_history,mobile_exercise_history,private_photo_image}.rb', 'app/javascript/controllers/photo_preview_controller.js']
   programs:
-    native_sources: [PlanningScreens.swift, PlanningTypes.swift, ProgramScreens.swift, ProgramCycleHistoryScreen.swift]
+    native_sources: [Haearn/PlanningScreens.swift, Haearn/PlanningTypes.swift, Haearn/ProgramScreens.swift, Haearn/ProgramCycleHistoryScreen.swift]
     required_ios_tests:
       - MobileAPITests/testPlanningTargetsConvertPoundsAndKeepKilogramsCanonical()
       - WorkoutFlowTests/testNativePlanningCreatesATemplateAndProgram()
@@ -61,7 +61,7 @@ features:
     mobile_controllers: [program_cycles, programs, templates, today]
     paths: ['app/models/{workout_template,template_*,training_program,program_*}.rb', 'app/services/{workout_template_*,program_*,todays_prescription,planning_payload}.rb']
   progress:
-    native_sources: [BodyMetricsScreen.swift, TrainingDashboardScreen.swift, ProgressPhotosScreen.swift]
+    native_sources: [Haearn/BodyMetricsScreen.swift, Haearn/TrainingDashboardScreen.swift, Haearn/ProgressPhotosScreen.swift]
     required_ios_tests:
       - WorkoutFlowTests/testNativeDashboardLinksTodaysProgramAndShowsMonthlyRecords()
       - WorkoutFlowTests/testNativeSignInRejectsIncorrectCodeAndRestoresSession()
@@ -73,7 +73,7 @@ features:
     mobile_controllers: [body_metrics, dashboard, progress_photos]
     paths: ['app/models/{body_metric,apple_health_weight_import,progress_photo}.rb', 'app/services/body_metrics_overview.rb', 'app/services/{*analytics*,dashboard_page_data_builder,pr_calculator,private_photo_image}.rb']
   coaching:
-    native_sources: [HistoryAndCoaching.swift, MobileAPI.swift]
+    native_sources: [Haearn/HistoryAndCoaching.swift, Haearn/MobileAPI.swift]
     required_ios_tests:
       - MobileAPITests/testProductionCoachingUsesTheFixedSecureSocketAndOrigin()
       - WorkoutFlowTests/testNativeCoachingRefreshesLiveAndPreservesHistoricalSelection()
@@ -83,7 +83,7 @@ features:
     mobile_controllers: [coaching]
     paths: ['app/{services,models}/ai/**', 'app/jobs/*workout_analysis*.rb', 'app/models/{workout_analysis,weekly_training_review}.rb', 'app/channels/{application_cable/connection,mobile_coaching_channel}.rb']
   notifications:
-    native_sources: [NotificationsScreen.swift, NativePushNotifications.swift]
+    native_sources: [Haearn/NotificationsScreen.swift, Haearn/NativePushNotifications.swift]
     required_ios_tests:
       - MobileAPITests/testNativePushLinksRequireTheCurrentAccountAndRegistration()
     status: partial
@@ -93,6 +93,7 @@ features:
     mobile_controllers: [notifications, push_registrations]
     paths: ['app/models/{notification,app_presence,push_subscription,mobile_push_registration}.rb', 'app/services/{*notif*,apns_client}.rb', 'app/jobs/*notif*.rb', 'app/javascript/controllers/{app_notifications,notifications_center,notification_permission,rest_timer,sticky_timer}_controller.js']
   administration:
+    native_sources: [Haearn/AdministrationScreen.swift]
     status: partial
     evidence: Native site overview, account search, audit history, and password-protected, audited changes to registration and account status or roles. Exercise moderation, cost reporting and impersonation remain open.
     review: The server independently checks administrator role, live credentials and the current password before making audited changes. Browser impersonation uses the shared session cookie handling and cannot cache the impersonated workout page. The web usage report separates service tiers without changing the mobile API.
@@ -100,7 +101,7 @@ features:
     mobile_controllers: [administration]
     paths: ['app/{controllers,views}/admin/**', 'app/policies/**', 'app/models/admin_audit_log.rb']
   web_platform:
-    native_sources: [OfflineWorkouts.swift, NativeScreens.swift]
+    native_sources: [Haearn/OfflineWorkouts.swift, Haearn/NativeScreens.swift]
     required_ios_tests:
       - MobileAPITests/testOfflineQueueSurvivesRotationButNotAnotherSignIn()
       - MobileAPITests/testOfflineStoreRequiresMatchingCredentialsAndCanDiscardQueuedData()
@@ -112,7 +113,7 @@ features:
     paths: ['app/views/pwa/**', 'app/javascript/controllers/{offline*,install_prompt}_controller.js', 'app/javascript/workout_replay.mjs']
     review: The service worker discards old private response caches on activation. It keeps only the active workout page with a valid lease for the browser session and clears it on authentication changes. The offline landing page offers the saved workout only to that session. Browser offline replay scopes queued changes to the account, verifies older entries before sending them, and requires an authenticated acknowledgment for the target workout.
   shared:
-    native_sources: [MobileAPI.swift, HaearnApp.swift]
+    native_sources: [Haearn/MobileAPI.swift, Haearn/HaearnApp.swift]
     required_ios_tests:
       - MobileAPITests/testAppSwitcherCoverSitsAbovePresentedContentAndRestoresTheWindows()
       - MobileAPITests/testProductionRequestsUseTheVersionedHTTPSAPI()

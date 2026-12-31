@@ -34,6 +34,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## iOS Client
 
+- [x] Check all app and widget Swift files against the feature inventory and restrict public mobile operations by HTTP method and path.
+
 - [x] Show private equipment thumbnails in the native gym list and workout equipment picker.
 - [x] Show saved seat, pin and handle settings on native gym equipment rows and keep labels visible while editing.
 

@@ -3,9 +3,10 @@ require 'tmpdir'
 load Rails.root.join('bin/check_ios_parity')
 
 class IOSParityTest < ActionDispatch::IntegrationTest
-  PUBLIC_MOBILE_OPERATIONS = %w[
-    requestSignInCode verifySignInCode rotateMobileCredentials getMobileAccountCapabilities
-    requestMobileRegistrationCode verifyMobileRegistrationCode requestMobileRecoveryCode verifyMobileRecoveryCode
+  PUBLIC_MOBILE_OPERATIONS = [
+    'POST /session/challenge', 'POST /session/verify', 'POST /session/refresh',
+    'GET /account/capabilities', 'POST /account/registration/challenge', 'POST /account/registration/verify',
+    'POST /account/recovery/challenge', 'POST /account/recovery/verify'
   ].sort.freeze
 
   test 'every web route is tracked and has a parity inventory owner' do
@@ -24,17 +25,19 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       'Review changed website routes and update ios/web_routes.txt and ios/parity.yml.'
   end
 
-  test 'each member feature names native sources and required simulator coverage' do
+  test 'all native sources belong to the inventory and member features require simulator coverage' do
     root = Rails.root.join('ios')
-    features = YAML.safe_load_file(root.join('parity.yml')).fetch('features').except('administration')
-    features.each do |name, feature|
+    features = YAML.safe_load_file(root.join('parity.yml')).fetch('features')
+    mapped = features.flat_map do |name, feature|
       sources = feature.fetch('native_sources')
       assert_not_empty sources, "Identify the native implementation of #{name}."
-      sources.each do |source|
-        assert root.join('Haearn', source).file?, "Update the #{name} source mapping for #{source}."
+      unless name == 'administration'
+        assert_not_empty feature.fetch('required_ios_tests'), "Assign simulator coverage to #{name}."
       end
-      assert_not_empty feature.fetch('required_ios_tests'), "Assign simulator coverage to #{name}."
+      sources
     end
+    sources = Dir.glob('{Haearn,HaearnLiveActivity}/**/*.swift', base: root)
+    assert_equal sources.sort, mapped.uniq.sort, 'Map each app and widget source to its feature in ios/parity.yml.'
   end
 
   test 'native results must cover the inventory and report new tests for classification' do
@@ -78,9 +81,11 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     operations = contract.fetch('paths').flat_map do |path, item|
       item.slice(*IOSParityCheck::HTTP_METHODS).map { |method, operation| [ path, method, operation ] }
     end
-    public_operations = operations.filter_map do |_, _, operation|
-      security = operation.fetch('security', contract.fetch('security'))
-      operation.fetch('operationId') if security.empty? || security.include?({})
+    identifiers = operations.map { |_, _, operation| operation.fetch('operationId') }
+    assert_equal identifiers.uniq, identifiers, 'Each API operation must have a unique operationId.'
+    assert_equal [ { 'bearer' => [] } ], contract.fetch('security')
+    public_operations = operations.filter_map do |path, method, operation|
+      "#{method.upcase} #{path}" if operation['security'] == []
     end
     assert_equal PUBLIC_MOBILE_OPERATIONS, public_operations.sort
 
@@ -90,7 +95,9 @@ class IOSParityTest < ActionDispatch::IntegrationTest
 
     operations.each do |path, method, operation|
       operation_id = operation.fetch('operationId')
-      next if PUBLIC_MOBILE_OPERATIONS.include?(operation_id)
+      next if PUBLIC_MOBILE_OPERATIONS.include?("#{method.upcase} #{path}")
+
+      assert_equal contract.fetch('security'), operation.fetch('security', contract.fetch('security')), operation_id
       # Action Cable authenticates the upgraded connection in mobile_coaching_connection_test.rb.
       next if path == '/coaching-events' && method == 'get'
 

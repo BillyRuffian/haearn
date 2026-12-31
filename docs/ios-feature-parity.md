@@ -31,6 +31,7 @@ Build the entire app UI in SwiftUI, with native lists, forms, navigation, workou
 
 ### Controls for future website changes
 
+- List every app and Live Activity Swift source relative to `ios/` in the feature inventory. The Rails suite checks for missing and stale source entries, requires unique operation IDs, and verifies the public API allowlist by HTTP method and path.
 - Keep an OpenAPI contract and a feature inventory in the repository. Map each web feature to its API operations, native screens and required tests. Check documented operations against Rails routes, validate responses against the contract, check schema compatibility for shipped app versions, and require an explicit parity review for user-facing changes.
 - Each member feature lists its Swift sources and required Xcode test identifiers in `ios/parity.yml`. Rails checks the source paths and requires coverage for each feature. The result checker reports missing tests by feature, rejects skips and failures, and flags newly run tests without a feature assignment.
 - Compare each pull request with its base and each update to main with its previous tip. When a website route changes, review the features that owned the old action and those that own the new action, even when controller code stays unchanged.
