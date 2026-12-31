@@ -389,6 +389,17 @@ final class MobileAPITests: XCTestCase {
         }
     }
 
+    func testEquipmentSummaryOmitsBlankSettingsAndPreservesZero() {
+        func summary(_ seat: String?, _ pin: String?, _ handle: String?) -> String? {
+            MachineRecord(id: 1, name: "Cable", equipmentType: "cables", weightRatio: nil,
+                          displayUnit: nil, notes: nil, seatSetting: seat, pinSetting: pin,
+                          handleSetting: handle, retired: false).setupSummary
+        }
+        XCTAssertNil(summary(nil, " ", "\n"))
+        XCTAssertEqual(summary(" 4 ", "0", "Rope"), "Seat 4 · Pin 0 · Handle Rope")
+        XCTAssertEqual(summary(nil, "0", nil), "Pin 0")
+    }
+
     func testSearchUsesAQueryValue() throws {
         let value = "Cable press & raise / 1"
         let url = try MobileEndpoint.production.url(["exercises"], query: [URLQueryItem(name: "q", value: value)])

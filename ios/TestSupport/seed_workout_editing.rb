@@ -27,7 +27,8 @@ library_user = User.create!(email_address: 'library-editor@example.com', name: '
 history_gym = library_user.gyms.create!(name: 'History Gym')
 spare_gym = library_user.gyms.create!(name: 'Spare Test Gym')
 library_user.update!(default_gym: spare_gym)
-cable = history_gym.machines.create!(name: 'Template Cable', equipment_type: 'cables')
+cable = history_gym.machines.create!(name: 'Template Cable', equipment_type: 'cables',
+  seat_setting: '4', pin_setting: '0', handle_setting: 'Rope')
 pulldown = library_user.exercises.create!(name: 'Library Pulldown', exercise_type: 'reps', has_weight: true, primary_muscle_group: 'back')
 past = library_user.workouts.create!(gym: history_gym, started_at: 2.hours.ago, finished_at: 1.hour.ago)
 past.workout_blocks.create!.workout_exercises.create!(exercise: pulldown, machine: cable)
