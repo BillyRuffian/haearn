@@ -4,6 +4,8 @@ source 'https://rubygems.org'
 gem 'rails', '~> 8.1.4'
 # Rails 8.1.4 forwards parser options as keywords, supporting JSON 3 on Ruby 4.
 gem 'json', '~> 3.1'
+# Require the patched HTML/XML parser across all deployment platforms.
+gem 'nokogiri', '>= 1.19.8', require: false
 # The modern asset pipeline for Rails [https://github.com/rails/propshaft]
 gem 'propshaft'
 # Use sqlite3 as the database for Active Record
