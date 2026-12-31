@@ -18,7 +18,14 @@ module Api
 
       def show_gym
         gym = find_gym
-        render json: gym_payload(gym).merge(machines: gym.machines.ordered.map { |record| machine_payload(record) })
+        machines = gym.machines.ordered
+        previews = machines.preview_photo_ids
+        rows = machines.map do |machine|
+          payload = machine_payload(machine)
+          payload[:preview_photo_id] = previews[machine.id] if previews.key?(machine.id)
+          payload
+        end
+        render json: gym_payload(gym).merge(machines: rows)
       end
 
       def create_gym

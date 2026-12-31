@@ -311,7 +311,14 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertEqual(gymWarning.label, "This gym or its equipment is used in workout history.")
         XCTAssertTrue(app.buttons["Make default gym"].exists)
 
+        let setup = app.staticTexts["Seat 4 · Pin 0 · Handle Rope"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 8))
         tapWhenReady(app.staticTexts["Template Cable"])
+        let seat = app.textFields["machine-seat"]
+        XCTAssertTrue(seat.waitForExistence(timeout: 8))
+        XCTAssertEqual(seat.value as? String, "4")
+        XCTAssertEqual(app.textFields["machine-pin"].value as? String, "0")
+        XCTAssertEqual(app.textFields["machine-handle"].value as? String, "Rope")
         let deleteEquipment = app.buttons["Delete equipment"]
         for _ in 0..<3 where !deleteEquipment.isHittable { app.swipeUp() }
         tapWhenReady(deleteEquipment)

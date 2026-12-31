@@ -20,6 +20,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## Dependency maintenance
 
+- [x] Pin Ruby 4.1.0 for local development, CI and the production image.
+
 - [x] Raise the Nokogiri security minimum to 1.19.8 and lock the patched release for all supported platforms, addressing GHSA-6hw9-9f4r-6qjx, GHSA-gqcm-cgjr-rj43 and GHSA-m2m9-x8hc-cr69; confirm the frozen bundle, Ruby audit and existing CI checks before merge.
 
 - [x] Raise the secure minimums and lock versions for Bootsnap (1.27.1), Kamal (2.13.0) and RDoc (8.2.0) following the dependency security scan.
@@ -31,6 +33,11 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Use GPT-6.3 Astra Fast with low reasoning effort for new workout reviews and identify model access failures without storing provider messages.
 
 ## iOS Client
+
+- [x] Check all app and widget Swift files against the feature inventory and restrict public mobile operations by HTTP method and path.
+
+- [x] Show private equipment thumbnails in the native gym list and workout equipment picker.
+- [x] Show saved seat, pin and handle settings on native gym equipment rows and keep labels visible while editing.
 
 - [x] Verify natural rest timer expiry after reducing the default from 90 to 30 seconds in the simulator.
 - [x] Verify native retry after a failed coaching review and subsequent live updates.

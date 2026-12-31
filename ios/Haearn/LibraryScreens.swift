@@ -27,6 +27,16 @@ struct MachineRecord: Decodable, Identifiable {
     let pinSetting: String?
     let handleSetting: String?
     let retired: Bool
+    var previewPhotoId: Int? = nil
+
+    var setupSummary: String? {
+        let settings = [("Seat", seatSetting), ("Pin", pinSetting), ("Handle", handleSetting)]
+        let parts = settings.compactMap { label, setting -> String? in
+            guard let value = setting?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+            return "\(label) \(value)"
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 }
 
 struct ExerciseRecord: Decodable, Identifiable {
@@ -137,7 +147,21 @@ private struct GymLibraryDetail: View {
             Section("Equipment") {
                 ForEach(gym.machines ?? []) { machine in
                     Button { machineEditor = MachineSelection(machine: machine) } label: {
-                        LabeledContent(machine.name, value: machine.retired ? "Retired" : humanized(machine.equipmentType))
+                        HStack(spacing: 12) {
+                            if let photoId = machine.previewPhotoId {
+                                EquipmentThumbnail(model: model, machineId: machine.id, photoId: photoId)
+                            }
+                            VStack(alignment: .leading, spacing: 5) {
+                                LabeledContent(machine.name, value: machine.retired ? "Retired" : humanized(machine.equipmentType))
+                                if let summary = machine.setupSummary {
+                                    Label(summary, systemImage: "slider.horizontal.3")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
                     }
                     .foregroundStyle(.primary)
                 }
@@ -241,12 +265,23 @@ struct MachineEditor: View {
     @State private var confirmDelete = false
     @State private var removalMessage: String?
 
+    private func setupField(_ title: String, value: Binding<String>) -> some View {
+        LabeledContent(title) {
+            TextField(title, text: value, prompt: Text("Optional"), axis: .vertical)
+                .multilineTextAlignment(.trailing)
+                .accessibilityIdentifier("machine-\(title.lowercased())")
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 if let gymName { LabeledContent("Gym", value: gymName) }
-                TextField("Name", text: $draft.name)
-                    .accessibilityIdentifier("machine-name")
+                LabeledContent("Name") {
+                    TextField("Name", text: $draft.name)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityIdentifier("machine-name")
+                }
                 if let options {
                     Picker("Equipment type", selection: $draft.equipmentType) {
                         ForEach(options.equipmentTypes, id: \.self) { Text(humanized($0)).tag($0) }
@@ -259,16 +294,24 @@ struct MachineEditor: View {
                     Text("Kilograms").tag("kg")
                     Text("Pounds").tag("lbs")
                 }
-                TextField("Load ratio", value: $draft.weightRatio, format: .number).keyboardType(.decimalPad)
+                LabeledContent("Load ratio") {
+                    TextField("Load ratio", value: $draft.weightRatio, format: .number)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                }
                 Section("Setup") {
-                    TextField("Seat", text: $draft.seatSetting)
-                    TextField("Pin", text: $draft.pinSetting)
-                    TextField("Handle", text: $draft.handleSetting)
-                    TextField("Notes", text: $draft.notes, axis: .vertical)
+                    setupField("Seat", value: $draft.seatSetting)
+                    setupField("Pin", value: $draft.pinSetting)
+                    setupField("Handle", value: $draft.handleSetting)
+                }
+                Section("Notes") {
+                    TextField("Equipment notes", text: $draft.notes, axis: .vertical)
                 }
                 if let machine {
                     NavigationLink {
-                        EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: true)
+                        EquipmentPhotosScreen(model: model, machineId: machine.id, machineName: machine.name, canEdit: true) {
+                            await onChange(machine)
+                        }
                     } label: {
                         Label("Equipment photos", systemImage: "photo.on.rectangle")
                     }

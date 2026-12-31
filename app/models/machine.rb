@@ -58,6 +58,11 @@ class Machine < ApplicationRecord
   validate :acceptable_photos
 
   scope :ordered, -> { order(:name) }
+
+  def self.preview_photo_ids
+    ActiveStorage::Attachment.where(record_type: polymorphic_name, name: 'photos', record_id: reorder(nil).reselect(:id))
+                             .group(:record_id).minimum(:id)
+  end
   scope :active, -> { where(retired_at: nil) }
   scope :retired, -> { where.not(retired_at: nil) }
   scope :with_setup_memory, -> { where.not(seat_setting: [ nil, '' ]).or(where.not(pin_setting: [ nil, '' ])).or(where.not(handle_setting: [ nil, '' ])) }

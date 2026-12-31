@@ -146,9 +146,16 @@ final class MobileAPITests: XCTestCase {
         XCTAssertEqual(retry.id, photo.id)
         let updated = try await api.equipmentPhotos(machineId: machine.id)
         XCTAssertEqual(updated.photos.map(\.id), [photo.id] + original.photos.map(\.id))
+        let refreshed = try await api.libraryGym(gym.id)
+        let previewId = try XCTUnwrap(refreshed.machines?.first { $0.id == machine.id }?.previewPhotoId)
+        XCTAssertEqual(previewId, original.photos.last?.id ?? photo.id)
+        let thumbnail = try await api.equipmentThumbnail(machineId: machine.id, photoId: photo.id)
+        XCTAssertEqual(thumbnail.size, CGSize(width: 400, height: 200))
         let fetched = try await api.equipmentPhotoImage(machineId: machine.id, photoId: photo.id)
         XCTAssertEqual(fetched.size, CGSize(width: 1600, height: 800))
         try await api.deleteEquipmentPhoto(machineId: machine.id, photoId: photo.id)
+        let afterDeletion = try await api.libraryGym(gym.id)
+        XCTAssertEqual(afterDeletion.machines?.first { $0.id == machine.id }?.previewPhotoId, machine.previewPhotoId)
         let remaining = try await api.equipmentPhotos(machineId: machine.id)
         XCTAssertEqual(remaining.photos.map(\.id), original.photos.map(\.id))
     }
@@ -387,6 +394,17 @@ final class MobileAPITests: XCTestCase {
         for segment in ["..", "a/b", "//other.example", "%2F", "x?other=1", ""] {
             XCTAssertThrowsError(try MobileEndpoint.production.url([segment]), segment)
         }
+    }
+
+    func testEquipmentSummaryOmitsBlankSettingsAndPreservesZero() {
+        func summary(_ seat: String?, _ pin: String?, _ handle: String?) -> String? {
+            MachineRecord(id: 1, name: "Cable", equipmentType: "cables", weightRatio: nil,
+                          displayUnit: nil, notes: nil, seatSetting: seat, pinSetting: pin,
+                          handleSetting: handle, retired: false).setupSummary
+        }
+        XCTAssertNil(summary(nil, " ", "\n"))
+        XCTAssertEqual(summary(" 4 ", "0", "Rope"), "Seat 4 · Pin 0 · Handle Rope")
+        XCTAssertEqual(summary(nil, "0", nil), "Pin 0")
     }
 
     func testSearchUsesAQueryValue() throws {

@@ -2,6 +2,40 @@ require 'test_helper'
 require 'tmpdir'
 
 class MobileEquipmentPhotosTest < ActionDispatch::IntegrationTest
+  test 'equipment lists preview the first private photo and advance on deletion' do
+    machine = machines(:logging_machine)
+    owner = bearer(machine.gym.user)
+    machine.photos.attach(io: StringIO.new(jpeg(800)), filename: 'wide.jpg', content_type: 'image/jpeg')
+    first = machine.photos_attachments.first
+    second = attach_photo(machine)
+    path = "/api/v1/library/equipment/#{machine.id}/photos/#{first.id}"
+    gym = "/api/v1/library/gyms/#{machine.gym_id}"
+    picker = "/api/v1/workouts/#{workouts(:active_logging).id}/equipment/for_exercise/#{exercises(:system_press).id}"
+    get gym, headers: owner
+    assert_response :ok
+    assert_equal first.id, response.parsed_body.fetch('machines').find { |row| row['id'] == machine.id }.fetch('preview_photo_id')
+    get picker, headers: owner
+    assert_response :ok
+    assert_equal first.id, response.parsed_body.find { |row| row['id'] == machine.id }.fetch('preview_photo_id')
+
+    get "#{path}/thumbnail"
+    assert_response :unauthorized
+    get "#{path}/thumbnail", headers: bearer(users(:two))
+    assert_response :not_found
+    get "#{path}/thumbnail", headers: owner
+    assert_response :ok
+    assert_includes response.headers['Cache-Control'], 'no-store'
+    image = Vips::Image.new_from_buffer(Base64.strict_decode64(response.parsed_body.fetch('image_base64')), '')
+    assert_equal [ 400, 30 ], [ image.width, image.height ]
+
+    delete path, headers: owner
+    assert_response :no_content
+    get "#{path}/thumbnail", headers: owner
+    assert_response :not_found
+    get picker, headers: owner
+    assert_equal second.id, response.parsed_body.find { |row| row['id'] == machine.id }.fetch('preview_photo_id')
+  end
+
   test 'the app and website share private attachments and an upload retry keeps one copy' do
     machine = machines(:logging_machine)
     user = machine.gym.user
@@ -78,6 +112,8 @@ class MobileEquipmentPhotosTest < ActionDispatch::IntegrationTest
     foreign = attach_photo(other_machine)
     owner = bearer(user)
     path = "/api/v1/library/equipment/#{machine.id}/photos"
+    get "#{path}/#{foreign.id}/thumbnail", headers: owner
+    assert_response :not_found
     get "#{path}/#{foreign.id}/image", headers: owner
     assert_response :not_found
     get path, params: { before_id: foreign.id }, headers: owner

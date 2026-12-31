@@ -31,6 +31,7 @@ Build the entire app UI in SwiftUI, with native lists, forms, navigation, workou
 
 ### Controls for future website changes
 
+- List every app and Live Activity Swift source relative to `ios/` in the feature inventory. The Rails suite checks for missing and stale source entries, requires unique operation IDs, and verifies the public API allowlist by HTTP method and path.
 - Keep an OpenAPI contract and a feature inventory in the repository. Map each web feature to its API operations, native screens and required tests. Check documented operations against Rails routes, validate responses against the contract, check schema compatibility for shipped app versions, and require an explicit parity review for user-facing changes.
 - Each member feature lists its Swift sources and required Xcode test identifiers in `ios/parity.yml`. Rails checks the source paths and requires coverage for each feature. The result checker reports missing tests by feature, rejects skips and failures, and flags newly run tests without a feature assignment.
 - Compare each pull request with its base and each update to main with its previous tip. When a website route changes, review the features that owned the old action and those that own the new action, even when controller code stays unchanged.
@@ -95,6 +96,8 @@ Open an exercise from the Training Library for all-equipment history, or open Fu
 Open the calendar from Workout History to browse a month at a time. Highlighted dates show how many workouts started that day, with a lightning bolt for an active session. Tap a date to see set count, load volume, and its workouts, including an active session. The month summary shows workouts, training days, and volume. Rails shares the calculation with the website. The native calendar and its day list both use the phone's time zone.
 
 ### Equipment photos
+
+The iPhone gym list, recent equipment and searchable equipment list preview the first attached photo. The gallery still opens with the newest photo. Rails returns an optional `preview_photo_id` and serves a separate JPEG up to 400 pixels per side. Deploy the updated Rails API to enable previews. Equipment selection still works with older servers or when an image cannot load.
 
 Open Equipment Photos from the training library to browse, add or remove photos for a machine. The workout equipment picker and exercise setup also link to the gallery. Both clients use the machine's Rails attachments, including for retired equipment. Website workout previews, thumbnails, and the native gallery serve metadata-stripped images through authenticated, owner-scoped routes with no-store cache headers. The web service worker fetches these images from the server and removes old image entries from its own caches.
 

@@ -172,6 +172,7 @@ struct WorkoutEquipment: Decodable, Identifiable {
     let id: Int
     let name: String
     let recentRank: Int?
+    var previewPhotoId: Int? = nil
 }
 
 struct WorkoutIndex: Codable {
@@ -873,6 +874,17 @@ extension MobileAPI {
     func uploadEquipmentPhoto(machineId: Int, jpeg: Data) async throws -> EquipmentPhoto {
         try await authorized(equipmentPhotoPath(machineId), method: "POST",
             body: EquipmentPhotoUploadRequest(equipmentPhoto: .init(imageBase64: jpeg)))
+    }
+
+    // Decorative requests must not initiate competing token refreshes while scrolling.
+    func equipmentThumbnail(machineId: Int, photoId: Int) async throws -> UIImage {
+        guard let token = accessToken else { throw APIError.invalidResponse }
+        let path = equipmentPhotoPath(machineId) + [String(photoId), "thumbnail"]
+        let response: PrivatePhotoImageResponse = try await send(path, bearer: token)
+        guard token == accessToken, let image = UIImage(data: response.imageBase64) else {
+            throw APIError.invalidResponse
+        }
+        return image
     }
 
     func equipmentPhotoImage(machineId: Int, photoId: Int) async throws -> UIImage {
