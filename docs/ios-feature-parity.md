@@ -39,6 +39,7 @@ Build the entire app UI in SwiftUI, with native lists, forms, navigation, workou
 - Verify [mobile route targets](../ios/api_routes.txt) in declaration order. Check that each example HTTP request resolves to the recorded action and that the coaching WebSocket still reaches Action Cable. Record the effect of a route reassignment for both affected features.
 - Require a parity review when a mobile API controller changes, including changes that leave the OpenAPI document untouched. The Rails checks verify that every bearer-protected HTTP operation rejects a browser session and disables response caching. The coaching connection tests verify authentication for the separate WebSocket transport.
 - Exercise shared Rails business rules through both the HTML and API paths. Run Rails security, request and JavaScript checks alongside Swift unit tests and native XCUITests on macOS against the same Rails revision. Use disposable data and provider fakes. Fail CI if required parity coverage is missing or skipped, and verify that repository rules enforce the required checks.
+- Inspect the compiled Release app and embedded Live Activity on macOS with `ios/TestSupport/run_release_ci.sh`. Check for known fixture markers, transport exceptions and incorrect production identifiers before running simulator tests.
 - Verify a signed build on a real device for Keychain behavior, offline storage protection, media sharing and APNs. Record signing, environment and deployment requirements separately from simulator evidence.
 
 ### Review milestones

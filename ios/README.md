@@ -59,7 +59,9 @@ Leave simulator signing enabled so the UI suite can exercise the real Keychain. 
 
 ## Run the CI checks locally
 
-Run the iPhone simulator suite locally before merging. GitHub runs the API contract, Rails and security checks. Record the tested commit and result in the pull request. Keep Xcode results local.
+Run the iPhone simulator suite locally before merging. Before the simulator run, `bin/ci-ios` also builds an unsigned Release product for a generic iPhone. Use `bash ios/TestSupport/run_release_ci.sh` for that step alone. It selects production push settings for that build only and checks both compiled executables and bundle metadata. It does not install the app or validate a provisioning profile. Signed-device checks remain separate.
+
+GitHub runs the API contract, Rails and security checks. Record the tested commit and result in the pull request. Keep Xcode results local.
 
 On a Mac with the project’s Ruby bundle, libvips, Node.js and an Xcode iPhone simulator installed, run `bin/ci-ios` from the repo. It runs the same Rails API, route, workout HTML and browser JavaScript tests as the hosted parity check. It checks compatibility and review against the merge base with `origin/main` and verifies all required simulator tests. Both suites use scratch databases and upload directories. Pass a base ref as the first argument and a new `.xcresult` path as the second to override the defaults.
 
