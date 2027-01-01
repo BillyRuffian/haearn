@@ -62,7 +62,8 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       end
       sources
     end
-    sources = Dir.glob('{Haearn,HaearnLiveActivity}/**/*.swift', base: root)
+    assert_not_empty features.fetch('workouts').fetch('required_watch_tests')
+    sources = Dir.glob('{Haearn,HaearnLiveActivity,HaearnWatch}/**/*.swift', base: root)
     assert_equal sources.sort, mapped.uniq.sort, 'Map each app and widget source to its feature in ios/parity.yml.'
   end
 
@@ -71,8 +72,8 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     features = YAML.safe_load_file(root.join('parity.yml')).fetch('features').except('administration')
     names = features.values.flat_map { |feature| feature.fetch('required_ios_tests') }.uniq
     nodes = names.map { |name| { nodeType: 'Test Case', nodeIdentifier: name, name: name, result: 'Passed' } }
-    check = lambda do |cases|
-      Open3.capture2e(RbConfig.ruby, root.join('TestSupport/check_results.rb').to_s,
+    check = lambda do |cases, *args|
+      Open3.capture2e(RbConfig.ruby, root.join('TestSupport/check_results.rb').to_s, *args,
         stdin_data: JSON.generate(testNodes: [ { nodeType: 'Test Suite', children: cases } ]))
     end
 
@@ -90,6 +91,17 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     output, status = check.call(nodes + [ removed, removed.merge(nodeIdentifier: 'NewTests/testNewFlow()') ])
     assert_not status.success?
     assert_includes output, 'Assign new iOS tests to a feature'
+
+    watch = features.fetch('workouts').fetch('required_watch_tests').map do |name|
+      { nodeType: 'Test Case', nodeIdentifier: name, name: name, result: 'Passed' }
+    end
+    output, status = check.call(watch, 'watch')
+    assert status.success?, output
+    watch.first[:result] = 'Skipped'
+    output, status = check.call(watch, 'watch')
+    assert_not status.success?
+    assert_includes output, 'Missing required watchOS coverage'
+    assert_includes output, watch.first.fetch(:name)
   end
 
   test 'mobile route targets and precedence match the reviewed API inventory' do

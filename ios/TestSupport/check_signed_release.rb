@@ -12,6 +12,8 @@ class IOSSignedReleaseCheck
     team = verify_signature(app, environment, widget: false)
     abort 'Widget team differs from app team' unless team == verify_signature(widget, environment, widget: true)
 
+    watch = app.join('Watch/HaearnWatch.app')
+    abort 'Watch team differs from app team' unless team == verify_signature(watch, environment, widget: true)
     IOSReleaseCheck.verify(app, push_environment: environment)
   end
 
@@ -64,5 +66,5 @@ if $PROGRAM_NAME == __FILE__
   rescue KeyError, JSON::ParserError, ArgumentError
     abort 'Invalid signing metadata'
   end
-  puts "Verified iPhone app and widget signatures, profile expiry, HealthKit and #{ARGV.last} push configuration."
+  puts "Verified iPhone, watch and widget signatures, profile expiry, HealthKit and #{ARGV.last} push configuration."
 end

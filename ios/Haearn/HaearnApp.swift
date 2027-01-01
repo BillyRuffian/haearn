@@ -41,10 +41,22 @@ struct HaearnApp: App {
             .tint(.orange)
             .preferredColorScheme(.dark)
             .task {
+                WorkoutCompanion.shared.activate()
                 ExportFile.prepareForLaunch()
                 pushDelegate.attach(model)
                 await model.restore()
                 await model.syncNativePushAuthorization()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: WorkoutCompanion.refresh)) { _ in
+                guard scenePhase == .active, case .signedIn = model.screen else { return }
+                Task {
+                    let open = model.workout?.id
+                    let active = model.activeWorkoutID
+                    await model.loadWorkouts()
+                    if let open, model.workout?.id == open, open == active || open == model.activeWorkoutID {
+                        await model.loadWorkout(open)
+                    }
+                }
             }
             .onOpenURL { model.handleWorkoutLink($0) }
             .onChange(of: scenePhase, initial: true) { _, phase in

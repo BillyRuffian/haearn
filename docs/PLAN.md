@@ -38,6 +38,14 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 - [x] Use GPT-6.3 Astra Fast with low reasoning effort for new workout reviews and identify model access failures without storing provider messages.
 
+## Apple Watch companion
+
+- [x] Add independent watchOS sign-in, shared active workout retrieval and recording, equipment selection, Digital Crown weight adjustment, warm-up, RIR, rest countdown and workout completion.
+- [x] Protect offline watch sets and queued completion by credential binding and exact exercise context. Require watch simulator tests and inspect the embedded watch app in local Release checks.
+- [x] Verify the development-signed watchOS Release app and its profile alongside the iPhone and widget.
+- [x] Verify bidirectional refresh with separate Rails sessions on paired Apple Watch Ultra and iPhone 17 simulators.
+- [ ] Verify physical Crown interaction and signed installation on a watch.
+
 ## iOS Client
 
 - [x] Verify app and widget signatures, profile expiry, HealthKit and APNs on the development-signed Release build before device testing.

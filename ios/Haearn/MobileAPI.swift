@@ -1,4 +1,5 @@
 import Foundation
+import WatchConnectivity
 import UIKit
 import Security
 import CryptoKit
@@ -196,6 +197,7 @@ struct WorkoutSummary: Codable, Identifiable {
     }
 }
 
+#if !os(watchOS)
 struct WorkoutDetail: Codable, Identifiable {
     let id: Int
     let gym: String
@@ -272,8 +274,9 @@ struct WorkoutDetail: Codable, Identifiable {
         }
     }
 }
+#endif
 
-struct WorkoutLoggingContext: Codable {
+struct WorkoutLoggingContext: Codable, Equatable {
     let exerciseId: Int
     let machineId: Int?
     let unit: String
@@ -471,6 +474,7 @@ final class MobileAPI {
             body: NotesRequest(workoutExercise: ExerciseNotes(sessionNotes: session, persistentNotes: persistent)))
     }
     func gyms() async throws -> [CatalogItem] { try await authorized(["gyms"]) }
+    #if !os(watchOS)
     func notifications() async throws -> MobileNotificationFeed { try await authorized(["notifications"]) }
     func notification(_ id: Int) async throws -> MobileNotification {
         try await authorized(["notifications", String(id)])
@@ -494,6 +498,8 @@ final class MobileAPI {
     func markAllNotificationsRead() async throws -> MobileNotificationFeed {
         try await authorized(["notifications", "mark_all_read"], method: "PATCH", body: Empty())
     }
+    #endif
+
     func exercises(search: String) async throws -> [CatalogItem] {
         try await authorized(["exercises"], query: search.isEmpty ? [] : [URLQueryItem(name: "q", value: search)])
     }
@@ -571,6 +577,7 @@ final class MobileAPI {
             body: ExerciseInput(exerciseId: exerciseId, machineId: machineId, blockId: nil))
     }
 
+    #if !os(watchOS)
     func changeEquipment(workoutId: Int, entryId: Int, machineId: Int?) async throws -> WorkoutDetail.EquipmentChange {
         try await authorized(["workouts", String(workoutId), "exercises", String(entryId), "equipment"], method: "PATCH",
             body: ["machine_id": machineId])
@@ -586,6 +593,7 @@ final class MobileAPI {
         return try await authorized(["workouts", String(workoutId), "exercises", String(exerciseId), "variations"],
             method: "PATCH", body: Input(workoutExercise: variations))
     }
+    #endif
 
     func saveSet(_ workoutId: Int, exerciseId: Int, setId: Int?, requestId: UUID, input: SetInput,
                  loggingContext: WorkoutLoggingContext? = nil) async throws -> WorkoutDetail {
@@ -658,6 +666,9 @@ final class MobileAPI {
             let error = try? decoder.decode(Failure.self, from: data)
             throw APIError.rejected(status: http.statusCode, code: error?.error)
         }
+        if path.first == "workouts", method != "GET" {
+            WorkoutCompanion.shared.changed()
+        }
         if http.statusCode == 204, T.self == Empty.self {
             return try decoder.decode(T.self, from: Data("{}".utf8))
         }
@@ -671,6 +682,7 @@ final class MobileAPI {
 }
 
 
+#if !os(watchOS)
 extension MobileAPI {
     private struct PlanningRequest<Value: Encodable>: Encodable {
         enum Field: String, CodingKey { case preferences, template, exercise, program, session, cycle, execution }
@@ -1187,4 +1199,40 @@ extension MobileAPI {
         let _: Empty = try await authorized(["library", "exercises", String(id)], method: "DELETE",
             query: [URLQueryItem(name: "force", value: "true")])
     }
+}
+#endif
+
+// Paired devices exchange only refresh hints. Each reads its own authenticated Rails session.
+final class WorkoutCompanion: NSObject, WCSessionDelegate, Sendable {
+    static let shared = WorkoutCompanion()
+    static let refresh = Notification.Name("HaearnCompanionRefresh")
+
+    func activate() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        session.delegate = self
+        session.activate()
+    }
+
+    func changed() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        #if os(iOS)
+        guard session.isPaired, session.isWatchAppInstalled else { return }
+        #endif
+        try? session.updateApplicationContext(["refresh": UUID().uuidString])
+    }
+
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        guard let value = applicationContext["refresh"] as? String, UUID(uuidString: value) != nil else { return }
+        Task { @MainActor in NotificationCenter.default.post(name: Self.refresh, object: nil) }
+    }
+
+    func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
+
+    #if os(iOS)
+    func sessionDidBecomeInactive(_ session: WCSession) {}
+    func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+    #endif
 }

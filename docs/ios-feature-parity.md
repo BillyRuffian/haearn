@@ -105,6 +105,12 @@ The iPhone gym list, recent equipment, searchable equipment list and workout sum
 
 Open Equipment Photos from the training library to browse, add or remove photos for a machine. The workout equipment picker and exercise setup also link to the gallery. Both clients use the machine's Rails attachments, including for retired equipment. Website workout previews, thumbnails, and the native gallery serve metadata-stripped images through authenticated, owner-scoped routes with no-store cache headers. The web service worker fetches these images from the server and removes old image entries from its own caches.
 
+### Apple Watch
+
+The watch uses its own revocable sign-in, the same mobile API and the same active workout as the iPhone. WatchConnectivity carries a random refresh identifier only. Both clients re-read Rails using their own credentials. The active watch refreshes on foreground, when a hint arrives and periodically. Manual refresh is available. With no phone, the watch can start and finish a workout using its own connection. A previously verified workout allows offline set recording for four hours. Replay checks the original workout, exercise, equipment, unit and ratio. The watch sends queued completion after its pending sets. Conflicts remain available for review.
+
+Local watch simulator checks use two distinct Rails sessions, verify recovery after a dropped acknowledgement and exercise offline logging, sign-out and changed equipment. A separate instrumented simulator check on the iPhone 17 and Apple Watch Ultra 4 confirmed that a set recorded on the phone appeared on the watch, then a set recorded on the watch appeared on the phone. These checks do not verify physical radio delivery or hardware input.
+
 ### Body metrics
 
 Apple Health weight sync reads only body mass from the past 90 days after opt-in. Each batch checks the signed-in account and consent before and after upload. Stopping sync prevents further batches. Previously accepted readings remain until deleted. Simulator tests use synthetic samples without requesting access to the Health store and exercise duplicate suppression and deletion against Rails.

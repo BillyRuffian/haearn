@@ -18,4 +18,5 @@ fi
 
 bash ios/TestSupport/run_api_ci.sh "$base_ref"
 bash ios/TestSupport/run_release_ci.sh
+bash ios/TestSupport/run_watch_ci.sh
 bash ios/TestSupport/run_ci.sh "${2:-}"
