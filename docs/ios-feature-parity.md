@@ -40,6 +40,7 @@ Build the entire app UI in SwiftUI, with native lists, forms, navigation, workou
 - Require a parity review when a mobile API controller changes, including changes that leave the OpenAPI document untouched. The Rails checks verify that every bearer-protected HTTP operation rejects a browser session and disables response caching. The coaching connection tests verify authentication for the separate WebSocket transport.
 - Exercise shared Rails business rules through both the HTML and API paths. Run Rails security, request and JavaScript checks alongside Swift unit tests and native XCUITests on macOS against the same Rails revision. Use disposable data and provider fakes. Fail CI if required parity coverage is missing or skipped, and verify that repository rules enforce the required checks.
 - Inspect the compiled Release app and embedded Live Activity on macOS with `ios/TestSupport/run_release_ci.sh`. Check for known fixture markers, transport exceptions and incorrect production identifiers before running simulator tests.
+- Check the signed Release app and embedded widget using [the local signing check](../ios/README.md#verify-a-signed-build-locally). A development-signed build verifies the development APNs environment only.
 - Verify a signed build on a real device for Keychain behavior, offline storage protection, media sharing and APNs. Record signing, environment and deployment requirements separately from simulator evidence.
 
 ### Review milestones

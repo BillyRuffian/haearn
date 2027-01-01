@@ -38,6 +38,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## iOS Client
 
+- [x] Verify app and widget signatures, profile expiry, HealthKit and APNs on the development-signed Release build before device testing.
+
 - [x] Build the unsigned production iPhone app locally and verify release endpoints, privacy settings, bundled resources and the embedded Live Activity.
 
 - [x] Track mobile routes in dispatch order and require feature review when a URL changes controllers or actions.

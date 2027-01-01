@@ -27,6 +27,19 @@ DEVELOPMENT_TEAM[sdk=iphoneos*] = YOUR_TEAM_ID
 
 The shared project reads this ignored file for Debug and Release device builds. Select the **Haearn** scheme and your iPhone in Xcode.
 
+### Verify a signed build locally
+
+With push and HealthKit configured, run these commands from the repository on the signing Mac. Xcode uses the existing local profile. The check requires no connected phone.
+
+```sh
+derived="$(mktemp -d)"
+xcodebuild -project ios/Haearn.xcodeproj -scheme Haearn -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath "$derived" build
+ruby ios/TestSupport/check_signed_release.rb "$derived/Build/Products/Release-iphoneos/Haearn.app" development
+```
+
+For an exported distribution app containing embedded profiles, pass its path and `production`. The checker verifies both code signatures, team and bundle identifiers, profile expiration, the app’s HealthKit and APNs grants and the push setting in Info.plist. It rejects debugger access for distribution. Keep local signing settings and build products out of Git. Verify permission prompts and push delivery separately on an iPhone.
+
 ## Sync Apple Health weight
 
 In **Progress**, choose **Sync weight from Apple Health** and allow read access to weight. Haearn imports readings from the last 90 days into the selected Haearn account. **Sync weight now** refreshes the imported readings. Returning to Progress also refreshes them while sync is enabled. **Stop syncing weight** stops future imports. Existing entries can be removed in Haearn without being imported again. HealthKit needs the HealthKit capability in the iPhone provisioning profile.

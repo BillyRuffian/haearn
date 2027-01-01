@@ -28,12 +28,12 @@ class IOSReleaseCheck
     info
   end
 
-  def self.verify(app)
+  def self.verify(app, push_environment: 'production')
     info = inspect_bundle(app, 'com.haearn.ios')
     schemes = info.fetch('CFBundleURLTypes').flat_map { |entry| entry.fetch('CFBundleURLSchemes') }
     abort 'Unexpected app URL schemes' unless schemes == [ 'haearn' ]
     abort 'Live Activities disabled' unless info['NSSupportsLiveActivities'] == true
-    abort 'Expected production push configuration' unless info['HaearnAPNSEnvironment'] == 'production'
+    abort "Expected #{push_environment} push configuration" unless info['HaearnAPNSEnvironment'] == push_environment
     %w[NSCameraUsageDescription NSHealthShareUsageDescription].each do |key|
       abort "Missing permission description for #{key}" if info[key].to_s.strip.empty?
     end

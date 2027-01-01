@@ -1,6 +1,7 @@
 require 'test_helper'
 require 'tmpdir'
 require_relative '../../ios/TestSupport/route_inventory'
+require_relative '../../ios/TestSupport/check_signed_release'
 load Rails.root.join('bin/check_ios_parity')
 
 class IOSParityTest < ActionDispatch::IntegrationTest
@@ -9,6 +10,30 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     'GET /account/capabilities', 'POST /account/registration/challenge', 'POST /account/registration/verify',
     'POST /account/recovery/challenge', 'POST /account/recovery/verify'
   ].sort.freeze
+
+  test 'signed release checks require valid profiles and matching private capabilities' do
+    grants = {
+      'com.apple.developer.team-identifier' => 'TESTTEAM',
+      'application-identifier' => 'TESTTEAM.com.haearn.ios',
+      'com.apple.developer.healthkit' => true,
+      'aps-environment' => 'production'
+    }
+    validate = lambda do |signed: grants, profile: grants, expiry: 1.day.from_now|
+      IOSSignedReleaseCheck.check_grants('com.haearn.ios', signed, profile, expiry, 'production', widget: false)
+    end
+    assert_equal 'TESTTEAM', validate.call
+    assert_raises(IOSSignedReleaseCheck::InvalidGrant) { validate.call(expiry: 1.minute.ago) }
+    [
+      { 'aps-environment' => 'development' },
+      { 'com.apple.developer.healthkit' => false },
+      { 'get-task-allow' => true },
+      { 'com.apple.developer.team-identifier' => 'OTHERTEAM' },
+      { 'application-identifier' => 'TESTTEAM.com.haearn.ios.fixture' }
+    ].each do |change|
+      assert_raises(IOSSignedReleaseCheck::InvalidGrant) { validate.call(profile: grants.merge(change)) }
+      assert_raises(IOSSignedReleaseCheck::InvalidGrant) { validate.call(signed: grants.merge(change)) }
+    end
+  end
 
   test 'every web route is tracked and has a parity inventory owner' do
     root = Rails.root.join('ios')
