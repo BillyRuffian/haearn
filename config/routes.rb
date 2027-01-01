@@ -356,6 +356,7 @@ Rails.application.routes.draw do
   # Admin Panel
   namespace :admin do
     root 'dashboard#index'
+    patch 'ai-credits', to: 'dashboard#update_ai_credits', as: :ai_credits
     patch 'registration', to: 'dashboard#update_registration', as: :registration
     resources :users, only: [ :index, :show, :edit, :update ] do
       member do

@@ -3,6 +3,29 @@
     <h2 class="h5 mb-0" id="ai-costs-heading"><i class="bi bi-cpu me-2" aria-hidden="true"></i>AI usage &amp; estimated costs</h2>
   </div>
   <div class="card-body">
+    <h3 class="h6">API credit alerts</h3>
+    <% if @credits.billing_error %>
+      <p class="text-danger">OpenAI rejected a request. Check credits and quota limits.</p>
+    <% end %>
+    <% if @credits.calibrated_at %>
+      <p>Estimated remaining <strong><%= number_to_currency(@credits.remaining_usd) %> USD</strong>
+        since <%= @credits.calibrated_at.to_fs(:short) %>.
+        <%= 'Some usage could not be priced.' if @credits.incomplete? %></p>
+    <% end %>
+    <p class="small">Enter the current balance from <%= link_to 'OpenAI Billing', 'https://platform.openai.com/settings/organization/billing/overview' %>
+      now and after each top-up. Haearn deducts estimated costs for its own requests only.
+      Active administrators receive an email when the estimate reaches the threshold, pricing is unavailable or billing blocks coaching.</p>
+    <%= form_with url: admin_ai_credits_path, method: :patch, class: 'row g-2 align-items-end mb-4' do |form| %>
+      <div class="col-sm">
+        <%= form.label :balance, 'Current balance (USD)', class: 'form-label' %>
+        <%= form.number_field :balance, min: 0, max: 9999999.99, step: 0.01, required: true, class: 'form-control' %>
+      </div>
+      <div class="col-sm">
+        <%= form.label :threshold, 'Warn at (USD)', class: 'form-label' %>
+        <%= form.number_field :threshold, value: @credits.threshold_usd, min: 0.01, max: 9999999.99, step: 0.01, required: true, class: 'form-control' %>
+      </div>
+      <div class="col-sm-auto"><%= form.submit 'Reset estimate', class: 'btn btn-primary' %></div>
+    <% end %>
     <p class="text-muted">Reviews requested in the last 30 days: <%= @ai_usage[:since].strftime('%d %b %Y %H:%M') %>–<%= @ai_usage[:through].strftime('%d %b %Y %H:%M %Z') %>.</p>
     <% if @ai_usage[:rows].empty? %>
       <p>No AI reviews requested in this period. Costs will appear when token usage is available.</p>

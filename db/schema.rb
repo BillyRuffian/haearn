@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_09_140000) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_191500) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -53,6 +53,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_140000) do
     t.index ["admin_user_id"], name: "index_admin_audit_logs_on_admin_user_id"
     t.index ["created_at"], name: "index_admin_audit_logs_on_created_at"
     t.index ["target_user_id"], name: "index_admin_audit_logs_on_target_user_id"
+  end
+
+  create_table "ai_credit_monitors", force: :cascade do |t|
+    t.bigint "remaining_micros"
+    t.integer "threshold_cents", default: 500, null: false
+    t.datetime "calibrated_at"
+    t.boolean "incomplete", default: false, null: false
+    t.string "billing_error"
+    t.json "claims", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
   end
 
   create_table "app_presences", force: :cascade do |t|

@@ -135,3 +135,11 @@ Mailer previews and direct `weekly_report` calls without a review still render t
 A live-model evaluation set, explicit per-user goals, and invoice reconciliation remain useful follow-ups. Coaching does not alter training prescriptions automatically.
 
 API references: [Official Ruby SDK](https://developers.openai.com/api/reference/ruby), [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs), [GPT-5 mini capabilities](https://developers.openai.com/api/docs/models/gpt-5-mini).
+
+## Administrator credit alerts
+
+After deploying the migration, open **Admin → AI usage → API credit alerts**. Enter the current OpenAI prepaid balance in USD and a positive warning threshold (default $5). Repeat after purchases, expiry or external spending. Resetting clears previous alert claims. Use the balance shown by OpenAI after the purchase.
+
+Haearn deducts estimated token costs from the time of entry, including responses that subsequently fail validation. It cannot see other applications, unreported usage, discounts, credit expiry or automatic recharges. Review the actual balance periodically. No additional API key or polling request is required.
+
+Production Solid Queue checks every five minutes. Active administrators receive separate emails once per warning type per reset. Billing rejections also trigger alerts before calibration and rearm after a successful response. Ordinary rate limiting does not trigger them. Missing pricing prompts a balance check. Check SMTP logs for uncertain deliveries before resetting because automatic resends could duplicate mail.

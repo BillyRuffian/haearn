@@ -110,6 +110,7 @@ GET /workouts/:workout_id/workout_exercises/:id/swap_exercise(.:format) workout_
 GET /workouts/:workout_id/workout_exercises/:workout_exercise_id/exercise_sets/:id/edit(.:format) exercise_sets#edit
 GET /workouts/calendar(.:format) workouts#calendar
 GET /workouts/new(.:format) workouts#new
+PATCH /admin/ai-credits(.:format) admin/dashboard#update_ai_credits
 PATCH /admin/exercises/:id(.:format) admin/exercises#update
 PATCH /admin/registration(.:format) admin/dashboard#update_registration
 PATCH /admin/users/:id(.:format) admin/users#update

@@ -15,13 +15,20 @@ module Ai
         model: model, instructions: instructions, input: JSON.generate(input), store: false,
         max_output_tokens: max_output_tokens, **options,
         text: { format: { type: :json_schema, name: schema_name, strict: true, schema: schema } }
-      )
+      ).tap { |response| AiCreditMonitor.record(model: model, response: response) }
     rescue OpenAI::Errors::APIConnectionError, OpenAI::Errors::InternalServerError => error
       raise TransientError, error.class.name.demodulize
     rescue OpenAI::Errors::APIStatusError => error
       if error.status == 429
-        raise QuotaExceeded, 'credit_balance_exhausted' if error.code == 'credit_balance_exhausted'
-        raise QuotaExceeded, 'insufficient_quota' if error.type == 'insufficient_quota' || error.code == 'insufficient_quota'
+        code = if error.code == 'credit_balance_exhausted'
+          'credit_balance_exhausted'
+        elsif error.type == 'insufficient_quota' || error.code == 'insufficient_quota'
+          'insufficient_quota'
+        end
+        if code
+          AiCreditMonitor.record(billing_error: code)
+          raise QuotaExceeded, code
+        end
       end
 
       raise TransientError, error.class.name.demodulize if [ 408, 409, 429 ].include?(error.status) || error.status >= 500

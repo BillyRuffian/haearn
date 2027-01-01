@@ -10,6 +10,11 @@
 #     schedule: at 5am every day
 
 production:
+  ai_credit_alerts:
+    class: AiCreditAlertJob
+    queue: default
+    schedule: every 5 minutes
+
   recover_analysis_notifications:
     class: RecoverAnalysisNotificationsJob
     queue: default
