@@ -61,6 +61,8 @@ north_entry.exercise_sets.create!(weight_kg: 40, reps: 8, is_warmup: false)
 south_workout = history_owner.workouts.create!(gym: south, started_at: 1.day.ago, finished_at: 1.day.ago + 30.minutes)
 south_workout.workout_blocks.create!.workout_exercises.create!(exercise: history_exercise).exercise_sets.create!(weight_kg: 50, reps: 4, is_warmup: false)
 
+User.create!(email_address: 'phone-grant@example.com', name: 'Phone Grant', password: 'password', preferred_unit: 'kg')
+
 revision_user = User.create!(email_address: 'set-revision@example.com', name: 'Revision Test',
   password: 'password', preferred_unit: 'kg')
 revision_gym = revision_user.gyms.create!(name: 'Revision Gym')

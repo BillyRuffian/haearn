@@ -1,13 +1,32 @@
 module Api
   module V1
     class SessionsController < BaseController
-      skip_before_action :authenticate_mobile, only: %i[challenge verify refresh]
+      skip_before_action :authenticate_mobile, only: %i[challenge verify refresh redeem_watch]
       rate_limit to: 15, within: 3.minutes, only: :challenge, name: 'mobile-challenge',
         with: -> { render_error(:too_many_requests, 'slow_down') }
       rate_limit to: 8, within: 5.minutes, only: :challenge, name: 'mobile-challenge-account',
         by: -> { email_bucket }, with: -> { render_error(:too_many_requests, 'slow_down') }
       rate_limit to: 50, within: 3.minutes, only: :verify, name: 'mobile-verify',
         with: -> { render_error(:too_many_requests, 'slow_down') }
+
+      rate_limit to: 8, within: 3.minutes, only: :approve_watch, name: 'approve-watch',
+        by: -> { mobile_session.id }, with: -> { render_error(:too_many_requests, 'slow_down') }
+      rate_limit to: 30, within: 3.minutes, only: :redeem_watch, name: 'redeem-watch',
+        with: -> { render_error(:too_many_requests, 'slow_down') }
+
+      def approve_watch
+        code = mobile_session.approve_watch(params[:watch_challenge], params[:refresh_token])
+        return render_error(:forbidden, 'watch_approval_failed') unless code
+
+        render json: { watch_code: code }, status: :created
+      end
+
+      def redeem_watch
+        tokens = MobileSession.redeem_watch(params[:watch_code], params[:watch_verifier])
+        return render_error(:unauthorized, 'invalid_watch_code') unless tokens
+
+        render json: tokens, status: :created
+      end
 
       def challenge
         email = params[:email_address]

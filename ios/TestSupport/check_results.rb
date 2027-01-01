@@ -5,7 +5,7 @@ manifest = YAML.safe_load(File.read(File.expand_path('../parity.yml', __dir__)))
 features = manifest.fetch('features').except('administration')
 platform = ARGV.first == 'watch' ? 'watchOS' : 'iOS'
 expected = if platform == 'watchOS'
-  { 'workouts' => features.fetch('workouts').fetch('required_watch_tests') }
+  features.filter_map { |name, feature| [ name, feature['required_watch_tests'] ] if feature.key?('required_watch_tests') }.to_h
 else
   features.transform_values { |feature| feature.fetch('required_ios_tests') }
 end

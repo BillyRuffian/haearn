@@ -102,6 +102,8 @@ Rails.application.routes.draw do
       post 'session/challenge', to: 'sessions#challenge'
       post 'session/verify', to: 'sessions#verify'
       post 'session/refresh', to: 'sessions#refresh'
+      post 'session/watch/approve', to: 'sessions#approve_watch'
+      post 'session/watch/redeem', to: 'sessions#redeem_watch'
       resource :session, only: %i[show destroy]
       resources :progress_photos, only: %i[index create destroy], path: 'progress-photos' do
         get :image, on: :member

@@ -3,6 +3,55 @@ import XCTest
 
 final class WatchWorkoutTests: XCTestCase {
     @MainActor
+    func testWatchGrantRequiresMatchingProofAndSurvivesPhoneSignOut() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1",
+              Bundle.main.bundleIdentifier == "com.haearn.ios.fixture.watchkitapp" else {
+            return XCTFail("Isolated simulator required")
+        }
+        let phone = URLSession(configuration: .ephemeral)
+        defer { phone.invalidateAndCancel() }
+        func request(_ path: [String], body: [String: String]? = nil, token: String? = nil) async throws -> Data {
+            var req = URLRequest(url: try MobileEndpoint.current.url(["session"] + path))
+            req.httpMethod = body == nil ? "DELETE" : "POST"
+            if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+            if let body {
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.httpBody = try JSONEncoder().encode(body)
+            }
+            let (data, response) = try await phone.data(for: req)
+            XCTAssertTrue((200...299).contains(try XCTUnwrap(response as? HTTPURLResponse).statusCode))
+            return data
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let challenge = try await request(["challenge"], body: ["email_address": "watch-grant@example.com", "password": "password"])
+        let challengeID = try decoder.decode([String: String].self, from: challenge)
+        let phoneData = try await request(["verify"], body: ["challenge_id": try XCTUnwrap(challengeID["challenge_id"]),
+                                                            "verification_code": "31415926"])
+        let credentials = try decoder.decode(Credentials.self, from: phoneData)
+        let proof = try WatchProof()
+        let grant = try await request(["watch", "approve"], body: ["watch_challenge": proof.challenge,
+            "refresh_token": credentials.refreshToken], token: credentials.accessToken)
+        let codes = try decoder.decode([String: String].self, from: grant)
+        let code = try XCTUnwrap(codes["watch_code"])
+        let api = MobileAPI()
+        do {
+            _ = try await api.redeemWatch(code: code, proof: WatchProof())
+            XCTFail("Another verifier must not work")
+        } catch APIError.rejected(401, "invalid_watch_code") {}
+        let profile = try await api.redeemWatch(code: code, proof: proof)
+        XCTAssertEqual(profile.name, "Grant Test")
+        do {
+            _ = try await api.redeemWatch(code: code, proof: proof)
+            XCTFail("Approval must be single use")
+        } catch APIError.rejected(401, "invalid_watch_code") {}
+        _ = try await request([], token: credentials.accessToken)
+        let restored = try await api.restore()
+        XCTAssertEqual(restored?.id, profile.id)
+        try await api.signOut()
+    }
+
+    @MainActor
     func testWatchRecordsAndReplaysAgainstRails() async throws {
         guard MobileEndpoint.current.base.host == "127.0.0.1",
               Bundle.main.bundleIdentifier == "com.haearn.ios.fixture.watchkitapp" else {

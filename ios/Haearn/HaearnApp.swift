@@ -41,6 +41,7 @@ struct HaearnApp: App {
             .tint(.orange)
             .preferredColorScheme(.dark)
             .task {
+                model.listenForWatchSignIn()
                 WorkoutCompanion.shared.activate()
                 ExportFile.prepareForLaunch()
                 pushDelegate.attach(model)
@@ -60,6 +61,7 @@ struct HaearnApp: App {
             }
             .onOpenURL { model.handleWorkoutLink($0) }
             .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase != .active { model.cancelWatchSignIn() }
                 model.restTimer.setForeground(phase == .active)
             }
             .onChange(of: scenePhase) { _, phase in
@@ -72,6 +74,14 @@ struct HaearnApp: App {
                     presentedError = message
                     showingError = true
                 }
+            }
+            .alert(item: $model.watchApproval) { request in
+                let owner = model.signedInAccountId
+                let name = if case let .signedIn(profile) = model.screen { profile.name } else { "this account" }
+                return Alert(title: Text("Sign in on Apple Watch?"),
+                    message: Text("Allow your paired watch to access Haearn as \(name)? Approve only if you just requested this on your watch."),
+                    primaryButton: .default(Text("Approve")) { Task { await model.approveWatchSignIn(request, owner: owner) } },
+                    secondaryButton: .cancel(Text("Decline")) { request.respond() })
             }
             .alert("Haearn", isPresented: $showingError) {
                 Button("OK", role: .cancel) {}

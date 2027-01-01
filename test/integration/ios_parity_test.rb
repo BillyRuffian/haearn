@@ -6,7 +6,7 @@ load Rails.root.join('bin/check_ios_parity')
 
 class IOSParityTest < ActionDispatch::IntegrationTest
   PUBLIC_MOBILE_OPERATIONS = [
-    'POST /session/challenge', 'POST /session/verify', 'POST /session/refresh',
+    'POST /session/challenge', 'POST /session/verify', 'POST /session/refresh', 'POST /session/watch/redeem',
     'GET /account/capabilities', 'POST /account/registration/challenge', 'POST /account/registration/verify',
     'POST /account/recovery/challenge', 'POST /account/recovery/verify'
   ].sort.freeze
@@ -62,7 +62,7 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       end
       sources
     end
-    assert_not_empty features.fetch('workouts').fetch('required_watch_tests')
+    %w[accounts workouts].each { |feature| assert_not_empty features.fetch(feature).fetch('required_watch_tests') }
     sources = Dir.glob('{Haearn,HaearnLiveActivity,HaearnWatch}/**/*.swift', base: root)
     assert_equal sources.sort, mapped.uniq.sort, 'Map each app and widget source to its feature in ios/parity.yml.'
   end
@@ -92,7 +92,7 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     assert_not status.success?
     assert_includes output, 'Assign new iOS tests to a feature'
 
-    watch = features.fetch('workouts').fetch('required_watch_tests').map do |name|
+    watch = features.values.flat_map { |feature| feature.fetch('required_watch_tests', []) }.uniq.map do |name|
       { nodeType: 'Test Case', nodeIdentifier: name, name: name, result: 'Passed' }
     end
     output, status = check.call(watch, 'watch')

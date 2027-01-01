@@ -125,6 +125,19 @@ struct WatchHome: View {
                     if session.offline {
                         Button("Reconnect") { Task { await session.restore() } }
                     }
+                    Button("Sign in with iPhone", systemImage: "iphone") {
+                        Task {
+                            await session.run {
+                                let proof = try WatchProof()
+                                let code = try await WorkoutCompanion.shared.requestSignIn(proof: proof)
+                                let profile = try await session.api.redeemWatch(code: code, proof: proof)
+                                password = ""
+                                email = ""
+                                try await session.connect(profile)
+                            }
+                        }
+                    }.buttonStyle(.borderedProminent)
+                    Text("Open Haearn on your iPhone to approve.").font(.caption2)
                     TextField("Email", text: $email).textContentType(.emailAddress)
                     SecureField("Password", text: $password)
                     Button("Sign in") {

@@ -2,6 +2,8 @@ abort unless Rails.env.test?
 root = File.realpath(ENV.fetch('HAEARN_IOS_FIXTURE_ROOT'))
 abort unless File.realpath(ActiveRecord::Base.connection_db_config.database).start_with?("#{root}/")
 
+User.create!(name: 'Grant Test', email_address: 'watch-grant@example.com', password: 'password', preferred_unit: 'kg')
+
 user = User.create!(name: 'Watch Test', email_address: 'watch@example.com', password: 'password',
   preferred_unit: 'kg', default_rest_seconds: 120)
 gym = user.gyms.create!(name: 'Watch Gym')
