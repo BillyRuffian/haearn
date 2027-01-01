@@ -1,5 +1,6 @@
 require 'test_helper'
 require 'tmpdir'
+require_relative '../../ios/TestSupport/route_inventory'
 load Rails.root.join('bin/check_ios_parity')
 
 class IOSParityTest < ActionDispatch::IntegrationTest
@@ -64,6 +65,22 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     output, status = check.call(nodes + [ removed, removed.merge(nodeIdentifier: 'NewTests/testNewFlow()') ])
     assert_not status.success?
     assert_includes output, 'Assign new iOS tests to a feature'
+  end
+
+  test 'mobile route targets and precedence match the reviewed API inventory' do
+    snapshot = Rails.root.join('ios/api_routes.txt').read.lines(chomp: true)
+    assert_equal snapshot, IOSRouteInventory.mobile, 'Review mobile routing changes and update ios/api_routes.txt and ios/parity.yml.'
+
+    # Check actual dispatch as well as the route declarations. For example, a
+    # coaching/:id route before coaching/status could capture the literal status.
+    snapshot.each do |route|
+      verb, pattern, target = route.split
+      next if target == 'ActionCable.server'
+
+      path = pattern.delete_suffix('(.:format)').gsub(/:\w+/, '2147483647')
+      resolved = Rails.application.routes.recognize_path(path, method: verb.downcase.to_sym)
+      assert_equal target, "#{resolved.fetch(:controller)}##{resolved.fetch(:action)}", "Shadowed mobile route: #{route}"
+    end
   end
 
   test 'every mobile controller route has a parity inventory owner' do
@@ -137,6 +154,32 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       features.fetch('progress')['review'] = 'Body metric history uses the existing progress endpoint.'
       File.write(manifest, YAML.dump(inventory))
       assert_empty check.review_errors
+    end
+  end
+
+  test 'remapping an unchanged mobile path needs a review of both controllers' do
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'ios'))
+      manifest = File.join(root, 'ios/parity.yml')
+      FileUtils.cp(Rails.root.join('ios/parity.yml'), manifest)
+      routes = File.join(root, 'ios/api_routes.txt')
+      File.write(routes, "GET /api/v1/report(.:format) api/v1/workouts#history\n")
+      git(root, 'init', '--quiet')
+      git(root, 'add', '.')
+      git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Baseline')
+      check = IOSParityCheck.new(root, 'HEAD')
+      assert_empty check.review_errors
+
+      File.write(routes, "GET /api/v1/report(.:format) api/v1/dashboard#show\n")
+      errors = check.review_errors
+      assert_equal 2, errors.size
+      assert_includes errors.join, 'for workouts'
+      assert_includes errors.join, 'for progress'
+      File.write(routes, "GET /api/v1/report(.:format) api/v1/workouts#calendar\n")
+      assert_equal 1, check.review_errors.size
+      assert_includes check.review_errors.join, 'for workouts'
+      File.write(routes, "GET /api/v1/report(.:format) ActionCable.server\n")
+      assert_includes check.review_errors.join, 'for coaching'
     end
   end
 

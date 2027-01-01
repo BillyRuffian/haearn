@@ -38,6 +38,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## iOS Client
 
+- [x] Track mobile routes in dispatch order and require feature review when a URL changes controllers or actions.
+
 - [x] Reject mismatched gym, exercise and machine references before reading or changing a workout on the web and mobile API.
 
 - [x] Show each machine’s private preview and saved setup alongside the exercise in native workout summaries.
