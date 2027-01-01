@@ -123,6 +123,33 @@ struct AppleHealthWeight: Encodable {
     let measuredAt: String
 }
 
+extension AppleHealthWeight {
+    init?(sample: HKQuantitySample) {
+        guard sample.quantityType == HKQuantityType(.bodyMass) else { return nil }
+        let kg = sample.quantity.doubleValue(for: .gramUnit(with: .kilo))
+        guard kg.isFinite, kg > 0, kg < 500 else { return nil }
+        self.init(sampleId: sample.uuid, kilograms: kg, measuredAt: sample.startDate.formatted(.iso8601))
+    }
+
+    @MainActor
+    static func upload(_ weights: [Self], accountID: Int, consentedAccount: () -> Int?,
+                       send: (Int, [Self]) async throws -> Int) async throws -> Int {
+        func checkAccess() throws {
+            try Task.checkCancellation()
+            guard consentedAccount() == accountID else { throw CancellationError() }
+        }
+
+        var total = 0
+        for start in stride(from: 0, to: weights.count, by: 100) {
+            try checkAccess()
+            let batch = Array(weights[start..<min(start + 100, weights.count)])
+            total += try await send(accountID, batch)
+            try checkAccess()
+        }
+        return total
+    }
+}
+
 private struct AppleHealthBodyWeight {
     private let store = HKHealthStore()
     private let weightType = HKQuantityType(.bodyMass)
@@ -137,12 +164,7 @@ private struct AppleHealthBodyWeight {
         let query = HKSampleQueryDescriptor(predicates: [.quantitySample(type: weightType, predicate: period)],
                                             sortDescriptors: [SortDescriptor(\.startDate)])
         let weights = try await query.result(for: store)
-        return weights.compactMap { sample in
-            let kilograms = sample.quantity.doubleValue(for: .gramUnit(with: .kilo))
-            guard kilograms.isFinite, kilograms > 0, kilograms < 500 else { return nil }
-            return AppleHealthWeight(sampleId: sample.uuid, kilograms: kilograms,
-                                     measuredAt: sample.startDate.formatted(.iso8601))
-        }
+        return weights.compactMap { AppleHealthWeight(sample: $0) }
     }
 }
 
@@ -255,13 +277,13 @@ struct BodyMetricsScreen: View {
                 healthSyncStatus = nil
                 await load()
                 if let accountID, healthAccountID == accountID {
-                    await syncAppleHealth(accountID: accountID)
+                    await syncAppleHealth(accountID: accountID, justLoaded: true)
                 }
             }
             .refreshable {
                 await load()
                 if let accountID, healthAccountID == accountID {
-                    await syncAppleHealth(accountID: accountID)
+                    await syncAppleHealth(accountID: accountID, justLoaded: true)
                 }
             }
             .confirmationDialog("Sync weight from Apple Health?", isPresented: $confirmingHealthSync,
@@ -340,7 +362,7 @@ struct BodyMetricsScreen: View {
         }
     }
 
-    private func syncAppleHealth(accountID: Int, requestingAccess: Bool = false) async {
+    private func syncAppleHealth(accountID: Int, requestingAccess: Bool = false, justLoaded: Bool = false) async {
         guard !syncingHealth, HKHealthStore.isHealthDataAvailable(), self.accountID == accountID else { return }
         guard requestingAccess || healthAccountID == accountID else { return }
         syncingHealth = true
@@ -351,6 +373,7 @@ struct BodyMetricsScreen: View {
             let health = AppleHealthBodyWeight()
             if requestingAccess {
                 try await health.requestReadAccess()
+                try Task.checkCancellation()
                 guard self.accountID == accountID else { return }
                 healthAccountID = accountID
             }
@@ -359,18 +382,22 @@ struct BodyMetricsScreen: View {
             guard self.accountID == accountID, healthAccountID == accountID else { return }
             if weights.isEmpty {
                 healthSyncStatus = "No readable weight entries were found in the last 90 days."
-            } else if let imported = await model.loadScreen({ api in
-                var total = 0
-                for start in stride(from: 0, to: weights.count, by: 100) {
-                    try Task.checkCancellation()
-                    guard self.accountID == accountID, healthAccountID == accountID else { throw CancellationError() }
-                    let batch = weights[start..<min(start + 100, weights.count)]
-                    total += try await api.importAppleHealthWeights(accountID: accountID, weights: Array(batch))
-                }
-                return total
-            }), self.accountID == accountID, healthAccountID == accountID {
+                return
+            }
+            let imported = await model.loadScreen(quietly: true) { api in
+                try await AppleHealthWeight.upload(weights, accountID: accountID, consentedAccount: {
+                    healthAccountID == accountID ? self.accountID : nil
+                }, send: { try await api.importAppleHealthWeights(accountID: $0, weights: $1) })
+            }
+            guard !Task.isCancelled, self.accountID == accountID, healthAccountID == accountID else { return }
+            if let imported {
                 healthSyncStatus = imported == 0 ? "Weight is up to date." : "New weight readings imported."
-                if imported > 0 { await load() }
+            } else {
+                healthSyncStatus = "Weight sync was interrupted. Some readings may already be saved. Tap Sync weight now to retry."
+            }
+            // A previous request may have committed even if its reply never arrived.
+            if imported != 0 || feed == nil || !justLoaded {
+                await load(quietly: imported == nil)
             }
         } catch is CancellationError {
             return
@@ -382,8 +409,12 @@ struct BodyMetricsScreen: View {
     }
 
     private func load() async {
+        await load(quietly: false)
+    }
+
+    private func load(quietly: Bool) async {
         guard let accountID,
-              let result = await model.loadScreen({ try await $0.bodyMetrics() }),
+              let result = await model.loadScreen(quietly: quietly, { try await $0.bodyMetrics() }),
               self.accountID == accountID else { return }
         feed = result
     }

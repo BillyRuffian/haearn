@@ -63,11 +63,13 @@ features:
   progress:
     native_sources: [Haearn/BodyMetricsScreen.swift, Haearn/TrainingDashboardScreen.swift, Haearn/ProgressPhotosScreen.swift]
     required_ios_tests:
+      - MobileAPITests/testAppleHealthWeightRoundTripAndRetry()
+      - MobileAPITests/testAppleHealthStopsAfterConsentOrAccountChanges()
       - WorkoutFlowTests/testNativeDashboardLinksTodaysProgramAndShowsMonthlyRecords()
       - WorkoutFlowTests/testNativeSignInRejectsIncorrectCodeAndRestoresSession()
       - WorkoutFlowTests/testNativeWorkoutCanLogASetAndFinish()
     status: partial
-    evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals and workout history. The full personal-record timeline separates heavier sets and single-set load records by exact exercise and equipment. Training cadence, weekday counts, session duration, exercise frequency, muscle training recency and load share use the website calculations, alongside native strength curves, strength scores, muscle load and density. Native body metrics, consent-based Apple Health weight import, and progress photos. Signed-device camera verification remains open.
+    evidence: Native training dashboard with week comparisons, streaks, bodyweight, load volume, workout frequency, rep ranges, training totals and workout history. The full personal-record timeline separates heavier sets and single-set load records by exact exercise and equipment. Training cadence, weekday counts, session duration, exercise frequency, muscle training recency and load share use the website calculations, alongside native strength curves, strength scores, muscle load and density. Native body metrics, consent-based Apple Health weight import, and progress photos. Synthetic HealthKit samples cover conversion, interrupted batch replay, deletion and consent changes against the isolated Rails fixture. Signed-device camera verification remains open.
     review: Dashboard, measurement import and private progress photo routes resolve to separate reviewed actions. The mobile dashboard tests confirm shared calculations and unit conversion. Both dashboards show the same monthly personal record count and scheduled program preview using the saved prescription where available. Body Metrics shares the 90-day weight trend, date-ordered weigh-in changes and full measurement field set between web and iOS. The shared record calculator accepts prior sets without weight. Progress photos share image normalization with equipment photos and keep their own ownership checks and upload limits.
     web_controllers: [dashboard, body_metrics, progress_photos]
     mobile_controllers: [body_metrics, dashboard, progress_photos]

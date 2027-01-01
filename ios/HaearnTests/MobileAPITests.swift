@@ -1,4 +1,5 @@
 import CryptoKit
+import HealthKit
 import ImageIO
 import Security
 import XCTest
@@ -96,6 +97,76 @@ final class MobileAPITests: XCTestCase {
         let otherBinding = try await api.offlineBinding()
         XCTAssertFalse(state.canRestore(binding: try XCTUnwrap(otherBinding), at: Date()))
         try await api.signOut()
+    }
+
+    @MainActor
+    func testAppleHealthWeightRoundTripAndRetry() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1" else {
+            return XCTFail("Health tests require the loopback Rails fixture")
+        }
+        let date = Date(timeIntervalSince1970: 1_770_000_000)
+        let sample = HKQuantitySample(type: HKQuantityType(.bodyMass),
+                                      quantity: HKQuantity(unit: .pound(), doubleValue: 180), start: date, end: date)
+        let weight = try XCTUnwrap(AppleHealthWeight(sample: sample))
+        XCTAssertEqual(weight.sampleId, sample.uuid)
+        XCTAssertEqual(weight.kilograms, 81.6466266, accuracy: 0.0001)
+        XCTAssertNil(AppleHealthWeight(sample: HKQuantitySample(type: HKQuantityType(.height),
+            quantity: HKQuantity(unit: .meter(), doubleValue: 1.8), start: date, end: date)))
+        XCTAssertNil(AppleHealthWeight(sample: HKQuantitySample(type: HKQuantityType(.bodyMass),
+            quantity: HKQuantity(unit: .gramUnit(with: .kilo), doubleValue: 500), start: date, end: date)))
+
+        let api = MobileAPI()
+        let challenge = try await api.challenge(email: "health-sync@example.com", password: "password")
+        let profile = try await api.verify(challengeId: challenge, code: "31415926")
+        addTeardownBlock { try await api.signOut() }
+
+        let weights = Array(repeating: weight, count: 101)
+        var sizes: [Int] = []
+        do {
+            _ = try await AppleHealthWeight.upload(weights, accountID: profile.id, consentedAccount: { profile.id }) { id, batch in
+                sizes.append(batch.count)
+                if sizes.count == 2 { throw URLError(.timedOut) }
+                return try await api.importAppleHealthWeights(accountID: id, weights: batch)
+            }
+            XCTFail("The second batch should have failed")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .timedOut)
+        }
+        XCTAssertEqual(sizes, [100, 1])
+        let replay = try await AppleHealthWeight.upload(weights, accountID: profile.id, consentedAccount: { profile.id }) {
+            try await api.importAppleHealthWeights(accountID: $0, weights: $1)
+        }
+        XCTAssertEqual(replay, 0)
+        let feed = try await api.bodyMetrics()
+        XCTAssertEqual(feed.entries.count, 1)
+        let entry = try XCTUnwrap(feed.entries.first)
+        XCTAssertTrue(entry.fromAppleHealth)
+        XCTAssertEqual(entry.measuredAt, date)
+        XCTAssertEqual(try XCTUnwrap(entry.weight), 180, accuracy: 0.1)
+        try await api.deleteBodyMetric(entry.id)
+        let afterDeletion = try await api.importAppleHealthWeights(accountID: profile.id, weights: [weight])
+        XCTAssertEqual(afterDeletion, 0)
+        let refreshed = try await api.bodyMetrics()
+        XCTAssertTrue(refreshed.entries.isEmpty)
+    }
+
+    @MainActor
+    func testAppleHealthStopsAfterConsentOrAccountChanges() async throws {
+        let weight = AppleHealthWeight(sampleId: UUID(), kilograms: 70, measuredAt: Date.now.formatted(.iso8601))
+        for nextAccount in [nil, 2] as [Int?] {
+            var sent = 0
+            do {
+                _ = try await AppleHealthWeight.upload(Array(repeating: weight, count: 201), accountID: 1,
+                    consentedAccount: { sent == 0 ? 1 : nextAccount }) { id, batch in
+                        XCTAssertEqual(id, 1)
+                        sent += batch.count
+                        return batch.count
+                    }
+                XCTFail("Sync should stop after access changes")
+            } catch is CancellationError {
+                XCTAssertEqual(sent, 100)
+            }
+        }
     }
 
     @MainActor

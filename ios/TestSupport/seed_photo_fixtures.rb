@@ -21,3 +21,6 @@ uploader = User.create!(email_address: 'photo-upload@example.com', name: 'Photo 
   password: 'password', preferred_unit: 'kg')
 gym = uploader.gyms.create!(name: 'Photo Gym')
 gym.machines.create!(name: 'Photo Station', equipment_type: 'cables', display_unit: 'kg')
+
+User.create!(email_address: 'health-sync@example.com', name: 'Weight Sync',
+  password: 'password', preferred_unit: 'lbs')
