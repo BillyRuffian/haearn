@@ -10,6 +10,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## Priority backlog
 
+- [x] Update msgpack to 1.8.8 after the Ruby security audit flagged 1.8.7.
+
 - [x] Add administrator-only AI credit estimates and deduplicated email warnings for low credit, missing pricing and billing failures.
 
 - [ ] **High priority — secure read-only workout integration for external coaching assistants.** Allow an account owner to opt in to automatic, on-demand or scheduled retrieval of their completed workout history, so a coaching client can combine actual training with separately authorized nutrition data without copying individual workouts or relying on Haearn's OpenAI Responses API logs.
