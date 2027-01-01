@@ -2,6 +2,7 @@ module Ai
   class Client
     class Error < StandardError; end
     class TransientError < Error; end
+    class QuotaExceeded < Error; end
 
     def structured_response(model:, instructions:, input:, schema:, schema_name:,
       reasoning_effort: nil, service_tier: nil, max_output_tokens: Config.max_output_tokens, timeout: Config.timeout)
@@ -15,9 +16,14 @@ module Ai
         max_output_tokens: max_output_tokens, **options,
         text: { format: { type: :json_schema, name: schema_name, strict: true, schema: schema } }
       )
-    rescue OpenAI::Errors::APIConnectionError, OpenAI::Errors::RateLimitError, OpenAI::Errors::InternalServerError => error
+    rescue OpenAI::Errors::APIConnectionError, OpenAI::Errors::InternalServerError => error
       raise TransientError, error.class.name.demodulize
     rescue OpenAI::Errors::APIStatusError => error
+      if error.status == 429
+        raise QuotaExceeded, 'credit_balance_exhausted' if error.code == 'credit_balance_exhausted'
+        raise QuotaExceeded, 'insufficient_quota' if error.type == 'insufficient_quota' || error.code == 'insufficient_quota'
+      end
+
       raise TransientError, error.class.name.demodulize if [ 408, 409, 429 ].include?(error.status) || error.status >= 500
 
       raise Error, 'model_not_found' if error.code == 'model_not_found'

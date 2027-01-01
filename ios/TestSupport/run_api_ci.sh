@@ -45,5 +45,6 @@ bundle exec rspec \
   spec/requests/workout_ui_regressions_spec.rb \
   spec/services/apns_client_spec.rb \
   spec/services/mobile_notification_delivery_spec.rb \
+  spec/jobs/analyse_workout_job_spec.rb \
   spec/jobs/ai_notification_delivery_spec.rb
 node --test test/javascript/plate_loading_test.mjs test/javascript/workout_replay_test.mjs

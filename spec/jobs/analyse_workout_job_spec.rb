@@ -99,6 +99,26 @@ RSpec.describe AnalyseWorkoutJob, type: :job do
     expect(target.reload).to be_completed
   end
 
+  [
+    [ 'credit_balance_exhausted', 'insufficient_quota', 'credit_balance_exhausted' ],
+    [ 'insufficient_quota', nil, 'insufficient_quota' ],
+    [ 'unexpected_sensitive_code', 'insufficient_quota', 'insufficient_quota' ]
+  ].each do |code, type, expected|
+    it "stops retrying a quota rejection with code #{code} and stores only the safe diagnostic" do
+      target = analysis
+      clear_enqueued_jobs
+      error = OpenAI::Errors::RateLimitError.new(url: URI('https://api.openai.com/v1/responses'), status: 429,
+        headers: {}, body: { error: { code: code, type: type, message: 'private details' } }, request: nil, response: nil)
+      allow(responses_api).to receive(:create).and_raise(error)
+
+      described_class.perform_now(target.id)
+
+      expect(target.reload).to have_attributes(status: 'failed', error_message: expected)
+      expect(described_class).not_to have_been_enqueued
+      expect(workout.reload).to be_completed
+    end
+  end
+
   it 'stops rate-limit retries and records failure without changing the workout' do
     target = analysis
     clear_enqueued_jobs

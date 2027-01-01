@@ -516,6 +516,16 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_equal 'failed', response.parsed_body.dig('review', 'status')
     assert_no_match(/model_not_found|private-context|retired-model|service_tier|provider-id/, response.body)
 
+    failed.update!(error_message: 'credit_balance_exhausted')
+    get path, headers: headers
+    assert_response :ok
+    assert_equal 'failed', response.parsed_body.dig('review', 'status')
+    assert_not_includes response.body, 'credit_balance_exhausted'
+    sign_in_as workout.user
+    get workout_workout_analyses_path(workout)
+    assert_response :ok
+    assert_not_includes response.body, 'credit_balance_exhausted'
+
     assert_difference('WorkoutAnalysis.count', 1) do
       post path, params: {}, as: :json, headers: bearer(users(:two))
       assert_response :not_found
