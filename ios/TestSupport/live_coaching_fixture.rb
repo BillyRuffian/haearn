@@ -69,7 +69,7 @@ class IOSLiveCoachingFixture
       if fail_pending
         return [ 422, {}, [] ] unless latest.pending? && latest.request_key == 'fixture-coaching-pending'
 
-        latest.fail_safely!('model_not_found')
+        latest.fail_safely!('credit_balance_exhausted')
         return [ 200, { 'content-type' => 'application/json' }, [ { id: latest.id }.to_json ] ]
       end
       # The first success must complete the retry submitted by the native client.

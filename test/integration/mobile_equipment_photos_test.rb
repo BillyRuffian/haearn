@@ -2,6 +2,38 @@ require 'test_helper'
 require 'tmpdir'
 
 class MobileEquipmentPhotosTest < ActionDispatch::IntegrationTest
+  test 'workout recaps keep preview IDs scoped to each entry and the signed-in owner' do
+    entry = workout_exercises(:active_logging)
+    workout = entry.workout
+    path = "/api/v1/workouts/#{workout.id}"
+    owner = bearer(workout.user)
+    first = attach_photo(entry.machine)
+    second = attach_photo(entry.machine)
+    other = workout.gym.machines.create!(name: 'Other cable', equipment_type: 'cables')
+    added = workout.workout_blocks.create!.workout_exercises.create!(exercise: entry.exercise, machine: other)
+    read_previews = lambda do
+      get path, headers: owner
+      assert_response :ok
+      errors = schema('WorkoutDetail').validate(response.parsed_body).map { |error| error.slice('data_pointer', 'error') }
+      assert_empty errors
+      response.parsed_body.fetch('blocks').flat_map { |block| block.fetch('exercises') }
+        .to_h { |row| [ row.fetch('id'), row.fetch('preview_photo_id') ] }
+    end
+
+    get path, headers: bearer(users(:two))
+    assert_response :not_found
+    assert_equal({ entry.id => first.id, added.id => nil }, read_previews.call)
+    photo = attach_photo(other)
+    first.purge
+    assert_equal({ entry.id => second.id, added.id => photo.id }, read_previews.call)
+    foreign_machine = machines(:two)
+    attach_photo(foreign_machine)
+    added.update_column(:machine_id, foreign_machine.id)
+    get path, headers: owner
+    assert_response :not_found
+    assert_equal({ 'error' => 'not_found' }, response.parsed_body)
+  end
+
   test 'equipment lists preview the first private photo and advance on deletion' do
     machine = machines(:logging_machine)
     owner = bearer(machine.gym.user)

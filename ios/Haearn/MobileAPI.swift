@@ -1,4 +1,5 @@
 import Foundation
+import WatchConnectivity
 import UIKit
 import Security
 import CryptoKit
@@ -101,6 +102,10 @@ enum APIError: LocalizedError, Equatable {
             "Finish the active workout before returning to this one."
         case .rejected(_, "order_changed"):
             "The exercise list changed. Reopen the order editor and try again."
+        case .rejected(_, "queue_full"):
+            "Sync your pending sets before logging more."
+        case .rejected(_, "set_changed"):
+            "This set changed on another device. Refresh the workout and reopen the set."
         case .rejected(_, "logging_context_changed"):
             "The exercise, equipment or weight unit changed. Review the pending set before logging it again."
         case .rejected(_, "active_workout_conflict"):
@@ -196,6 +201,7 @@ struct WorkoutSummary: Codable, Identifiable {
     }
 }
 
+#if !os(watchOS)
 struct WorkoutDetail: Codable, Identifiable {
     let id: Int
     let gym: String
@@ -208,6 +214,7 @@ struct WorkoutDetail: Codable, Identifiable {
     var canContinue: Bool? = nil
     var supportsExerciseEditing: Bool? = nil
     var supportsEquipmentChange: Bool? = nil
+    var supportsCoachingStatus: Bool? = nil
     var variationOptions: WorkoutVariationOptions? = nil
     var programSession: ProgramSession? = nil
 
@@ -241,6 +248,7 @@ struct WorkoutDetail: Codable, Identifiable {
         let loggingContext: WorkoutLoggingContext?
         let sets: [LoggedSet]
         var equipmentSetup: String? = nil
+        var previewPhotoId: Int? = nil
         var formCues: [String]? = nil
         var variations: WorkoutVariations? = nil
         var variationSummary: String? = nil
@@ -258,6 +266,7 @@ struct WorkoutDetail: Codable, Identifiable {
         let seconds: Int?
         let meters: Double?
         let isWarmup: Bool
+        var revision: String? = nil
         var details: SetTrackingDetails? = nil
 
         var description: String {
@@ -270,8 +279,9 @@ struct WorkoutDetail: Codable, Identifiable {
         }
     }
 }
+#endif
 
-struct WorkoutLoggingContext: Codable {
+struct WorkoutLoggingContext: Codable, Hashable {
     let exerciseId: Int
     let machineId: Int?
     let unit: String
@@ -391,6 +401,7 @@ final class MobileAPI {
         let clientRequestId: UUID?
         let exerciseSet: SetInput?
         var loggingContext: WorkoutLoggingContext? = nil
+        var expectedRevision: String? = nil
     }
 
     private let endpoint = MobileEndpoint.current
@@ -469,6 +480,7 @@ final class MobileAPI {
             body: NotesRequest(workoutExercise: ExerciseNotes(sessionNotes: session, persistentNotes: persistent)))
     }
     func gyms() async throws -> [CatalogItem] { try await authorized(["gyms"]) }
+    #if !os(watchOS)
     func notifications() async throws -> MobileNotificationFeed { try await authorized(["notifications"]) }
     func notification(_ id: Int) async throws -> MobileNotification {
         try await authorized(["notifications", String(id)])
@@ -492,6 +504,8 @@ final class MobileAPI {
     func markAllNotificationsRead() async throws -> MobileNotificationFeed {
         try await authorized(["notifications", "mark_all_read"], method: "PATCH", body: Empty())
     }
+    #endif
+
     func exercises(search: String) async throws -> [CatalogItem] {
         try await authorized(["exercises"], query: search.isEmpty ? [] : [URLQueryItem(name: "q", value: search)])
     }
@@ -569,6 +583,7 @@ final class MobileAPI {
             body: ExerciseInput(exerciseId: exerciseId, machineId: machineId, blockId: nil))
     }
 
+    #if !os(watchOS)
     func changeEquipment(workoutId: Int, entryId: Int, machineId: Int?) async throws -> WorkoutDetail.EquipmentChange {
         try await authorized(["workouts", String(workoutId), "exercises", String(entryId), "equipment"], method: "PATCH",
             body: ["machine_id": machineId])
@@ -584,13 +599,15 @@ final class MobileAPI {
         return try await authorized(["workouts", String(workoutId), "exercises", String(exerciseId), "variations"],
             method: "PATCH", body: Input(workoutExercise: variations))
     }
+    #endif
 
     func saveSet(_ workoutId: Int, exerciseId: Int, setId: Int?, requestId: UUID, input: SetInput,
-                 loggingContext: WorkoutLoggingContext? = nil) async throws -> WorkoutDetail {
+                 loggingContext: WorkoutLoggingContext? = nil, expectedRevision: String? = nil) async throws -> WorkoutDetail {
         var path = setPath(workoutId, exerciseId: exerciseId)
         if let setId { path.append(String(setId)) }
         return try await authorized(path, method: setId == nil ? "POST" : "PATCH",
-            body: Mutation(clientRequestId: setId == nil ? requestId : nil, exerciseSet: input, loggingContext: loggingContext))
+            body: Mutation(clientRequestId: setId == nil ? requestId : nil, exerciseSet: input, loggingContext: loggingContext,
+                           expectedRevision: expectedRevision))
     }
 
     func duplicateSet(_ workoutId: Int, exerciseId: Int, setId: Int, requestId: UUID) async throws -> WorkoutDetail {
@@ -656,6 +673,9 @@ final class MobileAPI {
             let error = try? decoder.decode(Failure.self, from: data)
             throw APIError.rejected(status: http.statusCode, code: error?.error)
         }
+        if path.first == "workouts", method != "GET" {
+            WorkoutCompanion.shared.changed()
+        }
         if http.statusCode == 204, T.self == Empty.self {
             return try decoder.decode(T.self, from: Data("{}".utf8))
         }
@@ -669,6 +689,7 @@ final class MobileAPI {
 }
 
 
+#if !os(watchOS)
 extension MobileAPI {
     private struct PlanningRequest<Value: Encodable>: Encodable {
         enum Field: String, CodingKey { case preferences, template, exercise, program, session, cycle, execution }
@@ -985,6 +1006,15 @@ extension MobileAPI {
             body: Request(template: Template(name: name, description: description)))
     }
 
+    func coachingStatus(_ id: Int) async throws -> CoachingStatus {
+        struct Response: Decodable { let status: CoachingStatus }
+        // Passive updates never rotate credentials alongside a foreground request.
+        guard let token = accessToken else { throw APIError.invalidResponse }
+        let response: Response = try await send(["workouts", String(id), "coaching", "status"], bearer: token)
+        guard token == accessToken else { throw CancellationError() }
+        return response.status
+    }
+
     func coaching(_ id: Int) async throws -> CoachingFeed {
         try await authorized(["workouts", String(id), "coaching"])
     }
@@ -1176,4 +1206,40 @@ extension MobileAPI {
         let _: Empty = try await authorized(["library", "exercises", String(id)], method: "DELETE",
             query: [URLQueryItem(name: "force", value: "true")])
     }
+}
+#endif
+
+// Paired devices exchange only refresh hints. Each reads its own authenticated Rails session.
+final class WorkoutCompanion: NSObject, WCSessionDelegate, Sendable {
+    static let shared = WorkoutCompanion()
+    static let refresh = Notification.Name("HaearnCompanionRefresh")
+
+    func activate() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        session.delegate = self
+        session.activate()
+    }
+
+    func changed() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        #if os(iOS)
+        guard session.isPaired, session.isWatchAppInstalled else { return }
+        #endif
+        try? session.updateApplicationContext(["refresh": UUID().uuidString])
+    }
+
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        guard let value = applicationContext["refresh"] as? String, UUID(uuidString: value) != nil else { return }
+        Task { @MainActor in NotificationCenter.default.post(name: Self.refresh, object: nil) }
+    }
+
+    func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
+
+    #if os(iOS)
+    func sessionDidBecomeInactive(_ session: WCSession) {}
+    func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+    #endif
 }

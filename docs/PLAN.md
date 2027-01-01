@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 31, 2026
+> Last Updated: January 1, 2027
 
 ## Overview
 
@@ -9,6 +9,10 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 ---
 
 ## Priority backlog
+
+- [x] Update msgpack to 1.8.8 after the Ruby security audit flagged 1.8.7.
+
+- [x] Add administrator-only AI credit estimates and deduplicated email warnings for low credit, missing pricing and billing failures.
 
 - [ ] **High priority — secure read-only workout integration for external coaching assistants.** Allow an account owner to opt in to automatic, on-demand or scheduled retrieval of their completed workout history, so a coaching client can combine actual training with separately authorized nutrition data without copying individual workouts or relying on Haearn's OpenAI Responses API logs.
   - [ ] Design a minimal, versioned, documented read API or adapter reusing the existing `/api/v1/workout-history` and `/api/v1/workouts/:id` data contracts where appropriate. Support bounded inclusive date ranges, stable IDs/order, pagination, corrections, completed vs active status, exercise and exact equipment/variant context, working/warmup sets, kg, reps, duration/distance where applicable, and recorded RPE/RIR (including genuine RIR 0 vs missing). Preserve account-local dates and canonical units.
@@ -30,9 +34,33 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## Workout coaching
 
+- [x] Show review status on the completed iPhone workout and distinguish failures that need a later retry on both clients.
+
+- [x] Distinguish exhausted API credit from temporary throttling and stop automatic retries when quota is exhausted.
+
 - [x] Use GPT-6.3 Astra Fast with low reasoning effort for new workout reviews and identify model access failures without storing provider messages.
 
+## Apple Watch companion
+
+- [x] Protect watch and phone set edits from concurrent changes. Preserve advanced details on watch corrections, and let members discard a single rejected set or cancel a queued finish.
+
+- [x] Add independent watchOS sign-in, shared active workout retrieval and recording, equipment selection, Digital Crown weight adjustment, warm-up, RIR, rest countdown and workout completion.
+- [x] Protect offline watch sets and queued completion by credential binding and exact exercise context. Require watch simulator tests and inspect the embedded watch app in local Release checks.
+- [x] Verify the development-signed watchOS Release app and its profile alongside the iPhone and widget.
+- [x] Verify bidirectional refresh with separate Rails sessions on paired Apple Watch Ultra and iPhone 17 simulators.
+- [ ] Verify physical Crown interaction and signed installation on a watch.
+
 ## iOS Client
+
+- [x] Verify app and widget signatures, profile expiry, HealthKit and APNs on the development-signed Release build before device testing.
+
+- [x] Build the unsigned production iPhone app locally and verify release endpoints, privacy settings, bundled resources and the embedded Live Activity.
+
+- [x] Track mobile routes in dispatch order and require feature review when a URL changes controllers or actions.
+
+- [x] Reject mismatched gym, exercise and machine references before reading or changing a workout on the web and mobile API.
+
+- [x] Show each machine’s private preview and saved setup alongside the exercise in native workout summaries.
 
 - [x] Check all app and widget Swift files against the feature inventory and restrict public mobile operations by HTTP method and path.
 
@@ -51,6 +79,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Add the native Progress tab with body metrics and a bodyweight chart.
 - [x] Share the 90-day bodyweight trend and weigh-in changes with the website, and include every measured field in the measurement history.
 - [x] Let users opt in to importing Apple Health weight readings into their Haearn account.
+- [x] Test synthetic HealthKit weight imports, interrupted batches, account changes and deletion-safe replay with the simulator fixture.
 - [x] Add native progress photo selection, upload, browsing, comparison and deletion.
 - [x] Pin the iOS rest timer to active workouts with manual start, animated countdown and progress, final-second cues and completion feedback.
 - [x] Use and save the account rest default from the native timer, allow independent Live Activity dismissal, and keep native set field labels visible while editing.

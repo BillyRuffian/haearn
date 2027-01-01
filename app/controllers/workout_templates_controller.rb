@@ -128,7 +128,7 @@ class WorkoutTemplatesController < ApplicationController
   # POST /workouts/:workout_id/save_as_template
   # Creates a template from an existing workout
   def create_from_workout
-    source_workout = Current.user.workouts
+    source_workout = Workout.for_member(Current.user)
       .includes(workout_blocks: { workout_exercises: [ :exercise, :machine, :exercise_sets ] })
       .find(params[:workout_id])
 

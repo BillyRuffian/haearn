@@ -59,7 +59,9 @@ analysis.reload.token_usage
 
 **Retry coaching** and **Reanalyse workout** use that same pipeline. A manual request creates a new version after a completed/failed attempt, preserving the old input/results. Repeated clicks while an attempt is active reuse it. One active analysis per workout and automatic completion request keys have database uniqueness constraints. A stale attempt can be superseded after ten minutes, and old workers cannot overwrite the new attempt. If the workout is continued before/during processing, the old attempt fails safely; finishing again requests fresh coaching.
 
-Network errors, timeouts, rate limits, HTTP 408/409, and server errors retry at most three times using Active Job's increasing delays. Retries reuse the same row and input snapshot. SDK retries are disabled to avoid multiplying requests. An interrupted network request may still have consumed API tokens; exactly-once remote execution cannot be guaranteed. Authentication, malformed JSON, refusal, incomplete output, invalid schema, or mismatched exercises fail without automatic retry. Retry manually after addressing the cause. Missing/deleted workouts are ignored safely.
+A 429 response with `credit_balance_exhausted` or `insufficient_quota` ends the attempt immediately. Check the billing balance and usage limits for the project that supplies the deployed key. After restoring quota, retry each affected workout once. The original failure remains in the version history. Keep provider details out of member-facing errors.
+
+Network errors, timeouts, temporary rate limits, HTTP 408/409, and server errors retry at most three times using Active Job's increasing delays. Retries reuse the same row and input snapshot. SDK retries are disabled to avoid multiplying requests. An interrupted network request may still have consumed API tokens; exactly-once remote execution cannot be guaranteed. Authentication, malformed JSON, refusal, incomplete output, invalid schema, or mismatched exercises fail without automatic retry. Retry manually after addressing the cause. Missing/deleted workouts are ignored safely.
 
 Diagnostics store controlled error codes/classes and log analysis IDs/error classes, never API exception messages or response bodies. Token usage includes input/output totals and cached/reasoning counts when returned. The admin dashboard estimates costs from this telemetry; it does not retrieve a provider invoice.
 
@@ -133,3 +135,11 @@ Mailer previews and direct `weekly_report` calls without a review still render t
 A live-model evaluation set, explicit per-user goals, and invoice reconciliation remain useful follow-ups. Coaching does not alter training prescriptions automatically.
 
 API references: [Official Ruby SDK](https://developers.openai.com/api/reference/ruby), [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs), [GPT-5 mini capabilities](https://developers.openai.com/api/docs/models/gpt-5-mini).
+
+## Administrator credit alerts
+
+After deploying the migration, open **Admin → AI usage → API credit alerts**. Enter the current OpenAI prepaid balance in USD and a positive warning threshold (default $5). Repeat after purchases, expiry or external spending. Resetting clears previous alert claims. Use the balance shown by OpenAI after the purchase.
+
+Haearn deducts estimated token costs from the time of entry, including responses that subsequently fail validation. It cannot see other applications, unreported usage, discounts, credit expiry or automatic recharges. Review the actual balance periodically. No additional API key or polling request is required.
+
+Production Solid Queue checks every five minutes. Active administrators receive separate emails once per warning type per reset. Billing rejections also trigger alerts before calibration and rearm after a successful response. Ordinary rate limiting does not trigger them. Missing pricing prompts a balance check. Check SMTP logs for uncertain deliveries before resetting because automatic resends could duplicate mail.

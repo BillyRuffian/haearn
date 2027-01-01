@@ -192,6 +192,7 @@ Rails.application.routes.draw do
       get 'coaching-events', to: ActionCable.server, format: false
       resources :workouts, only: %i[index show create destroy] do
         resources :coaching, only: %i[index show create], controller: 'coaching' do
+          get :status, on: :collection
           patch :read, on: :member
         end
         member do
@@ -355,6 +356,7 @@ Rails.application.routes.draw do
   # Admin Panel
   namespace :admin do
     root 'dashboard#index'
+    patch 'ai-credits', to: 'dashboard#update_ai_credits', as: :ai_credits
     patch 'registration', to: 'dashboard#update_registration', as: :registration
     resources :users, only: [ :index, :show, :edit, :update ] do
       member do

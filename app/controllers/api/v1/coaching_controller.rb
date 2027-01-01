@@ -9,6 +9,11 @@ module Api
           live_updates: true }
       end
 
+      def status
+        latest = @workout.workout_analyses.newest_first.select(:id, :status, :updated_at).first
+        render json: { status: latest&.member_status || 'none' }
+      end
+
       def show
         render json: review(@workout.workout_analyses.find(params[:id]))
       end
@@ -26,17 +31,17 @@ module Api
       private
 
       def find_workout
-        @workout = mobile_user.workouts.completed.find(params[:workout_id])
+        @workout = Workout.for_member(mobile_user).completed.find(params[:workout_id])
       end
 
       def version(analysis)
-        { id: analysis.id, status: analysis.stale? ? 'failed' : analysis.status, created_at: analysis.created_at.iso8601 }
+        { id: analysis.id, status: analysis.member_status, created_at: analysis.created_at.iso8601 }
       end
 
       def review(analysis)
         published = analysis.completed? ? analysis.response_data : nil
         version(analysis).merge(
-          summary: published && analysis.summary,
+          retry_later: analysis.retry_later?, summary: published && analysis.summary,
           rating: published&.dig('overall', 'rating'),
           confidence: published&.dig('overall', 'confidence'),
           observations: published&.fetch('workout_observations', []) || [],

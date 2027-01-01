@@ -550,10 +550,89 @@ struct CoachingFeed: Decodable {
     }
 }
 
+enum CoachingStatus: String, Decodable {
+    case none, pending, processing, completed, failed
+
+    var label: String {
+        switch self {
+        case .none: "No review yet"
+        case .pending: "Queued"
+        case .processing: "In progress"
+        case .completed: "Ready"
+        case .failed: "Unavailable"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .none: "sparkles"
+        case .pending: "clock"
+        case .processing: "gearshape"
+        case .completed: "checkmark.circle.fill"
+        case .failed: "exclamationmark.circle"
+        }
+    }
+}
+
+struct WorkoutCoachingLink: View {
+    @ObservedObject var model: HaearnModel
+    let workout: WorkoutDetail
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var status: CoachingStatus?
+
+    @ViewBuilder
+    private var statusLabel: some View {
+        if let status {
+            Label(status.label, systemImage: status.icon)
+                .labelStyle(.titleAndIcon)
+                .font(.subheadline)
+                .foregroundStyle(status == .completed ? Color.green : Color.secondary)
+                .transition(.opacity)
+        }
+    }
+
+    var body: some View {
+        NavigationLink {
+            WorkoutCoachingScreen(model: model, workoutId: workout.id)
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Workout coaching").fixedSize()
+                    Spacer(minLength: 10)
+                    statusLabel.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Workout coaching")
+                    statusLabel
+                }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: status)
+        }
+        .accessibilityLabel("Workout coaching")
+        .accessibilityValue(status?.label ?? "")
+        .task(id: scenePhase) {
+            guard scenePhase == .active, workout.supportsCoachingStatus == true, !model.usingOfflineData else { return }
+            var delay = 8
+            while !Task.isCancelled {
+                guard let latest = await model.coachingStatus(workout.id) else {
+                    if !Task.isCancelled { status = nil }
+                    return
+                }
+                status = latest
+                guard latest == .pending || latest == .processing else { return }
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                delay = min(delay * 2, 30)
+            }
+        }
+    }
+}
+
 struct CoachingReview: Decodable, Identifiable {
     let id: Int
     let status: String
     let createdAt: Date
+    let retryLater: Bool?
     let summary: String?
     let rating: String?
     let confidence: String?
@@ -609,7 +688,10 @@ struct WorkoutCoachingScreen: View {
                 case "pending", "processing":
                     ProgressView(review.status == "pending" ? "Review queued" : "Review in progress")
                 default:
-                    Text("Coaching is unavailable for this attempt.")
+                    Label("Your workout is saved.", systemImage: "checkmark.circle")
+                    Text(review.retryLater == true
+                         ? "Coaching is unavailable right now. Try again later."
+                         : "Coaching is unavailable for this attempt.")
                 }
             } else if loaded {
                 Text("No review yet").foregroundStyle(.secondary)
@@ -621,7 +703,7 @@ struct WorkoutCoachingScreen: View {
             if loaded {
                 Section {
                     if review?.pending != true {
-                        Button(review == nil ? "Analyse workout" : "Request another review") {
+                        Button(review == nil ? "Analyse workout" : review?.status == "failed" ? "Retry coaching" : "Request another review") {
                             Task {
                                 if let result = await model.performPlanning({ try await $0.requestCoaching(workoutId) }) {
                                     selectedId = nil

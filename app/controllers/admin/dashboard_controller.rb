@@ -17,7 +17,19 @@ module Admin
       @registration_data = registration_chart_data
       @popular_exercises = popular_exercises_data
       @system_info = system_info_data
+      @credits = AiCreditMonitor.current
       @ai_usage = AiUsageReport.new.call
+    end
+
+    def update_ai_credits
+      authorize :admin_dashboard, :update_ai_credits?
+      monitor = AiCreditMonitor.current
+      AiCreditMonitor.transaction do
+        monitor.calibrate!(params.require(:balance), params.require(:threshold))
+        log_admin_action(action: 'update_ai_credits', resource: monitor,
+          metadata: { threshold_cents: monitor.threshold_cents })
+      end
+      redirect_to admin_root_path(anchor: 'ai-costs'), notice: 'AI credit estimate updated.', status: :see_other
     end
 
     def update_registration

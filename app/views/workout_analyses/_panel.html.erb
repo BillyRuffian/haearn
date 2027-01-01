@@ -58,6 +58,8 @@
           <span class="spinner-border spinner-border-sm text-rust flex-shrink-0 coaching-pending-spinner" aria-hidden="true"></span>
           <p class="text-muted small mb-0"><%= analysis.processing? ? 'Analysing your workout and recent progress…' : 'Coaching queued. Your workout is saved.' %></p>
         </div>
+      <% elsif analysis&.retry_later? %>
+        <p role="status" class="text-muted">Your workout is saved. Coaching is unavailable right now. Try again later.</p>
       <% elsif analysis %>
         <p role="status" class="text-muted">Coaching is unavailable for this attempt. Your workout is saved. You can retry below.</p>
       <% else %>

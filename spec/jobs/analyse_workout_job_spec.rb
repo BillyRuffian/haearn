@@ -10,6 +10,7 @@ RSpec.describe AnalyseWorkoutJob, type: :job do
 
   it 'sends a strict Responses request and persists validated results and usage once' do
     analysis
+    AiCreditMonitor.current.calibrate!('10', '5')
     expect(OpenAI::Client).to receive(:new).with(api_key: 'test-key-never-sent', timeout: 90, max_retries: 0).and_return(openai_sdk)
     expect(responses_api).to receive(:create).once do |request|
       expect(request).to include(model: 'gpt-6.3-astra', service_tier: :fast, reasoning: { effort: :low }, store: false, max_output_tokens: 6000)
@@ -23,6 +24,7 @@ RSpec.describe AnalyseWorkoutJob, type: :job do
     expect(analysis.reload).to have_attributes(status: 'completed', summary: data.dig('overall', 'summary'),
       response_data: data, input_data: context, response_id: 'resp_coaching_test')
     expect(analysis.analysed_at).to be_present
+    expect(AiCreditMonitor.current.remaining_micros).to eq(10_000_000 - 30_480)
     expect(analysis.token_usage).to include('service_tier' => 'fast', 'input_tokens' => 1000, 'output_tokens' => 200)
     expect(workout.reload).to be_completed
   end
@@ -99,6 +101,27 @@ RSpec.describe AnalyseWorkoutJob, type: :job do
     expect(target.reload).to be_completed
   end
 
+  [
+    [ 'credit_balance_exhausted', 'insufficient_quota', 'credit_balance_exhausted' ],
+    [ 'insufficient_quota', nil, 'insufficient_quota' ],
+    [ 'unexpected_sensitive_code', 'insufficient_quota', 'insufficient_quota' ]
+  ].each do |code, type, expected|
+    it "stops retrying a quota rejection with code #{code} and stores only the safe diagnostic" do
+      target = analysis
+      clear_enqueued_jobs
+      error = OpenAI::Errors::RateLimitError.new(url: URI('https://api.openai.com/v1/responses'), status: 429,
+        headers: {}, body: { error: { code: code, type: type, message: 'private details' } }, request: nil, response: nil)
+      allow(responses_api).to receive(:create).and_raise(error)
+
+      described_class.perform_now(target.id)
+
+      expect(AiCreditMonitor.current.billing_error).to eq(expected)
+      expect(target.reload).to have_attributes(status: 'failed', error_message: expected)
+      expect(described_class).not_to have_been_enqueued
+      expect(workout.reload).to be_completed
+    end
+  end
+
   it 'stops rate-limit retries and records failure without changing the workout' do
     target = analysis
     clear_enqueued_jobs
@@ -109,6 +132,7 @@ RSpec.describe AnalyseWorkoutJob, type: :job do
     expect do
       perform_enqueued_jobs { described_class.perform_later(target.id) }
     end.not_to change(WorkoutAnalysis, :count)
+    expect(AiCreditMonitor.current.billing_error).to be_nil
     expect(responses_api).to have_received(:create).exactly(3).times
     expect(target.reload).to have_attributes(status: 'failed', error_message: 'RateLimitError')
     expect(workout.reload).to be_completed

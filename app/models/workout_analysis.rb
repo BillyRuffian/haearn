@@ -76,6 +76,14 @@ class WorkoutAnalysis < ApplicationRecord
     (pending? || processing?) && updated_at < Ai::Config.processing_lease.ago
   end
 
+  def retry_later?
+    failed? && %w[credit_balance_exhausted insufficient_quota model_not_found not_configured].include?(error_message)
+  end
+
+  def member_status
+    stale? ? 'failed' : status
+  end
+
   def fail_safely!(code)
     update!(status: 'failed', error_message: code, processing_token: nil)
   end

@@ -232,7 +232,8 @@ struct SetEditor: View {
                         guard let values else { return }
                         Task {
                             if await model.saveSet(workoutId: workoutId, exerciseId: exercise.id, setId: set?.id,
-                                                   requestId: requestId, input: values, loggingContext: exercise.loggingContext) { dismiss() }
+                                                   requestId: requestId, input: values, loggingContext: exercise.loggingContext,
+                                                   expectedRevision: set?.revision) { dismiss() }
                         }
                     }
                     .accessibilityIdentifier("save-set")

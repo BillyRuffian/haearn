@@ -54,8 +54,14 @@ class IOSParityCheck
   # Route-only changes can expose an existing controller action without touching
   # its implementation. Include both sides so retiring a route also needs review.
   def changed_route_controllers
-    diff = read_git('diff', '--no-ext-diff', '--no-color', '--unified=0', @base, '--', 'ios/web_routes.txt')
+    files = %w[ios/web_routes.txt ios/api_routes.txt]
+    diff = read_git('diff', '--no-ext-diff', '--no-color', '--no-renames', '--unified=0', @base, '--', *files)
+    read_git('ls-files', '--others', '--exclude-standard', '--', *files).lines(chomp: true).each do |file|
+      File.foreach(File.join(@root, file)) { |route| diff << "+#{route}" }
+    end
     diff.lines.filter_map do |line|
+      next 'app/channels/mobile_coaching_channel.rb' if line.match?(/\A[+-].* ActionCable\.server\s*\z/)
+
       controller = line[/\A[+-].*\s([\w\/]+)#\w+\s*\z/, 1]
       "app/controllers/#{controller}_controller.rb" if controller
     end

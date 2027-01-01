@@ -10,11 +10,11 @@ class MobileCoachingChannel < ActionCable::Channel::Base
   def subscribed
     return reject unless current_access?
 
-    workout = current_user.workouts.completed.find_by(id: params[:workout_id])
+    workout = Workout.for_member(current_user).completed.find_by(id: params[:workout_id])
     return reject unless workout
 
     stream_for workout do
-      if current_access? && current_user.workouts.completed.exists?(id: workout.id)
+      if current_access? && Workout.for_member(current_user).completed.exists?(id: workout.id)
         transmit({ changed: true })
       else
         close_expired_connection

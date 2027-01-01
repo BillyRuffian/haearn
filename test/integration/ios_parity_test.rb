@@ -1,5 +1,7 @@
 require 'test_helper'
 require 'tmpdir'
+require_relative '../../ios/TestSupport/route_inventory'
+require_relative '../../ios/TestSupport/check_signed_release'
 load Rails.root.join('bin/check_ios_parity')
 
 class IOSParityTest < ActionDispatch::IntegrationTest
@@ -8,6 +10,30 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     'GET /account/capabilities', 'POST /account/registration/challenge', 'POST /account/registration/verify',
     'POST /account/recovery/challenge', 'POST /account/recovery/verify'
   ].sort.freeze
+
+  test 'signed release checks require valid profiles and matching private capabilities' do
+    grants = {
+      'com.apple.developer.team-identifier' => 'TESTTEAM',
+      'application-identifier' => 'TESTTEAM.com.haearn.ios',
+      'com.apple.developer.healthkit' => true,
+      'aps-environment' => 'production'
+    }
+    validate = lambda do |signed: grants, profile: grants, expiry: 1.day.from_now|
+      IOSSignedReleaseCheck.check_grants('com.haearn.ios', signed, profile, expiry, 'production', widget: false)
+    end
+    assert_equal 'TESTTEAM', validate.call
+    assert_raises(IOSSignedReleaseCheck::InvalidGrant) { validate.call(expiry: 1.minute.ago) }
+    [
+      { 'aps-environment' => 'development' },
+      { 'com.apple.developer.healthkit' => false },
+      { 'get-task-allow' => true },
+      { 'com.apple.developer.team-identifier' => 'OTHERTEAM' },
+      { 'application-identifier' => 'TESTTEAM.com.haearn.ios.fixture' }
+    ].each do |change|
+      assert_raises(IOSSignedReleaseCheck::InvalidGrant) { validate.call(profile: grants.merge(change)) }
+      assert_raises(IOSSignedReleaseCheck::InvalidGrant) { validate.call(signed: grants.merge(change)) }
+    end
+  end
 
   test 'every web route is tracked and has a parity inventory owner' do
     root = Rails.root.join('ios')
@@ -36,7 +62,8 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       end
       sources
     end
-    sources = Dir.glob('{Haearn,HaearnLiveActivity}/**/*.swift', base: root)
+    assert_not_empty features.fetch('workouts').fetch('required_watch_tests')
+    sources = Dir.glob('{Haearn,HaearnLiveActivity,HaearnWatch}/**/*.swift', base: root)
     assert_equal sources.sort, mapped.uniq.sort, 'Map each app and widget source to its feature in ios/parity.yml.'
   end
 
@@ -45,8 +72,8 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     features = YAML.safe_load_file(root.join('parity.yml')).fetch('features').except('administration')
     names = features.values.flat_map { |feature| feature.fetch('required_ios_tests') }.uniq
     nodes = names.map { |name| { nodeType: 'Test Case', nodeIdentifier: name, name: name, result: 'Passed' } }
-    check = lambda do |cases|
-      Open3.capture2e(RbConfig.ruby, root.join('TestSupport/check_results.rb').to_s,
+    check = lambda do |cases, *args|
+      Open3.capture2e(RbConfig.ruby, root.join('TestSupport/check_results.rb').to_s, *args,
         stdin_data: JSON.generate(testNodes: [ { nodeType: 'Test Suite', children: cases } ]))
     end
 
@@ -64,6 +91,33 @@ class IOSParityTest < ActionDispatch::IntegrationTest
     output, status = check.call(nodes + [ removed, removed.merge(nodeIdentifier: 'NewTests/testNewFlow()') ])
     assert_not status.success?
     assert_includes output, 'Assign new iOS tests to a feature'
+
+    watch = features.fetch('workouts').fetch('required_watch_tests').map do |name|
+      { nodeType: 'Test Case', nodeIdentifier: name, name: name, result: 'Passed' }
+    end
+    output, status = check.call(watch, 'watch')
+    assert status.success?, output
+    watch.first[:result] = 'Skipped'
+    output, status = check.call(watch, 'watch')
+    assert_not status.success?
+    assert_includes output, 'Missing required watchOS coverage'
+    assert_includes output, watch.first.fetch(:name)
+  end
+
+  test 'mobile route targets and precedence match the reviewed API inventory' do
+    snapshot = Rails.root.join('ios/api_routes.txt').read.lines(chomp: true)
+    assert_equal snapshot, IOSRouteInventory.mobile, 'Review mobile routing changes and update ios/api_routes.txt and ios/parity.yml.'
+
+    # Check actual dispatch as well as the route declarations. For example, a
+    # coaching/:id route before coaching/status could capture the literal status.
+    snapshot.each do |route|
+      verb, pattern, target = route.split
+      next if target == 'ActionCable.server'
+
+      path = pattern.delete_suffix('(.:format)').gsub(/:\w+/, '2147483647')
+      resolved = Rails.application.routes.recognize_path(path, method: verb.downcase.to_sym)
+      assert_equal target, "#{resolved.fetch(:controller)}##{resolved.fetch(:action)}", "Shadowed mobile route: #{route}"
+    end
   end
 
   test 'every mobile controller route has a parity inventory owner' do
@@ -137,6 +191,32 @@ class IOSParityTest < ActionDispatch::IntegrationTest
       features.fetch('progress')['review'] = 'Body metric history uses the existing progress endpoint.'
       File.write(manifest, YAML.dump(inventory))
       assert_empty check.review_errors
+    end
+  end
+
+  test 'remapping an unchanged mobile path needs a review of both controllers' do
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'ios'))
+      manifest = File.join(root, 'ios/parity.yml')
+      FileUtils.cp(Rails.root.join('ios/parity.yml'), manifest)
+      routes = File.join(root, 'ios/api_routes.txt')
+      File.write(routes, "GET /api/v1/report(.:format) api/v1/workouts#history\n")
+      git(root, 'init', '--quiet')
+      git(root, 'add', '.')
+      git(root, '-c', 'user.name=Parity test', '-c', 'user.email=parity@example.test', 'commit', '--quiet', '-m', 'Baseline')
+      check = IOSParityCheck.new(root, 'HEAD')
+      assert_empty check.review_errors
+
+      File.write(routes, "GET /api/v1/report(.:format) api/v1/dashboard#show\n")
+      errors = check.review_errors
+      assert_equal 2, errors.size
+      assert_includes errors.join, 'for workouts'
+      assert_includes errors.join, 'for progress'
+      File.write(routes, "GET /api/v1/report(.:format) api/v1/workouts#calendar\n")
+      assert_equal 1, check.review_errors.size
+      assert_includes check.review_errors.join, 'for workouts'
+      File.write(routes, "GET /api/v1/report(.:format) ActionCable.server\n")
+      assert_includes check.review_errors.join, 'for coaching'
     end
   end
 
