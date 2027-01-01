@@ -42,18 +42,22 @@ struct WatchHome: View {
     @State private var code = ""
     @State private var finishing = false
     @State private var signingOut = false
-    @State private var discarding = false
 
     var body: some View {
         NavigationStack {
             List {
                 if let state = session.recording {
                     if session.offline || state.unsynced {
-                        Button { Task { await session.run { try await session.refresh() } } } label: {
+                        Button { Task { await session.run { try await session.refresh(retryRejected: true) } } } label: {
                             Label(state.unsynced ? "Sync pending" : "Offline · Retry", systemImage: "arrow.triangle.2.circlepath")
                         }
                         if state.unsynced {
-                            Button("Review pending") { discarding = true }
+                            NavigationLink {
+                                PendingChanges(session: session)
+                            } label: {
+                                Label(state.pending.first?.issue == nil ? "Review pending" : "Set needs review",
+                                      systemImage: "list.bullet.rectangle")
+                            }
                         }
                     }
                     if let workout = state.workout {
@@ -69,6 +73,7 @@ struct WatchHome: View {
                         ForEach(workout.exercises) { entry in
                             NavigationLink {
                                 WatchLogger(session: session, entry: entry)
+                                    .id(entry.loggingContext)
                             } label: {
                                 VStack(alignment: .leading) {
                                     Text(entry.name).font(.headline)
@@ -139,21 +144,6 @@ struct WatchHome: View {
             .confirmationDialog("Sign out and remove unsynced changes?", isPresented: $signingOut) {
                 Button("Sign out", role: .destructive) { Task { await session.signOut() } }
             }
-            .confirmationDialog("Pending changes", isPresented: $discarding) {
-                Button("Discard pending changes", role: .destructive) {
-                    Task {
-                        await session.run {
-                            guard var next = session.recording else { return }
-                            next.pending = []
-                            next.finishID = nil
-                            try session.save(next)
-                            try await session.refresh()
-                        }
-                    }
-                }
-            } message: {
-                Text(session.recording?.pending.map { $0.input.summary(unit: $0.context.unit) }.joined(separator: "\n") ?? "")
-            }
         }
         .id(session.recording?.workout?.id)
         .disabled(session.busy)
@@ -161,6 +151,41 @@ struct WatchHome: View {
         .alert("Haearn", isPresented: Binding(get: { session.message != nil }, set: { if !$0 { session.message = nil } })) {
             Button("OK") { session.message = nil }
         } message: { Text(session.message ?? "") }
+    }
+}
+
+struct PendingChanges: View {
+    let session: WatchSession
+    @State private var discarding: WatchRecording.Pending?
+
+    var body: some View {
+        List {
+            if let state = session.recording {
+                if state.finishID != nil {
+                    Button("Cancel queued finish") {
+                        do { try session.cancelFinish() }
+                        catch { session.message = "Couldn’t cancel the queued finish." }
+                    }
+                }
+                ForEach(state.pending) { item in
+                    VStack(alignment: .leading) {
+                        Text(item.exerciseName ?? "Pending set").font(.headline)
+                        Text(item.input.summary(unit: item.context.unit)).foregroundStyle(.orange)
+                        if let issue = item.issue { Text(issue.description).font(.caption) }
+                        Button("Discard", role: .destructive) { discarding = item }
+                    }
+                }
+                if !state.unsynced { Text("All changes synced") }
+            }
+        }
+        .navigationTitle("Pending")
+        .confirmationDialog("Discard this set?", isPresented: Binding(
+            get: { discarding != nil }, set: { if !$0 { discarding = nil } }
+        ), presenting: discarding) { item in
+            Button("Discard set", role: .destructive) { Task { await session.discardPending(item.id) } }
+        } message: { item in
+            Text("\(item.input.summary(unit: item.context.unit)). Other sets stay queued. A queued finish will be cancelled.")
+        }
     }
 }
 
@@ -217,6 +242,7 @@ struct WatchLogger: View {
     @State private var warmup = false
     @State private var reserve: Int?
     @State private var adjustingWeight = false
+    @State private var editing: WorkoutDetail.RecordedSet?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -245,8 +271,10 @@ struct WatchLogger: View {
                     distanceMeters: entry.exerciseType == "distance" ? Double(amount) : nil, isWarmup: warmup,
                     details: reserve.map { SetTrackingDetails(rir: $0) })
                 Task {
-                    await session.log(input, entry: entry)
-                    if session.message == nil { WKInterfaceDevice.current().play(.success); dismiss() }
+                    if await session.log(input, entry: entry) {
+                        if session.message == nil { WKInterfaceDevice.current().play(.success) }
+                        dismiss()
+                    }
                 }
             }.buttonStyle(.borderedProminent)
             Toggle("Warm-up", isOn: $warmup)
@@ -258,14 +286,75 @@ struct WatchLogger: View {
                 ForEach(session.recording?.pending.filter { $0.entryID == entry.id } ?? []) { set in
                     Label(set.input.summary(unit: set.context.unit), systemImage: "clock")
                 }
-                ForEach(current.sets.reversed()) { set in Text(set.input.summary(unit: current.loggingContext.unit)) }
+                ForEach(current.sets.reversed()) { set in
+                    Button { editing = set } label: {
+                        Label(set.input.summary(unit: current.loggingContext.unit), systemImage: "pencil")
+                    }
+                    .disabled(session.offline || session.recording?.unsynced == true || set.revision == nil)
+                }
             }
         }
         .navigationTitle(entry.name)
+        .sheet(item: $editing) { set in
+            CorrectWatchSet(session: session, entry: entry, set: set)
+        }
         .onAppear {
             let last = session.recording?.pending.last(where: { $0.entryID == entry.id })?.input ?? entry.sets.last?.input
             weight = last?.weightValue ?? 0
             amount = last?.reps ?? last?.durationSeconds ?? Int(min(99999, max(1, last?.distanceMeters ?? 1)))
+        }
+    }
+}
+
+struct CorrectWatchSet: View {
+    let session: WatchSession
+    let entry: WorkoutDetail.Entry
+    let set: WorkoutDetail.RecordedSet
+    @State private var draft: SetInput
+    @State private var adjustingWeight = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(session: WatchSession, entry: WorkoutDetail.Entry, set: WorkoutDetail.RecordedSet) {
+        self.session = session
+        self.entry = entry
+        self.set = set
+        _draft = State(initialValue: set.input)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if entry.hasWeight {
+                    Button { adjustingWeight = true } label: {
+                        Text(draft.weightValue.map { "\($0.formatted()) \(entry.loggingContext.unit)" } ?? "Add weight")
+                    }
+                    .sheet(isPresented: $adjustingWeight) {
+                        CrownWeight(weight: Binding(get: { draft.weightValue ?? 0 }, set: { draft.weightValue = $0 }),
+                                    unit: entry.loggingContext.unit)
+                    }
+                }
+                if let reps = draft.reps {
+                    Stepper("\(reps) reps", value: Binding(get: { reps }, set: { draft.reps = $0 }), in: 1...99999)
+                }
+                if let seconds = draft.durationSeconds {
+                    Stepper("\(seconds) sec", value: Binding(get: { seconds }, set: { draft.durationSeconds = $0 }), in: 1...99999)
+                }
+                if let meters = draft.distanceMeters {
+                    Stepper("\(meters.formatted()) m", value: Binding(get: { meters }, set: { draft.distanceMeters = $0 }), in: 0.1...999999)
+                }
+                Toggle("Warm-up", isOn: $draft.isWarmup)
+                Button("Save changes") {
+                    Task {
+                        if await session.correct(set, entry: entry, input: draft) {
+                            WKInterfaceDevice.current().play(.success)
+                        }
+                        dismiss()
+                    }
+                }.buttonStyle(.borderedProminent)
+                Button("Cancel") { dismiss() }
+            }
+            .disabled(session.busy)
+            .navigationTitle("Edit set")
         }
     }
 }

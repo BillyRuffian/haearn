@@ -60,3 +60,11 @@ north_entry.exercise_sets.create!(weight_kg: 42.5, reps: 8, is_warmup: false)
 north_entry.exercise_sets.create!(weight_kg: 40, reps: 8, is_warmup: false)
 south_workout = history_owner.workouts.create!(gym: south, started_at: 1.day.ago, finished_at: 1.day.ago + 30.minutes)
 south_workout.workout_blocks.create!.workout_exercises.create!(exercise: history_exercise).exercise_sets.create!(weight_kg: 50, reps: 4, is_warmup: false)
+
+revision_user = User.create!(email_address: 'set-revision@example.com', name: 'Revision Test',
+  password: 'password', preferred_unit: 'kg')
+revision_gym = revision_user.gyms.create!(name: 'Revision Gym')
+revision_workout = revision_user.workouts.create!(gym: revision_gym, started_at: Time.current)
+revision_press = revision_user.exercises.create!(name: 'Revision Press', exercise_type: 'reps', has_weight: true, primary_muscle_group: 'chest')
+revision_entry = revision_workout.workout_blocks.create!.workout_exercises.create!(exercise: revision_press)
+revision_entry.exercise_sets.create!(weight_kg: 40, reps: 8, rir: 0, is_warmup: false, completed_at: Time.current)

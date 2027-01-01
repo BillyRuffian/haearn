@@ -480,6 +480,7 @@ paths:
               required: [exercise_set]
               properties:
                 exercise_set: { $ref: "#/components/schemas/SetInput" }
+                expected_revision: { type: string, description: "Use the original set revision to reject concurrent edits or a changed completion state with HTTP 409." }
                 logging_context: { $ref: "#/components/schemas/WorkoutLoggingContext" }
       responses:
         "200": { $ref: "#/components/responses/Workout" }
@@ -3146,6 +3147,7 @@ components:
       required: [id, weight, reps, seconds, meters, is_warmup]
       properties:
         id: { type: integer }
+        revision: { type: string, description: "Opaque edit revision returned in workout detail." }
         weight: { type: [number, "null"] }
         reps: { type: [integer, "null"] }
         seconds: { type: [integer, "null"] }

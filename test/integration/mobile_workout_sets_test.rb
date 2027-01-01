@@ -1,6 +1,44 @@
 require 'test_helper'
 
 class MobileWorkoutSetsTest < ActionDispatch::IntegrationTest
+  test 'versioned edits preserve details, reject stale writes and allow a fresh historical correction' do
+    exercise = workout_exercises(:active_logging)
+    workout = exercise.workout
+    owner = bearer(users(:system))
+    url = "/api/v1/workouts/#{workout.id}/exercises/#{exercise.id}/sets"
+    post url, params: { client_request_id: SecureRandom.uuid,
+      exercise_set: { reps: 9, weight_value: 25, details: { rir: 0, belt: true, tempo_eccentric: 3 } } }, headers: owner, as: :json
+    assert_response :ok
+    set = exercise.exercise_sets.order(:id).last
+    read_set = lambda do
+      response.parsed_body.fetch('blocks').flat_map { |block| block.fetch('exercises') }
+        .flat_map { |entry| entry.fetch('sets') }.find { |row| row.fetch('id') == set.id }
+    end
+    original = read_set.call.fetch('revision')
+    change = lambda do |revision, reps|
+      patch "#{url}/#{set.id}", params: { expected_revision: revision, exercise_set: { reps: reps } }, headers: owner, as: :json
+    end
+    change.call(original, 10)
+    assert_response :ok
+    current = read_set.call.fetch('revision')
+    assert_not_equal original, current
+    assert_equal 0, set.reload.rir
+    assert set.belt?
+    assert_equal 3, set.tempo_eccentric
+    change.call(original, 7)
+    assert_response :conflict
+    assert_equal 'set_changed', response.parsed_body.fetch('error')
+    assert_equal 10, set.reload.reps
+    workout.finish!
+    change.call(current, 8)
+    assert_response :conflict
+    assert_equal 10, set.reload.reps
+    get "/api/v1/workouts/#{workout.id}", headers: owner
+    change.call(read_set.call.fetch('revision'), 11)
+    assert_response :ok
+    assert_equal 11, set.reload.reps
+  end
+
   test 'advanced set fields round trip through create, edit, duplicate and delete' do
     owner = bearer(users(:system))
     exercise = workout_exercises(:active_logging)

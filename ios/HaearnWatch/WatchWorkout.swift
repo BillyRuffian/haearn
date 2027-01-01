@@ -32,6 +32,7 @@ struct WorkoutDetail: Codable, Identifiable {
         let seconds: Int?
         let meters: Double?
         let isWarmup: Bool
+        let revision: String?
 
         var input: SetInput {
             SetInput(weightValue: weight, reps: reps, durationSeconds: seconds, distanceMeters: meters, isWarmup: isWarmup)
@@ -62,6 +63,30 @@ struct WatchRecording: Codable {
         let entryID: Int
         let context: WorkoutLoggingContext
         let input: SetInput
+        var exerciseName: String?
+        var issue: Issue?
+
+        enum Issue: String, Codable {
+            case changed, finished, unavailable, invalid
+
+            init(_ error: APIError) {
+                switch error {
+                case .rejected(_, "logging_context_changed"): self = .changed
+                case .rejected(_, "workout_finished"): self = .finished
+                case .rejected(404, _): self = .unavailable
+                default: self = .invalid
+                }
+            }
+
+            var description: String {
+                switch self {
+                case .changed: "Equipment or units changed."
+                case .finished: "Workout already finished."
+                case .unavailable: "Exercise no longer available."
+                case .invalid: "Haearn rejected this set."
+                }
+            }
+        }
     }
 
     let account: MobileProfile
@@ -83,8 +108,9 @@ struct WatchRecording: Codable {
               let block = workout.blocks.first(where: { $0.exercises.contains { $0.id == entry.id && $0.loggingContext == entry.loggingContext } })
         else { throw APIError.rejected(status: 409, code: "logging_context_changed") }
 
+        guard pending.count < 250 else { throw APIError.rejected(status: 409, code: "queue_full") }
         pending.append(Pending(id: UUID(), workoutID: workout.id, entryID: entry.id,
-                               context: entry.loggingContext, input: input))
+                               context: entry.loggingContext, input: input, exerciseName: entry.name))
         let seconds = block.restSeconds ?? account.defaultRestSeconds ?? 90
         restUntil = seconds > 0 ? now.addingTimeInterval(TimeInterval(seconds)) : nil
     }

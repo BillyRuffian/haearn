@@ -102,11 +102,23 @@ final class WatchSession {
         try save(next)
     }
 
-    func refresh() async throws {
+    func refresh(retryRejected: Bool = false) async throws {
         guard var next = recording, try await api.offlineBinding() == next.binding else { throw APIError.credentialStorage }
         while let set = next.pending.first {
-            let updated = try await api.saveSet(set.workoutID, exerciseId: set.entryID, setId: nil,
-                requestId: set.id, input: set.input, loggingContext: set.context)
+            if set.issue != nil && !retryRejected {
+                // A blocked queue must not bypass revocation or extend offline access.
+                _ = try await api.workouts()
+                return
+            }
+            let updated: WorkoutDetail
+            do {
+                updated = try await api.saveSet(set.workoutID, exerciseId: set.entryID, setId: nil,
+                    requestId: set.id, input: set.input, loggingContext: set.context)
+            } catch let error as APIError where error.isRejectedMutation {
+                next.pending[0].issue = .init(error)
+                try save(next)
+                throw error
+            }
             next.pending.removeFirst()
             next.workout = updated
             next.verifiedAt = .now
@@ -132,15 +144,66 @@ final class WatchSession {
         }
     }
 
-    func log(_ input: SetInput, entry: WorkoutDetail.Entry) async {
+    func discardPending(_ id: UUID) async {
+        await run {
+            guard var next = recording, next.pending.contains(where: { $0.id == id }),
+                  next.binding == (try await api.offlineBinding()) else { return }
+            next.pending.removeAll { $0.id == id }
+            // Removing a set never implicitly finishes the workout.
+            next.finishID = nil
+            try save(next)
+            try await refresh()
+        }
+    }
+
+    func cancelFinish() throws {
+        guard var next = recording, !busy else { return }
+        next.finishID = nil
+        try save(next)
+    }
+
+    func correct(_ set: WorkoutDetail.RecordedSet, entry: WorkoutDetail.Entry, input: SetInput) async -> Bool {
+        var saved = false
+        await run {
+            guard let state = recording, !state.unsynced, !offline, let workout = state.workout,
+                  workout.finishedAt == nil, let revision = set.revision,
+                  state.binding == (try await api.offlineBinding()),
+                  let current = workout.exercises.first(where: { $0.id == entry.id }),
+                  current.loggingContext == entry.loggingContext,
+                  current.sets.contains(where: { $0.id == set.id && $0.revision == revision }) else {
+                throw APIError.rejected(status: 409, code: "set_changed")
+            }
+            var correction = input
+            // Omitting details preserves the full tracking data from other clients.
+            correction.details = nil
+            correction.preservesWeight = !entry.hasWeight || correction.weightValue == set.weight
+            do {
+                let updated = try await api.saveSet(workout.id, exerciseId: entry.id, setId: set.id,
+                    requestId: UUID(), input: correction, loggingContext: entry.loggingContext, expectedRevision: revision)
+                try accept(updated)
+                saved = true
+            } catch APIError.rejected(409, let code) {
+                if let latest = try? await api.workout(workout.id) { try accept(latest) }
+                throw APIError.rejected(status: 409, code: code)
+            }
+        }
+        if !saved && offline { message = "Reconnect and refresh before editing a saved set." }
+        return saved
+    }
+
+    @discardableResult
+    func log(_ input: SetInput, entry: WorkoutDetail.Entry) async -> Bool {
+        var stored = false
         await run {
             guard var next = recording, next.availableOffline(binding: try await api.offlineBinding() ?? Data(), now: .now)
             else { throw APIError.credentialStorage }
             try next.log(input, entry: entry, now: .now)
             try save(next)
+            stored = true
             if offline { throw URLError(.notConnectedToInternet) }
             try await refresh()
         }
+        return stored
     }
 
     func finish() async {

@@ -102,6 +102,10 @@ enum APIError: LocalizedError, Equatable {
             "Finish the active workout before returning to this one."
         case .rejected(_, "order_changed"):
             "The exercise list changed. Reopen the order editor and try again."
+        case .rejected(_, "queue_full"):
+            "Sync your pending sets before logging more."
+        case .rejected(_, "set_changed"):
+            "This set changed on another device. Refresh the workout and reopen the set."
         case .rejected(_, "logging_context_changed"):
             "The exercise, equipment or weight unit changed. Review the pending set before logging it again."
         case .rejected(_, "active_workout_conflict"):
@@ -262,6 +266,7 @@ struct WorkoutDetail: Codable, Identifiable {
         let seconds: Int?
         let meters: Double?
         let isWarmup: Bool
+        var revision: String? = nil
         var details: SetTrackingDetails? = nil
 
         var description: String {
@@ -276,7 +281,7 @@ struct WorkoutDetail: Codable, Identifiable {
 }
 #endif
 
-struct WorkoutLoggingContext: Codable, Equatable {
+struct WorkoutLoggingContext: Codable, Hashable {
     let exerciseId: Int
     let machineId: Int?
     let unit: String
@@ -396,6 +401,7 @@ final class MobileAPI {
         let clientRequestId: UUID?
         let exerciseSet: SetInput?
         var loggingContext: WorkoutLoggingContext? = nil
+        var expectedRevision: String? = nil
     }
 
     private let endpoint = MobileEndpoint.current
@@ -596,11 +602,12 @@ final class MobileAPI {
     #endif
 
     func saveSet(_ workoutId: Int, exerciseId: Int, setId: Int?, requestId: UUID, input: SetInput,
-                 loggingContext: WorkoutLoggingContext? = nil) async throws -> WorkoutDetail {
+                 loggingContext: WorkoutLoggingContext? = nil, expectedRevision: String? = nil) async throws -> WorkoutDetail {
         var path = setPath(workoutId, exerciseId: exerciseId)
         if let setId { path.append(String(setId)) }
         return try await authorized(path, method: setId == nil ? "POST" : "PATCH",
-            body: Mutation(clientRequestId: setId == nil ? requestId : nil, exerciseSet: input, loggingContext: loggingContext))
+            body: Mutation(clientRequestId: setId == nil ? requestId : nil, exerciseSet: input, loggingContext: loggingContext,
+                           expectedRevision: expectedRevision))
     }
 
     func duplicateSet(_ workoutId: Int, exerciseId: Int, setId: Int, requestId: UUID) async throws -> WorkoutDetail {

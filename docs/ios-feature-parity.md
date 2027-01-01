@@ -109,6 +109,8 @@ Open Equipment Photos from the training library to browse, add or remove photos 
 
 The watch uses its own revocable sign-in, the same mobile API and the same active workout as the iPhone. WatchConnectivity carries a random refresh identifier only. Both clients re-read Rails using their own credentials. The active watch refreshes on foreground, when a hint arrives and periodically. Manual refresh is available. With no phone, the watch can start and finish a workout using its own connection. A previously verified workout allows offline set recording for four hours. Replay checks the original workout, exercise, equipment, unit and ratio. The watch sends queued completion after its pending sets. Conflicts remain available for review.
 
+Workout detail supplies an optional revision per set. Phone and watch editors submit the revision they opened. Rails rejects stale edits and changes to completion state under the workout lock. A watch correction preserves advanced details by omitting them from the request. A rejected upload waits for explicit retry or individual discard. Discarding cancels any queued finish and keeps later sets.
+
 Local watch simulator checks use two distinct Rails sessions, verify recovery after a dropped acknowledgement and exercise offline logging, sign-out and changed equipment. A separate instrumented simulator check on the iPhone 17 and Apple Watch Ultra 4 confirmed that a set recorded on the phone appeared on the watch, then a set recorded on the watch appeared on the phone. These checks do not verify physical radio delivery or hardware input.
 
 ### Body metrics

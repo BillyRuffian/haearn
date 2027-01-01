@@ -100,6 +100,38 @@ final class MobileAPITests: XCTestCase {
     }
 
     @MainActor
+    func testPhoneSetEditsRejectStaleRevisions() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1" else {
+            return XCTFail("Requires the loopback Rails fixture")
+        }
+        let api = MobileAPI()
+        let challenge = try await api.challenge(email: "set-revision@example.com", password: "password")
+        _ = try await api.verify(challengeId: challenge, code: "31415926")
+        addTeardownBlock { try await api.signOut() }
+        let index = try await api.workouts()
+        let id = try XCTUnwrap(index.activeId)
+        let workout = try await api.workout(id)
+        let entry = try XCTUnwrap(workout.blocks.first?.exercises.first)
+        let original = try XCTUnwrap(entry.sets.first)
+        let revision = try XCTUnwrap(original.revision)
+        let changed = try await api.saveSet(id, exerciseId: entry.id, setId: original.id,
+            requestId: UUID(), input: SetInput(reps: 10, preservesWeight: true),
+            loggingContext: entry.loggingContext, expectedRevision: revision)
+        XCTAssertNotEqual(changed.blocks.first?.exercises.first?.sets.first?.revision, revision)
+        do {
+            _ = try await api.saveSet(id, exerciseId: entry.id, setId: original.id,
+                requestId: UUID(), input: SetInput(reps: 4, preservesWeight: true),
+                loggingContext: entry.loggingContext, expectedRevision: revision)
+            XCTFail("An old edit replaced a more recent set")
+        } catch APIError.rejected(409, "set_changed") {}
+        let latest = try await api.workout(id)
+        let saved = try XCTUnwrap(latest.blocks.first?.exercises.first?.sets.first)
+        XCTAssertEqual(saved.weight, original.weight)
+        XCTAssertEqual(saved.reps, 10)
+        XCTAssertEqual(saved.details?.rir, 0)
+    }
+
+    @MainActor
     func testAppleHealthWeightRoundTripAndRetry() async throws {
         guard MobileEndpoint.current.base.host == "127.0.0.1" else {
             return XCTFail("Health tests require the loopback Rails fixture")

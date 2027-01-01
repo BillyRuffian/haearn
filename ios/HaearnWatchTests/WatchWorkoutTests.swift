@@ -77,11 +77,11 @@ extension WatchWorkoutTests {
         // Simulate the phone with a separate, ephemeral Rails session. No Keychain sharing.
         let phone = URLSession(configuration: .ephemeral)
         defer { phone.invalidateAndCancel() }
-        func request(_ path: [String], _ body: [String: Any]? = nil, token: String? = nil) async throws -> Data {
+        func request(_ path: [String], _ body: [String: Any]? = nil, token: String? = nil, method: String = "POST") async throws -> Data {
             var req = URLRequest(url: try MobileEndpoint.current.url(path))
             if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
             if let body {
-                req.httpMethod = "POST"
+                req.httpMethod = method
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.httpBody = try JSONSerialization.data(withJSONObject: body)
             }
@@ -113,13 +113,81 @@ extension WatchWorkoutTests {
         let received = try decoder.decode(WorkoutDetail.self, from: data)
         XCTAssertEqual(received.exercises.first?.sets.first?.reps, 9)
         _ = try await request(["workouts", String(id), "exercises", String(entry.id), "sets"],
-            ["client_request_id": UUID().uuidString, "exercise_set": ["weight_value": 35, "reps": 6]], token: token)
+            ["client_request_id": UUID().uuidString, "exercise_set": ["weight_value": 35, "reps": 6,
+                "details": ["rir": 0, "belt": true, "tempo_eccentric": 3]]], token: token)
         try await watch.refresh()
         XCTAssertEqual(watch.recording?.workout?.exercises.first?.sets.map(\.reps), [9, 6])
+        let stale = try XCTUnwrap(watch.recording?.workout?.exercises.first?.sets.last)
+        let path = ["workouts", String(id), "exercises", String(entry.id), "sets", String(stale.id)]
+        _ = try await request(path, ["exercise_set": ["reps": 7]], token: token, method: "PATCH")
+        var edit = stale.input
+        edit.reps = 8
+        let overwritten = await watch.correct(stale, entry: entry, input: edit)
+        XCTAssertFalse(overwritten)
+        XCTAssertNotNil(watch.message)
+        let latest = try XCTUnwrap(watch.recording?.workout?.exercises.first?.sets.last)
+        XCTAssertEqual(latest.reps, 7)
+        let saved = await watch.correct(latest, entry: entry, input: edit)
+        XCTAssertTrue(saved)
+        let corrected = try await request(["workouts", String(id)], token: token)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: corrected) as? [String: Any])
+        let blocks = try XCTUnwrap(json["blocks"] as? [[String: Any]])
+        let entries = try XCTUnwrap(blocks.first?["exercises"] as? [[String: Any]])
+        let sets = try XCTUnwrap(entries.first?["sets"] as? [[String: Any]])
+        XCTAssertEqual(sets.count, 2)
+        XCTAssertEqual(sets.last?["reps"] as? Int, 8)
+        let tracking = try XCTUnwrap(sets.last?["details"] as? [String: Any])
+        XCTAssertEqual(tracking["rir"] as? Int, 0)
+        XCTAssertEqual(tracking["belt"] as? Bool, true)
+        XCTAssertEqual(tracking["tempo_eccentric"] as? Int, 3)
         await watch.finish()
         let final = try await request(["workouts", String(id)], token: token)
         XCTAssertNotNil(try decoder.decode(WorkoutDetail.self, from: final).finishedAt)
         await watch.signOut()
+    }
+
+    @MainActor
+    func testRejectedSetDoesNotLoseLaterSetsOrFinishWorkout() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1",
+              Bundle.main.bundleIdentifier == "com.haearn.ios.fixture.watchkitapp" else {
+            return XCTFail("Requires the isolated watch simulator")
+        }
+        let store = WatchStore(directory: URL.temporaryDirectory.appending(component: UUID().uuidString))
+        defer { try? store.clear() }
+        let watch = WatchSession(store: store)
+        let challenge = try await watch.api.challenge(email: "watch-recovery@example.com", password: "password")
+        let profile = try await watch.api.verify(challengeId: challenge, code: "31415926")
+        try await watch.connect(profile)
+        let workout = try XCTUnwrap(watch.recording?.workout)
+        let first = try XCTUnwrap(workout.exercises.first { $0.name == "Recovery Press" })
+        let second = try XCTUnwrap(workout.exercises.first { $0.name == "Recovery Curl" })
+        let rows = try await watch.api.exercises(search: "Recovery Row")
+        let row = try XCTUnwrap(rows.first)
+        await watch.run { throw URLError(.notConnectedToInternet) }
+        await watch.log(SetInput(weightValue: 24, reps: 8), entry: first)
+        await watch.log(SetInput(weightValue: 12, reps: 10), entry: second)
+        await watch.finish()
+        try watch.cancelFinish()
+        XCTAssertNil(watch.recording?.finishID)
+        XCTAssertEqual(watch.recording?.pending.count, 2)
+        await watch.finish()
+        _ = try await watch.api.replaceExercise(workoutId: workout.id, entryId: first.id, exerciseId: row.id, machineId: nil)
+        await watch.run { try await watch.refresh() }
+        let rejected = try XCTUnwrap(watch.recording?.pending.first)
+        XCTAssertEqual(rejected.issue, .changed)
+        XCTAssertEqual(rejected.exerciseName, "Recovery Press")
+        let restored = WatchSession(store: store)
+        await restored.restore()
+        XCTAssertNil(restored.message)
+        XCTAssertEqual(restored.recording?.pending.count, 2)
+        XCTAssertEqual(restored.recording?.finishID, workout.id)
+        await restored.discardPending(rejected.id)
+        XCTAssertFalse(try XCTUnwrap(restored.recording).unsynced)
+        let result = try await restored.api.workout(workout.id)
+        XCTAssertNil(result.finishedAt)
+        XCTAssertEqual(result.exercises.flatMap(\.sets).map(\.reps), [10])
+        XCTAssertEqual(result.exercises.first { $0.id == second.id }?.sets.first?.weight, 12)
+        await restored.signOut()
     }
 
     func testStaleEquipmentAndFinishedWorkoutsRejectSets() throws {

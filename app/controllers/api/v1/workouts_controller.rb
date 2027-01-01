@@ -338,13 +338,18 @@ module Api
 
       def update_set
         exercise = find_exercise
-        updated = @workout.with_lock do
+        conflict = @workout.with_lock do
           exercise.reload
-          next false if params.key?(:logging_context) && logging_context(exercise) != logging_context_input
+          next 'logging_context_changed' if params.key?(:logging_context) && logging_context(exercise) != logging_context_input
 
-          exercise.exercise_sets.find(params[:set_id]).update!(set_input(exercise))
+          set = exercise.exercise_sets.lock.find(params[:set_id])
+          if params.key?(:expected_revision) && params[:expected_revision] != set_revision(set)
+            next 'set_changed'
+          end
+          set.update!(set_input(exercise))
+          nil
         end
-        return render_error(:conflict, 'logging_context_changed') unless updated
+        return render_error(:conflict, conflict) if conflict
 
         render json: detail
       end
@@ -594,8 +599,13 @@ module Api
         end
       end
 
+      def set_revision(set)
+        # An editor opened during a workout must refresh after another client finishes it.
+        "#{set.id}:#{set.updated_at.utc.iso8601(6)}:#{@workout.finished_at&.utc&.iso8601(6)}"
+      end
+
       def set_payload(set, entry)
-        MobileWorkoutSetPayload.build(set, entry: entry, user: mobile_user)
+        MobileWorkoutSetPayload.build(set, entry: entry, user: mobile_user).merge(revision: set_revision(set))
       end
     end
   end

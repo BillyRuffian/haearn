@@ -483,12 +483,21 @@ final class HaearnModel: ObservableObject {
     }
 
     func saveSet(workoutId: Int, exerciseId: Int, setId: Int?, requestId: UUID, input: SetInput,
-                 loggingContext: WorkoutLoggingContext? = nil) async -> Bool {
+                 loggingContext: WorkoutLoggingContext? = nil, expectedRevision: String? = nil) async -> Bool {
         await run {
             if let setId {
                 try await syncBeforeEditingWorkout(workoutId)
-                let detail = try await api.saveSet(workoutId, exerciseId: exerciseId, setId: setId, requestId: requestId,
-                                                   input: input, loggingContext: loggingContext)
+                let detail: WorkoutDetail
+                do {
+                    detail = try await api.saveSet(workoutId, exerciseId: exerciseId, setId: setId, requestId: requestId,
+                                                   input: input, loggingContext: loggingContext, expectedRevision: expectedRevision)
+                } catch APIError.rejected(409, let code) {
+                    if let latest = try? await api.workout(workoutId) {
+                        workout = latest
+                        try await persistVerified { updateCachedWorkout(&$0, detail: latest) }
+                    }
+                    throw APIError.rejected(status: 409, code: code)
+                }
                 workout = detail
                 try await persistVerified { updateCachedWorkout(&$0, detail: detail) }
             } else {

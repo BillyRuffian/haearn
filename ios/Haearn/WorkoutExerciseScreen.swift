@@ -89,6 +89,7 @@ struct WorkoutExerciseScreen: View {
     }
 
     private struct SetSelection: Identifiable {
+        let exercise: WorkoutDetail.Exercise
         let set: WorkoutDetail.LoggedSet?
         var id: Int { self.set?.id ?? 0 }
     }
@@ -142,7 +143,7 @@ struct WorkoutExerciseScreen: View {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if logging {
                             Button {
-                                selection = SetSelection(set: nil)
+                                selection = SetSelection(exercise: exercise, set: nil)
                             } label: {
                                 Label("Log set", systemImage: "plus")
                                     .font(.subheadline.weight(.semibold))
@@ -165,8 +166,8 @@ struct WorkoutExerciseScreen: View {
                 }
                 .sheet(item: $selection, onDismiss: { Task { await refreshContext() } }) { selected in
                     let previous = context?.previousSets ?? []
-                    let seed = exercise.sets.last ?? (context?.earlierInWorkout == true ? previous.last : previous.first)
-                    SetEditor(model: model, workoutId: workoutId, exercise: exercise, set: selected.set,
+                    let seed = selected.exercise.sets.last ?? (context?.earlierInWorkout == true ? previous.last : previous.first)
+                    SetEditor(model: model, workoutId: workoutId, exercise: selected.exercise, set: selected.set,
                               seed: seed, previous: previous, estimatedMax: context?.estimatedMax)
                 }
                 .sheet(isPresented: $editingNotes) {
@@ -294,7 +295,7 @@ struct WorkoutExerciseScreen: View {
             }
             ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
                 Button {
-                    selection = SetSelection(set: set)
+                    selection = SetSelection(exercise: exercise, set: set)
                 } label: {
                     SetRow(set: set, number: index + 1, unit: exercise.unit,
                            isRecord: context?.recordIds.contains(set.id) == true, isRecent: recentSetID == set.id,
