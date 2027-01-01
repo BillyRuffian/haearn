@@ -30,6 +30,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## Workout coaching
 
+- [x] Show review status on the completed iPhone workout and distinguish failures that need a later retry on both clients.
+
 - [x] Distinguish exhausted API credit from temporary throttling and stop automatic retries when quota is exhausted.
 
 - [x] Use GPT-6.3 Astra Fast with low reasoning effort for new workout reviews and identify model access failures without storing provider messages.

@@ -504,6 +504,30 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_response :conflict
   end
 
+  test 'coaching summary reports only the current state and treats an expired worker lease as a failure' do
+    workout = workouts(:previous_logging)
+    headers = bearer(workout.user)
+    path = "/api/v1/workouts/#{workout.id}/coaching/status"
+    get path, headers: bearer(users(:two))
+    assert_response :not_found
+    get "/api/v1/workouts/#{workouts(:active_logging).id}/coaching/status", headers: headers
+    assert_response :not_found
+    get path, headers: headers
+    assert_response :ok
+    assert_equal({ 'status' => 'none' }, response.parsed_body)
+    review = workout.workout_analyses.create!(request_key: 'pending-state', model: 'test', prompt_version: 'test',
+      workout_finished_at: workout.finished_at)
+    get path, headers: headers
+    assert_equal({ 'status' => 'pending' }, response.parsed_body)
+    review.update!(status: 'processing')
+    get path, headers: headers
+    assert_equal({ 'status' => 'processing' }, response.parsed_body)
+    review.update_column(:updated_at, Ai::Config.processing_lease.ago - 1.minute)
+    get path, headers: headers
+    assert_equal({ 'status' => 'failed' }, response.parsed_body)
+    assert review.reload.processing?
+  end
+
   test 'failed coaching hides provider metadata and repeated mobile retries queue one replacement' do
     workout = workouts(:previous_logging)
     failed = workout.workout_analyses.create!(request_key: 'failed-review', model: 'retired-model', prompt_version: 'test',
@@ -521,10 +545,12 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_equal 'failed', response.parsed_body.dig('review', 'status')
     assert_not_includes response.body, 'credit_balance_exhausted'
+    assert_equal true, response.parsed_body.dig('review', 'retry_later')
     sign_in_as workout.user
     get workout_workout_analyses_path(workout)
     assert_response :ok
     assert_not_includes response.body, 'credit_balance_exhausted'
+    assert_includes response.body, 'Try again later.'
 
     assert_difference('WorkoutAnalysis.count', 1) do
       post path, params: {}, as: :json, headers: bearer(users(:two))
@@ -551,6 +577,11 @@ class MobileExtendedWorkflowsTest < ActionDispatch::IntegrationTest
       title: 'Coaching ready', message: 'See the review', dedupe_key: 'native-coaching')
     base = "/api/v1/workouts/#{workout.id}/coaching"
     headers = bearer(workout.user)
+    get "#{base}/status", headers: headers
+    assert_response :ok
+    assert_equal({ 'status' => 'completed' }, response.parsed_body)
+    assert_equal 'no-store', response.headers['Cache-Control']
+    assert_nil notification.reload.read_at
     get base, headers: headers
     assert_response :ok
     assert_equal true, response.parsed_body.fetch('live_updates')

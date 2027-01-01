@@ -208,6 +208,7 @@ struct WorkoutDetail: Codable, Identifiable {
     var canContinue: Bool? = nil
     var supportsExerciseEditing: Bool? = nil
     var supportsEquipmentChange: Bool? = nil
+    var supportsCoachingStatus: Bool? = nil
     var variationOptions: WorkoutVariationOptions? = nil
     var programSession: ProgramSession? = nil
 
@@ -984,6 +985,15 @@ extension MobileAPI {
         struct Request: Encodable { let template: Template }
         return try await authorized(["workouts", String(id), "save_template"], method: "POST",
             body: Request(template: Template(name: name, description: description)))
+    }
+
+    func coachingStatus(_ id: Int) async throws -> CoachingStatus {
+        struct Response: Decodable { let status: CoachingStatus }
+        // Passive updates never rotate credentials alongside a foreground request.
+        guard let token = accessToken else { throw APIError.invalidResponse }
+        let response: Response = try await send(["workouts", String(id), "coaching", "status"], bearer: token)
+        guard token == accessToken else { throw CancellationError() }
+        return response.status
     }
 
     func coaching(_ id: Int) async throws -> CoachingFeed {

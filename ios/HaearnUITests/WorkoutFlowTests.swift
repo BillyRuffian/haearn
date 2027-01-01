@@ -174,13 +174,17 @@ final class WorkoutFlowTests: XCTestCase {
         submitPassword(app, email: "coaching@example.com")
         verify(app, code: "31415926")
         tapWhenReady(app.buttons["recent-workout-\(fixture.workoutID)"])
-        tapWhenReady(app.buttons["Workout coaching"])
+        let coaching = app.buttons["Workout coaching"]
+        let queuedStatus = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Queued"), object: coaching)
+        XCTAssertEqual(XCTWaiter.wait(for: [queuedStatus], timeout: 12), .completed)
+        tapWhenReady(coaching)
         XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 20))
 
         let failedID = try await publishCoaching(fixture, failPending: true)
-        XCTAssertTrue(app.staticTexts["Coaching is unavailable for this attempt."].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["model_not_found"].exists)
-        tapWhenReady(app.buttons["Request another review"])
+        XCTAssertTrue(app.staticTexts["Coaching is unavailable right now. Try again later."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your workout is saved."].exists)
+        XCTAssertFalse(app.staticTexts["credit_balance_exhausted"].exists)
+        tapWhenReady(app.buttons["Retry coaching"])
         XCTAssertTrue(app.staticTexts["Review queued"].waitForExistence(timeout: 10))
         let retryID = try await publishCoaching(fixture)
         XCTAssertNotEqual(failedID, retryID)
@@ -203,6 +207,9 @@ final class WorkoutFlowTests: XCTestCase {
         _ = try await publishCoaching(fixture)
         app.activate()
         XCTAssertTrue(app.staticTexts["Live coaching review 3"].waitForExistence(timeout: 30))
+        app.navigationBars["Workout coaching"].buttons["Workout"].tap()
+        let readyStatus = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Ready"), object: coaching)
+        XCTAssertEqual(XCTWaiter.wait(for: [readyStatus], timeout: 12), .completed)
     }
 
     private struct LiveCoachingFixture: Decodable {
@@ -659,6 +666,9 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(identifier: "7 reps").count, 1)
         XCTAssertFalse(app.staticTexts["Pending set"].exists)
         app.buttons["finish-exercise"].tap()
+        XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 8))
+        // The list restores the exercise row's scroll position. Reveal the overview first.
+        for _ in 0..<3 where !app.staticTexts["workout-status"].isHittable { app.swipeDown() }
         let completed = app.staticTexts.matching(identifier: "workout-status")
             .matching(NSPredicate(format: "label CONTAINS %@", "Completed")).firstMatch
         XCTAssertTrue(completed.waitForExistence(timeout: 10))

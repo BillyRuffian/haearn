@@ -534,7 +534,7 @@ module Api
         previews = Machine.where(id: machines.map(&:id)).preview_photo_ids
         progress = execution&.progress_rows(entries: entries)&.index_by { |row| row['template_exercise_id'] } || {}
         summary(@workout).merge(gym_id: @workout.gym_id, notes: @workout.notes, can_continue: @workout.can_continue?, supports_exercise_editing: true,
-          supports_equipment_change: true,
+          supports_equipment_change: true, supports_coaching_status: true,
           variation_options: variation_options, program_session: program_session_payload, blocks: blocks.map do |block|
             { id: block.id, rest_seconds: block.rest_seconds,
               exercises: block.workout_exercises.sort_by(&:position).map do |exercise|

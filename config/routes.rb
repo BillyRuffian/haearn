@@ -192,6 +192,7 @@ Rails.application.routes.draw do
       get 'coaching-events', to: ActionCable.server, format: false
       resources :workouts, only: %i[index show create destroy] do
         resources :coaching, only: %i[index show create], controller: 'coaching' do
+          get :status, on: :collection
           patch :read, on: :member
         end
         member do

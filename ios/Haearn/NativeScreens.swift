@@ -792,6 +792,13 @@ final class HaearnModel: ObservableObject {
         return Task.isCancelled ? nil : result
     }
 
+    func coachingStatus(_ id: Int) async -> CoachingStatus? {
+        guard let account = signedInAccountId, !usingOfflineData else { return nil }
+        let status = try? await api.coachingStatus(id)
+        guard !Task.isCancelled, account == signedInAccountId, !usingOfflineData else { return nil }
+        return status
+    }
+
     func observeCoaching(_ workoutId: Int, onChange: () async -> Void) async throws {
         try await api.observeCoaching(workoutId, onChange: onChange)
     }
@@ -1503,7 +1510,8 @@ struct WorkoutScreen: View {
     private func completedActions(_ workout: WorkoutDetail) -> some View {
         if workout.finishedAt != nil {
             Section {
-                NavigationLink("Workout coaching") { WorkoutCoachingScreen(model: model, workoutId: id) }
+                WorkoutCoachingLink(model: model, workout: workout)
+                    .id(workout.id)
                 Button("Save as template", systemImage: "doc.on.doc") { savingTemplate = true }
                 if model.activeWorkoutID == nil {
                     Button("Repeat workout", systemImage: "repeat") { confirmingRepeat = true }

@@ -1453,6 +1453,23 @@ paths:
               schema: {"$ref": "#/components/schemas/MobileCoachingReview"}
         "401": {"$ref": "#/components/responses/Error"}
         "404": {"$ref": "#/components/responses/Error"}
+  /workouts/{workout_id}/coaching/status:
+    parameters:
+      - {name: workout_id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: getWorkoutCoachingStatus
+      responses:
+        "200":
+          description: Latest review state without review content or read receipts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [none, pending, processing, completed, failed] }
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
   /workouts/{workout_id}/coaching/{id}:
     parameters:
       - {"name": "workout_id", "in": "path", "required": true, "schema": {"type": "integer"}}
@@ -2287,6 +2304,7 @@ components:
         id: {"type": "integer"}
         status: {"type": "string"}
         created_at: {"type": "string", "format": "date-time"}
+        retry_later: { type: boolean }
         summary: {"type": ["string", "null"]}
         rating: {"type": ["string", "null"]}
         confidence: {"type": ["string", "null"]}
@@ -3015,6 +3033,7 @@ components:
             notes: { type: [string, 'null'] }
             can_continue: { type: boolean }
             supports_equipment_change: { type: boolean }
+            supports_coaching_status: { type: boolean }
             program_session:
               type: [object, 'null']
               required: [name, program, scheduled_on, adherence_score]
