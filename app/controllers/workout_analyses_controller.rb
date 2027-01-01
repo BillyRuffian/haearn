@@ -27,7 +27,7 @@ class WorkoutAnalysesController < ApplicationController
   private
 
   def set_workout
-    @workout = Current.user.workouts.completed.find(params[:workout_id])
+    @workout = Workout.for_member(Current.user).completed.find(params[:workout_id])
   end
 
   def render_panel

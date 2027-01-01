@@ -43,6 +43,15 @@ class MobileCoachingChannelTest < ActionCable::Channel::TestCase
     assert subscription.rejected?
   end
 
+  test 'rejects review subscriptions for workouts referencing equipment from another account' do
+    workout = workouts(:previous_logging)
+    workout_exercises(:previous_logging).update_column(:machine_id, machines(:two).id)
+    stub_connection current_user: workout.user, mobile_credential_id: credential_for(workout.user).id
+    subscribe workout_id: workout.id
+    assert subscription.rejected?
+    assert_no_streams
+  end
+
   test 'browser-cookie connections cannot subscribe to a mobile stream' do
     workout = workouts(:previous_logging)
     stub_connection current_user: workout.user, mobile_credential_id: nil

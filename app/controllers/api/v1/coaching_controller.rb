@@ -26,7 +26,7 @@ module Api
       private
 
       def find_workout
-        @workout = mobile_user.workouts.completed.find(params[:workout_id])
+        @workout = Workout.for_member(mobile_user).completed.find(params[:workout_id])
       end
 
       def version(analysis)

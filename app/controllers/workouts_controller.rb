@@ -10,11 +10,11 @@ class WorkoutsController < ApplicationController
   # GET /workouts
   # Lists all workouts with optional filters (gym, date range)
   def index
-    workouts = Current.user.workouts.order(started_at: :desc)
+    workouts = Workout.for_member(Current.user).order(started_at: :desc)
     @workouts = filter_workouts(workouts).preload(:gym, :exercise_sets, workout_exercises: :exercise)
     @history_totals = WorkoutHistoryTotals.for(@workouts)
     @gyms = Current.user.gyms.ordered
-    @active_workout = Current.user.active_workout
+    @active_workout = workouts.in_progress.first
   end
 
   def calendar
@@ -222,7 +222,7 @@ class WorkoutsController < ApplicationController
   end
 
   def set_workout
-    @workout = Current.user.workouts.find(params[:id])
+    @workout = Workout.for_member(Current.user).find(params[:id])
   end
 
   def owned_workout_attributes(input)

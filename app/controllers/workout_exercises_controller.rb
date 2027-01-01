@@ -195,7 +195,7 @@ class WorkoutExercisesController < ApplicationController
   private
 
   def set_workout
-    @workout = Current.user.workouts.find(params[:workout_id])
+    @workout = Workout.for_member(Current.user).find(params[:workout_id])
   end
 
   def set_workout_exercise

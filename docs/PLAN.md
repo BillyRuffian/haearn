@@ -1,6 +1,6 @@
 # Haearn Implementation Plan
 
-> Last Updated: December 31, 2026
+> Last Updated: January 1, 2027
 
 ## Overview
 
@@ -33,6 +33,8 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 - [x] Use GPT-6.3 Astra Fast with low reasoning effort for new workout reviews and identify model access failures without storing provider messages.
 
 ## iOS Client
+
+- [x] Reject mismatched gym, exercise and machine references before reading or changing a workout on the web and mobile API.
 
 - [x] Show each machine’s private preview and saved setup alongside the exercise in native workout summaries.
 

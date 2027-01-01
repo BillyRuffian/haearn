@@ -52,6 +52,23 @@ class Workout < ApplicationRecord
     },
     if: :in_progress?
 
+  # Validate the whole session before a controller reads it or changes any sets.
+  # Earlier sets may still reference equipment at another gym owned by the member.
+  def self.for_member(user)
+    gym_ids = user.gyms.select(:id)
+    equipment = Machine.where(gym_id: gym_ids).select(:id)
+    entries = WorkoutExercise.joins(:workout_block).where('workout_blocks.workout_id = workouts.id')
+    invalid = entries.where.not(exercise_id: Exercise.for_user(user).select(:id))
+      .or(entries.where.not(machine_id: nil).where.not(machine_id: equipment))
+    user.workouts.where(gym_id: gym_ids).where(invalid.arel.exists.not)
+  end
+
+  # A hidden invalid session must not be mistaken for permission to start a second one.
+  def self.active_for_member(user)
+    active = user.active_workout
+    for_member(user).find(active.id) if active
+  end
+
   scope :recent, -> { order(started_at: :desc) }
   scope :completed, -> { where.not(finished_at: nil) }
   scope :in_progress, -> { where(finished_at: nil) }
@@ -155,7 +172,7 @@ class Workout < ApplicationRecord
 
   def repeat_for_owner!
     user.with_lock do
-      user.active_workout || user.workouts.create!(gym: gym, started_at: Time.current).tap do |copy|
+      Workout.active_for_member(user) || user.workouts.create!(gym: gym, started_at: Time.current).tap do |copy|
         workout_blocks.includes(:workout_exercises).each do |block|
           copy_block = copy.workout_blocks.create!(position: block.position, rest_seconds: block.rest_seconds)
           block.workout_exercises.each do |entry|

@@ -304,6 +304,79 @@ class MobileWorkoutSetsTest < ActionDispatch::IntegrationTest
     assert_nil response.parsed_body.dig('blocks', 0, 'exercises', 0, 'variation_summary')
   end
 
+  test 'mismatched equipment blocks workout reads and writes before either client saves changes' do
+    entry = workout_exercises(:active_logging)
+    workout = entry.workout
+    owner = bearer(workout.user)
+    sign_in_as workout.user
+    path = "/api/v1/workouts/#{workout.id}/exercises/#{entry.id}"
+    entry.update_column(:machine_id, machines(:two).id)
+
+    get "#{path}/context", headers: owner
+    assert_response :not_found
+    assert_no_difference 'ExerciseSet.count' do
+      post "#{path}/sets", params: { client_request_id: SecureRandom.uuid, exercise_set: { reps: 7 } }, headers: owner, as: :json
+      assert_response :not_found
+      post workout_workout_exercise_exercise_sets_path(workout, entry), params: { exercise_set: { reps: 7 } }
+      assert_response :not_found
+    end
+    patch "/api/v1/workouts/#{workout.id}/finish", params: {}, headers: owner, as: :json
+    assert_response :not_found
+    assert_nil workout.reload.finished_at
+    get workout_path(workout)
+    assert_response :not_found
+  end
+
+  test 'workout lookup permits global exercises and owned equipment across gyms but rejects foreign references' do
+    entry = workout_exercises(:active_logging)
+    workout = entry.workout
+    owner = bearer(workout.user)
+    path = "/api/v1/workouts/#{workout.id}"
+    workout.update!(gym: workout.user.gyms.create!(name: 'Other training site'))
+    entry.update_column(:exercise_id, exercises(:bench_press).id)
+    get path, headers: owner
+    assert_response :ok
+    entry.update_column(:exercise_id, exercises(:two).id)
+    get path, headers: owner
+    assert_response :not_found
+    get '/api/v1/workouts', headers: owner
+    assert_response :ok
+    assert_not_includes response.parsed_body.fetch('workouts').pluck('id'), workout.id
+    assert_nil response.parsed_body['active_id']
+    assert_no_difference 'Workout.count' do
+      post '/api/v1/workouts', params: { gym_id: workout.gym_id }, headers: owner, as: :json
+      assert_response :not_found
+      post "/api/v1/workouts/#{workouts(:previous_logging).id}/repeat", params: {}, headers: owner, as: :json
+      assert_response :not_found
+    end
+
+    entry.update_column(:exercise_id, exercises(:system_press).id)
+    workout.update_column(:gym_id, gyms(:two).id)
+    get "#{path}/equipment", headers: owner
+    assert_response :not_found
+    get path, headers: owner
+    assert_response :not_found
+  end
+
+  test 'a mismatched completed workout cannot be shared, reviewed or copied to a template' do
+    entry = workout_exercises(:previous_logging)
+    workout = entry.workout
+    owner = bearer(workout.user)
+    sign_in_as workout.user
+    entry.update_column(:machine_id, machines(:two).id)
+    path = "/api/v1/workouts/#{workout.id}"
+    get "#{path}/share_text", headers: owner
+    assert_response :not_found
+    get "#{path}/coaching", headers: owner
+    assert_response :not_found
+    get workout_workout_analyses_path(workout)
+    assert_response :not_found
+    assert_no_difference 'WorkoutTemplate.count' do
+      post "#{path}/save_template", params: { template: { name: 'Invalid source' } }, headers: owner, as: :json
+      assert_response :not_found
+    end
+  end
+
   private
 
   def bearer(user)

@@ -39,7 +39,7 @@ class WorkoutCalendar
     @days ||= begin
       first = month.beginning_of_week(:monday)
       last = month.end_of_month.end_of_week(:monday)
-      workouts = @user.workouts.started_on_local_days(from: first.iso8601, through: last.iso8601, zone: @zone)
+      workouts = Workout.for_member(@user).started_on_local_days(from: first.iso8601, through: last.iso8601, zone: @zone)
         .includes(:gym, :exercise_sets, :workout_exercises).order(:started_at, :id)
         .group_by { |workout| workout.started_at.in_time_zone(@zone).to_date }
       (first..last).map { |date| Day.new(date, workouts.fetch(date, [])) }

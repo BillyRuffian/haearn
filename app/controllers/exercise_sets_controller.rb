@@ -211,7 +211,7 @@ class ExerciseSetsController < ApplicationController
 
   # Load workout and workout_exercise from nested route params
   def set_workout_and_exercise
-    @workout = Current.user.workouts.find(params[:workout_id])
+    @workout = Workout.for_member(Current.user).find(params[:workout_id])
     @workout_exercise = @workout.workout_exercises.find(params[:workout_exercise_id])
   end
 

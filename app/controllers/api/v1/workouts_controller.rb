@@ -10,12 +10,13 @@ module Api
       ]
 
       def index
-        records = mobile_user.workouts.preload(:gym).recent.limit(50)
-        render json: { active_id: mobile_user.active_workout&.id, workouts: records.map { |record| summary(record) } }
+        workouts = Workout.for_member(mobile_user)
+        records = workouts.preload(:gym).recent.limit(50)
+        render json: { active_id: workouts.in_progress.pick(:id), workouts: records.map { |record| summary(record) } }
       end
 
       def history
-        workouts = mobile_user.workouts.order(started_at: :desc, id: :desc)
+        workouts = Workout.for_member(mobile_user).order(started_at: :desc, id: :desc)
         workouts = workouts.completed unless include_active_history?
         filtered = filter_history(workouts)
         workouts = filtered
@@ -66,7 +67,7 @@ module Api
 
       def create
         mobile_user.with_lock do
-          @workout = mobile_user.active_workout
+          @workout = Workout.active_for_member(mobile_user)
           next if @workout
 
           gym = mobile_user.gyms.find(params[:gym_id])
@@ -74,7 +75,7 @@ module Api
         end
         render json: detail
       rescue ActiveRecord::RecordNotUnique
-        @workout = mobile_user.active_workout
+        @workout = Workout.active_for_member(mobile_user)
         raise unless @workout
 
         render json: detail
@@ -89,7 +90,7 @@ module Api
         @workout = @workout.repeat_for_owner!
         render json: detail
       rescue ActiveRecord::RecordNotUnique
-        @workout = mobile_user.active_workout
+        @workout = Workout.active_for_member(mobile_user)
         raise unless @workout
 
         render json: detail
@@ -435,7 +436,7 @@ module Api
       end
 
       def find_workout
-        @workout = mobile_user.workouts.find(params[:id])
+        @workout = Workout.for_member(mobile_user).find(params[:id])
       end
 
       def find_exercise
