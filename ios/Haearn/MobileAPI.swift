@@ -66,6 +66,12 @@ enum APIError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
+        case .rejected(_, "watch_unreachable"):
+            "Open Haearn on your paired iPhone and keep it unlocked, then try again."
+        case .rejected(_, "watch_declined"):
+            "Your iPhone didn’t approve sign-in. Open Haearn and try again."
+        case .rejected(_, "invalid_watch_code"), .rejected(_, "watch_approval_failed"):
+            "Watch sign-in expired. Request approval again."
         case .rejected(_, "invalid_code"):
             "That sign-in code is incorrect or expired."
         case .rejected(_, "incorrect_password"):
@@ -442,6 +448,33 @@ final class MobileAPI {
         try await save(credentials)
         return try await authorized(["session"])
     }
+
+    #if os(iOS)
+    func approveWatch(challenge: String) async throws -> String {
+        struct Approval: Encodable { let watchChallenge: String; let refreshToken: String }
+        struct Reply: Decodable { let watchCode: String }
+        let path = ["session", "watch", "approve"]
+        for attempt in 0...1 {
+            guard let refresh = try await keychain.read() else { throw APIError.credentialStorage }
+            do {
+                let body = Approval(watchChallenge: challenge, refreshToken: refresh)
+                let reply: Reply = try await send(path, method: "POST", body: body, bearer: accessToken)
+                return reply.watchCode
+            } catch let error as APIError where error.isUnauthorized && attempt == 0 {
+                try await renew(refresh)
+            }
+        }
+        throw APIError.invalidResponse
+    }
+    #else
+    func redeemWatch(code: String, proof: WatchProof) async throws -> MobileProfile {
+        struct Exchange: Encodable { let watchCode: String; let watchVerifier: String }
+        let credentials: Credentials = try await send(["session", "watch", "redeem"], method: "POST",
+            body: Exchange(watchCode: code, watchVerifier: proof.verifier))
+        try await save(credentials)
+        return try await authorized(["session"])
+    }
+    #endif
 
     func restore() async throws -> MobileProfile? {
         guard let refresh = try await keychain.read() else { return nil }
@@ -1209,7 +1242,50 @@ extension MobileAPI {
 }
 #endif
 
-// Paired devices exchange only refresh hints. Each reads its own authenticated Rails session.
+// The verifier stays on the watch until Rails redeems the short-lived grant.
+struct WatchProof {
+    let verifier: String
+    var challenge: String {
+        SHA256.hash(data: Data(verifier.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    init() throws {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            throw APIError.credentialStorage
+        }
+        verifier = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+#if os(iOS)
+// WCSession delivers its reply handler on a private queue. Only the main actor may use it.
+final class WatchApproval: @unchecked Sendable, Identifiable {
+    let id = UUID()
+    let challenge: String
+    private let reply: ([String: Any]) -> Void
+    private let deadline = ContinuousClock.now.advanced(by: .seconds(25))
+    @MainActor private var answered = false
+
+    init(challenge: String, reply: @escaping ([String: Any]) -> Void) {
+        self.challenge = challenge
+        self.reply = reply
+    }
+
+    @MainActor var valid: Bool { !answered && ContinuousClock.now < deadline }
+
+    @MainActor func respond(_ code: String? = nil) {
+        guard !answered else { return }
+        let approved = valid ? code : nil
+        answered = true
+        if let approved { reply(["watchCode": approved]) }
+        else { reply(["declined": true]) }
+    }
+}
+#endif
+
+// Application context carries only invalidation hints. Approval uses an interactive reply.
 final class WorkoutCompanion: NSObject, WCSessionDelegate, Sendable {
     static let shared = WorkoutCompanion()
     static let refresh = Notification.Name("HaearnCompanionRefresh")
@@ -1239,7 +1315,40 @@ final class WorkoutCompanion: NSObject, WCSessionDelegate, Sendable {
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
 
     #if os(iOS)
+    @MainActor static var onApproval: ((WatchApproval) -> Void)?
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any],
+                 replyHandler: @escaping ([String: Any]) -> Void) {
+        guard session.isPaired, session.isWatchAppInstalled,
+              let challenge = message["watchChallenge"] as? String, challenge.utf8.count == 64,
+              challenge.allSatisfy({ $0.isASCII && $0.isHexDigit && !$0.isUppercase }) else {
+            replyHandler(["declined": true])
+            return
+        }
+        let request = WatchApproval(challenge: challenge, reply: replyHandler)
+        Task { @MainActor in
+            guard let handler = Self.onApproval else { request.respond(); return }
+            handler(request)
+        }
+    }
+
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+    #else
+    func requestSignIn(proof: WatchProof) async throws -> String {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isReachable else { throw APIError.rejected(status: 0, code: "watch_unreachable") }
+        return try await withCheckedThrowingContinuation { continuation in
+            WCSession.default.sendMessage(["watchChallenge": proof.challenge], replyHandler: { response in
+                guard let code = response["watchCode"] as? String, code.utf8.count == 43 else {
+                    continuation.resume(throwing: APIError.rejected(status: 0, code: "watch_declined"))
+                    return
+                }
+                continuation.resume(returning: code)
+            }, errorHandler: { _ in
+                continuation.resume(throwing: APIError.rejected(status: 0, code: "watch_unreachable"))
+            })
+        }
+    }
     #endif
 }

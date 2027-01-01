@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_191500) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_210500) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -229,8 +229,11 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_191500) do
     t.datetime "revoked_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "watch_grant_digest"
+    t.datetime "watch_grant_expires_at"
     t.index ["expires_at"], name: "index_mobile_sessions_on_expires_at"
     t.index ["user_id"], name: "index_mobile_sessions_on_user_id"
+    t.index ["watch_grant_digest"], name: "index_mobile_sessions_on_watch_grant_digest", unique: true
   end
 
   create_table "mobile_sign_in_challenges", force: :cascade do |t|

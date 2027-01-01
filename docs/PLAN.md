@@ -42,6 +42,7 @@ This document outlines the phased implementation of Haearn, a hardcore weightlif
 
 ## Apple Watch companion
 
+- [x] Approve watch sign-in on the paired iPhone using a single-use code and a separate watch session.
 - [x] Protect watch and phone set edits from concurrent changes. Preserve advanced details on watch corrections, and let members discard a single rejected set or cancel a queued finish.
 
 - [x] Add independent watchOS sign-in, shared active workout retrieval and recording, equipment selection, Digital Crown weight adjustment, warm-up, RIR, rest countdown and workout completion.

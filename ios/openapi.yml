@@ -66,6 +66,47 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Credentials" }
         "401": { $ref: "#/components/responses/Error" }
+  /session/watch/approve:
+    post:
+      operationId: approveWatchSignIn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [watch_challenge, refresh_token]
+              properties:
+                watch_challenge: { type: string, pattern: "^[a-f0-9]{64}$" }
+                refresh_token: { type: string }
+      responses:
+        "201":
+          description: Single-use code valid for 60 seconds on the requesting watch
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [watch_code]
+                properties:
+                  watch_code: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /session/watch/redeem:
+    post:
+      operationId: redeemWatchSignIn
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [watch_code, watch_verifier]
+              properties:
+                watch_code: { type: string }
+                watch_verifier: { type: string }
+      responses:
+        "201": { $ref: "#/components/responses/Credentials" }
+        default: { $ref: "#/components/responses/Error" }
   /session:
     get:
       operationId: getMobileProfile

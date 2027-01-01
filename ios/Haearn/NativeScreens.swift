@@ -207,6 +207,44 @@ final class HaearnModel: ObservableObject {
         await run { try await openSession(api.verify(challengeId: id, code: code)) }
     }
 
+    @Published var watchApproval: WatchApproval?
+    private var approvingWatch = false
+
+    func listenForWatchSignIn() {
+        WorkoutCompanion.onApproval = { [weak self] request in
+            guard let self else { request.respond(); return }
+            self.requestWatchSignIn(request)
+        }
+    }
+
+    func requestWatchSignIn(_ request: WatchApproval) {
+        guard case .signedIn = screen, request.valid, !approvingWatch, watchApproval == nil,
+              UIApplication.shared.applicationState == .active else { request.respond(); return }
+        watchApproval = request
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(25))
+            if self?.watchApproval?.id == request.id { self?.watchApproval = nil }
+            request.respond()
+        }
+    }
+
+    func approveWatchSignIn(_ request: WatchApproval, owner: Int?) async {
+        guard let owner, signedInAccountId == owner, !approvingWatch, request.valid else { request.respond(); return }
+        approvingWatch = true
+        defer { approvingWatch = false; request.respond() }
+        await run(waitForIdle: true) {
+            guard owner == signedInAccountId, request.valid, UIApplication.shared.applicationState == .active else { return }
+            let code = try await api.approveWatch(challenge: request.challenge)
+            guard owner == signedInAccountId, UIApplication.shared.applicationState == .active else { return }
+            request.respond(code)
+        }
+    }
+
+    func cancelWatchSignIn() {
+        watchApproval?.respond()
+        watchApproval = nil
+    }
+
     func signOut() async {
         await run {
             do {
@@ -652,6 +690,7 @@ final class HaearnModel: ObservableObject {
     }
 
     private func clearSession() {
+        cancelWatchSignIn()
         workoutNeedingPhotoRefresh = nil
         usingOfflineData = false
         offlineState = nil

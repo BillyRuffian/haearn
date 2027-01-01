@@ -3,6 +3,78 @@ require 'test_helper'
 class MobileApiTest < ActionDispatch::IntegrationTest
   include ActionMailer::TestHelper
 
+  test 'watch approval binds the phone session and verifier and creates one independent session' do
+    user = users(:system)
+    phone = credentials(user)
+    header = bearer(phone.fetch(:access_token))
+    verifier = SecureRandom.urlsafe_base64(32)
+    input = { watch_challenge: MobileCredential.digest(verifier), refresh_token: phone.fetch(:refresh_token) }
+    post '/api/v1/session/watch/approve', params: input, as: :json
+    assert_response :unauthorized
+    post '/api/v1/session/watch/approve', params: input.merge(refresh_token: credentials(users(:one)).fetch(:refresh_token)),
+      headers: header, as: :json
+    assert_response :forbidden
+
+    post '/api/v1/session/watch/approve', params: input, headers: header, as: :json
+    assert_response :created
+    assert_includes response.headers['Cache-Control'], 'no-store'
+    assert_equal '[FILTERED]', request.filtered_parameters['watch_challenge']
+    assert_equal '[FILTERED]', request.filtered_parameters['refresh_token']
+    code = response.parsed_body.fetch('watch_code')
+    issuer = MobileCredential.access_session(phone.fetch(:access_token))
+    assert_not_equal code, issuer.watch_grant_digest
+    redeem = lambda do |proof|
+      post '/api/v1/session/watch/redeem', params: { watch_code: code, watch_verifier: proof }, as: :json
+    end
+    redeem.call(SecureRandom.urlsafe_base64(32))
+    assert_response :unauthorized
+    assert_difference -> { user.mobile_sessions.count }, 1 do
+      redeem.call(verifier)
+      assert_response :created
+    end
+    assert_equal '[FILTERED]', request.filtered_parameters['watch_code']
+    assert_equal '[FILTERED]', request.filtered_parameters['watch_verifier']
+    assert_includes response.headers['Cache-Control'], 'no-store'
+    watch = response.parsed_body
+    assert_not_equal phone.fetch(:refresh_token), watch.fetch('refresh_token')
+    assert_nil issuer.reload.watch_grant_digest
+    redeem.call(verifier)
+    assert_response :unauthorized
+    delete '/api/v1/session', headers: header
+    assert_response :no_content
+    get '/api/v1/session', headers: bearer(watch.fetch('access_token'))
+    assert_response :ok
+    assert_equal user.id, response.parsed_body.fetch('id')
+  end
+
+  test 'watch codes expire, supersede older approvals and cannot outlive phone revocation' do
+    phone = credentials(users(:system))
+    header = bearer(phone.fetch(:access_token))
+    verifier = SecureRandom.urlsafe_base64(32)
+    issue = lambda do
+      post '/api/v1/session/watch/approve', headers: header, as: :json,
+        params: { watch_challenge: MobileCredential.digest(verifier), refresh_token: phone.fetch(:refresh_token) }
+      assert_response :created
+      response.parsed_body.fetch('watch_code')
+    end
+    reject = lambda do |code|
+      assert_no_difference 'MobileSession.count' do
+        post '/api/v1/session/watch/redeem', params: { watch_code: code, watch_verifier: verifier }, as: :json
+        assert_response :unauthorized
+      end
+    end
+    first = issue.call
+    second = issue.call
+    reject.call(first)
+    travel 61.seconds do
+      reject.call(second)
+    end
+    third = issue.call
+    delete '/api/v1/session', headers: header
+    reject.call(third)
+    reject.call([ third ])
+  end
+
   test 'workout updates keep notes and credentials out of request instrumentation' do
     workout = workouts(:active_logging)
     header = bearer(credentials(users(:system)).fetch(:access_token))

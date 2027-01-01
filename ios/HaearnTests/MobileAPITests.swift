@@ -100,6 +100,51 @@ final class MobileAPITests: XCTestCase {
     }
 
     @MainActor
+    func testWatchConsentAndSessionApproval() async throws {
+        guard MobileEndpoint.current.base.host == "127.0.0.1" else { return XCTFail("Loopback fixture required") }
+        let proof = try WatchProof()
+        var declined = 0
+        let refused = WatchApproval(challenge: proof.challenge) { response in
+            if response["declined"] as? Bool == true { declined += 1 }
+        }
+        let model = HaearnModel()
+        model.requestWatchSignIn(refused)
+        XCTAssertNil(model.watchApproval)
+        XCTAssertEqual(declined, 1)
+        refused.respond("late")
+        XCTAssertEqual(declined, 1)
+        await model.challenge(email: "phone-grant@example.com", password: "password")
+        guard case let .verification(id) = model.screen else { return XCTFail("Challenge required") }
+        await model.verify(id, code: "31415926")
+        let owner = try XCTUnwrap(model.signedInAccountId)
+        var responses = 0
+        let request = WatchApproval(challenge: proof.challenge) { response in
+            XCTAssertEqual(Set(response.keys), ["watchCode"])
+            XCTAssertEqual((response["watchCode"] as? String)?.count, 43)
+            responses += 1
+        }
+        model.requestWatchSignIn(request)
+        XCTAssertEqual(model.watchApproval?.id, request.id)
+        XCTAssertEqual(responses, 0)
+        model.watchApproval = nil
+        await model.approveWatchSignIn(request, owner: owner)
+        XCTAssertEqual(responses, 1)
+        XCTAssertFalse(request.valid)
+        let stale = WatchApproval(challenge: proof.challenge) { reply in
+            XCTAssertEqual(reply["declined"] as? Bool, true)
+            declined += 1
+        }
+        await model.approveWatchSignIn(stale, owner: owner + 1)
+        XCTAssertEqual(declined, 2)
+        let background = WatchApproval(challenge: proof.challenge) { _ in declined += 1 }
+        model.requestWatchSignIn(background)
+        model.cancelWatchSignIn()
+        XCTAssertEqual(declined, 3)
+        XCTAssertFalse(background.valid)
+        await model.signOut()
+    }
+
+    @MainActor
     func testPhoneSetEditsRejectStaleRevisions() async throws {
         guard MobileEndpoint.current.base.host == "127.0.0.1" else {
             return XCTFail("Requires the loopback Rails fixture")

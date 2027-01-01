@@ -2,6 +2,8 @@ GET /api/v1/dashboard(.:format) api/v1/dashboard#show
 POST /api/v1/session/challenge(.:format) api/v1/sessions#challenge
 POST /api/v1/session/verify(.:format) api/v1/sessions#verify
 POST /api/v1/session/refresh(.:format) api/v1/sessions#refresh
+POST /api/v1/session/watch/approve(.:format) api/v1/sessions#approve_watch
+POST /api/v1/session/watch/redeem(.:format) api/v1/sessions#redeem_watch
 GET /api/v1/session(.:format) api/v1/sessions#show
 DELETE /api/v1/session(.:format) api/v1/sessions#destroy
 GET /api/v1/progress-photos/:id/image(.:format) api/v1/progress_photos#image
